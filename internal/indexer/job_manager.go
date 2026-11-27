@@ -53,7 +53,8 @@ type Job struct {
 	// submitted it, captured at submission because the submitting request is
 	// long gone by the time a worker picks the job up. It is unexported so a
 	// caller cannot set an identity the submission did not carry, and it is
-	// never nil (SubmitJob falls back to the service principal).
+	// never nil (SubmitJob falls back to the service principal on the legacy
+	// path, and refuses an anonymous submission otherwise).
 	owner *principal.Principal
 }
 
@@ -98,10 +99,17 @@ func NewJobManager(storage storage.FullStorage, embedder embedder.Embedder, inde
 //
 // ctx is the submitting caller's context and is used for its identity only:
 // the job runs on a worker goroutine long after this call returns, so the
-// principal is captured here and reinstalled on the job's own context. A
-// submission with no principal runs as the service principal rather than as
-// nobody.
+// principal is captured here and reinstalled on the job's own context.
+//
+// A submission with no principal is refused when require_principal is on:
+// falling back to the service principal there would let an anonymous caller
+// index as the process's own identity. On the legacy path it runs as the
+// service principal, as before.
 func (jm *JobManager) SubmitJob(ctx context.Context, projectPath, projectName string) (*Job, error) {
+	if _, ok := principal.FromContext(ctx); !ok && storage.RequirePrincipal() {
+		return nil, fmt.Errorf("%w: an indexing job needs the identity of whoever submits it", storage.ErrNoPrincipal)
+	}
+
 	// Generate job ID
 	jobID := fmt.Sprintf("job_%d", time.Now().UnixNano())
 

@@ -2,6 +2,7 @@ package indexer
 
 import (
 	"context"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -237,10 +238,34 @@ func TestAnIndexingJobRunsAsItsSubmitter(t *testing.T) {
 	}
 }
 
-// TestAJobSubmittedWithNoIdentityRunsAsTheServicePrincipal keeps the fallback
-// honest: it is a service principal, never an absent one.
-func TestAJobSubmittedWithNoIdentityRunsAsTheServicePrincipal(t *testing.T) {
+// TestAJobSubmittedWithNoIdentityIsRefusedWhenAPrincipalIsRequired: with
+// require_principal on, an anonymous submission must not borrow the service
+// identity. Nothing is queued and nothing reaches storage.
+func TestAJobSubmittedWithNoIdentityIsRefusedWhenAPrincipalIsRequired(t *testing.T) {
 	requirePrincipalOn(t)
+
+	st := newScopedStorage()
+	jm := NewJobManager(st, nil, DefaultIndexerConfig(), JobManagerConfig{MaxConcurrentJobs: 1, QueueSize: 4})
+	t.Cleanup(jm.Stop)
+
+	job, err := jm.SubmitJob(context.Background(), t.TempDir(), "proj")
+	if !errors.Is(err, storage.ErrNoPrincipal) || job != nil {
+		t.Fatalf("SubmitJob with no principal returned %+v, %v; want ErrNoPrincipal", job, err)
+	}
+	if n := len(jm.ListAllJobs()); n != 0 {
+		t.Errorf("a refused submission left %d jobs", n)
+	}
+	if got := st.principalFor("CreateCodeProject"); got != nil {
+		t.Errorf("a refused submission reached storage as %s", got)
+	}
+}
+
+// TestAJobSubmittedWithNoIdentityRunsAsTheServicePrincipal keeps the legacy
+// fallback honest: it is a service principal, never an absent one.
+func TestAJobSubmittedWithNoIdentityRunsAsTheServicePrincipal(t *testing.T) {
+	previous := storage.RequirePrincipal()
+	storage.SetRequirePrincipal(false)
+	t.Cleanup(func() { storage.SetRequirePrincipal(previous) })
 
 	st := newScopedStorage()
 	jm := NewJobManager(st, nil, DefaultIndexerConfig(), JobManagerConfig{MaxConcurrentJobs: 1, QueueSize: 4})
