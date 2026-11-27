@@ -213,6 +213,18 @@ func runMigrateV4(ctx context.Context, args []string) int {
 	report := fs.String("report", "", "JSON report path (default: <target>.migrate-v4-report.json)")
 	dryRun := fs.Bool("dry-run", false, "check the preconditions and print the plan; write nothing")
 	inPlace := fs.Bool("in-place-experimental", false, "after a verified backup, let a 4.x binary upgrade the store in place (one way)")
+	fs.Usage = func() {
+		fmt.Fprintln(fs.Output(), "Usage: remembrances-mcp migrate-v4 --source <3.x store or endpoint> --target <new store or endpoint> [flags]")
+		fmt.Fprintln(fs.Output(), "")
+		fmt.Fprintln(fs.Output(), "Free disk: with S the source size, D the dumps and T the target, the peak is")
+		fmt.Fprintln(fs.Output(), "S + D + max(S, T) (backup + dumps + the larger of the working copy, which is")
+		fmt.Fprintln(fs.Output(), "deleted before the import, and the target), plus 10%. Before the export D and T")
+		fmt.Fprintln(fs.Output(), "are estimated as S, so 3.3 x S is required; after the export the target's")
+		fmt.Fprintln(fs.Output(), "filesystem is checked again for 1.1 x max(S, D). On separate filesystems the")
+		fmt.Fprintln(fs.Output(), "backup's needs 1.1 x S and the work/target one 1.1 x (D + max(S, T)).")
+		fmt.Fprintln(fs.Output(), "")
+		fs.PrintDefaults()
+	}
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}

@@ -113,7 +113,10 @@ not released. Read the v2.5.0 notes below as well.
 * **migrate:** `remembrances-mcp migrate-v4`
   - moves a SurrealDB 3.x datastore (RocksDB, 3.x SurrealKV, or a remote 3.x
     server) to SurrealDB 4
-  - backs up and checks the sha256 of every file, refusing below 2.2x free disk
+  - backs up and checks the sha256 of every file
+  - refuses to start without free disk for the peak, `1.1 x (S + D + max(S, T))`
+    (S source, D dumps, T target): 3.3 x S before the export, then the target
+    is checked again once the dumps are measured
   - exports with a 3.x binary on a working copy and imports into SurrealKV with
     a 4.x binary
   - checks counts and search parity, and writes a JSON report

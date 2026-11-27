@@ -514,3 +514,54 @@ func TestRewriteDump(t *testing.T) {
 		t.Fatal("RewriteDump is not idempotent")
 	}
 }
+
+func TestFreeSpaceCoversThePeak(t *testing.T) {
+	src := rocksSource(t)
+	size, _ := treeSize(src)
+	need := uint64(FreeSpaceMargin * 3 * float64(size))
+	for _, c := range []struct {
+		free uint64
+		ok   bool
+	}{{need - 1, false}, {need + 1, true}} {
+		r := newRunner()
+		deps, _ := newDeps(r)
+		opts := baseOpts(src)
+		opts.DryRun = true
+		opts.DiskFree = func(string) (uint64, error) { return c.free, nil }
+		_, err := Migrate(context.Background(), deps, opts, &bytes.Buffer{})
+		if c.ok != (err == nil) || (!c.ok && !errors.Is(err, ErrLowDisk)) {
+			t.Errorf("free %d (need %d): %v", c.free, need, err)
+		}
+	}
+}
+
+func TestTheWorkingCopyIsGoneBeforeTheImportAndTheTargetIsRechecked(t *testing.T) {
+	src := rocksSource(t)
+	r := newRunner()
+	deps, _ := newDeps(r)
+	opts := baseOpts(src)
+	calls := 0
+	opts.DiskFree = func(string) (uint64, error) {
+		calls++
+		if calls == 1 {
+			return 1 << 40, nil
+		}
+		return 1, nil // the re-check after the export
+	}
+	_, err := Migrate(context.Background(), deps, opts, &bytes.Buffer{})
+	if !errors.Is(err, ErrLowDisk) || !strings.Contains(err.Error(), "nothing was imported") {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := os.Stat(opts.Target); err == nil {
+		t.Fatal("the target was created despite the failed re-check")
+	}
+	matches, _ := filepath.Glob(filepath.Join(filepath.Dir(opts.Target), ".db4.migrate-v4-*", "source-copy"))
+	if len(matches) != 0 {
+		t.Fatalf("the working copy was not deleted after the export: %v", matches)
+	}
+	for _, c := range r.calls {
+		if c.args[0] == "import" {
+			t.Fatal("an import ran after the failed re-check")
+		}
+	}
+}

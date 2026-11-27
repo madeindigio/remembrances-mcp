@@ -50,11 +50,21 @@ const (
 	MinSurreal4 = "4.0.0"
 )
 
-// FreeSpaceFactor is the free disk the run needs, as a multiple of the source
-// size: the backup (1x), a working copy for the 3.x export (1x, deleted
-// before the import starts) and the dumps (about 0.2x). The target takes the
-// working copy's place.
-const FreeSpaceFactor = 2.2
+// Free disk.
+//
+// With S the source size, D the dumps and T the new target, the run writes in
+// two phases: the backup (S), the working copy (S) and the dumps (D); then the
+// working copy is deleted and the target (T) is written. The peak is
+//
+//	S + D + max(S, T)    (backup + dumps + the larger of working copy and target)
+//
+// plus a 10% margin. When the backup and the work/target directories sit on
+// different filesystems, the backup's needs 1.1 x S and the other
+// 1.1 x (D + max(S, T)). Before the export D and T are unknown and estimated
+// as S, so the first check asks for 3.3 x S on one filesystem. After the
+// export D is measured and the target's filesystem is checked again for
+// 1.1 x max(S, D) before the import starts.
+const FreeSpaceMargin = 1.1
 
 // Options configures a run.
 type Options struct {
@@ -282,7 +292,7 @@ func migrateLocal(ctx context.Context, deps Deps, opts Options, rep *Report, out
 	}
 	rep.Surreal4 = v4
 
-	if err := checkDisk(opts, backup, size); err != nil {
+	if err := checkDiskBeforeBackup(opts, backup, tgt, size); err != nil {
 		return rep, err
 	}
 
@@ -296,7 +306,7 @@ func migrateLocal(ctx context.Context, deps Deps, opts Options, rep *Report, out
 		fmt.Sprintf("back up %s to %s and verify every file's sha256", src, backup),
 		fmt.Sprintf("copy the backup to %s, start %s (%s) on %s://%s on a random loopback port", copyDir, opts.Surreal3Binary, v3, engine3, copyDir),
 		"export every namespace and database to 0600 dumps in " + work + ", count rows, sample one KNN and one FULLTEXT query",
-		"stop the 3.x server and delete the working copy",
+		"stop the 3.x server and delete the working copy, then check the free disk again for the target",
 		fmt.Sprintf("start %s (%s) on surrealkv://%s and import every dump", opts.Surreal4Binary, v4, tgt),
 		"compare counts and searches; write the report to " + opts.ReportPath,
 	}
@@ -329,6 +339,13 @@ func migrateLocal(ctx context.Context, deps Deps, opts Options, rep *Report, out
 	if err := os.RemoveAll(copyDir); err != nil {
 		return rep, fmt.Errorf("cannot remove the working copy: %w", err)
 	}
+	dumpBytes, err := treeSize(work)
+	if err != nil {
+		return rep, fmt.Errorf("cannot size the dumps: %w", err)
+	}
+	if err := checkDiskBeforeImport(opts, tgt, size, dumpBytes); err != nil {
+		return rep, fmt.Errorf("%w; nothing was imported, the backup and the dumps in %s are kept", err, work)
+	}
 
 	tgtSnap, err := importInto4x(ctx, deps, opts, rep, "surrealkv://"+tgt, nil, srcSnap, out)
 	if err != nil {
@@ -350,7 +367,7 @@ func migrateInPlace(ctx context.Context, deps Deps, opts Options, rep *Report, s
 	}
 	rep.Surreal4 = v4
 	// The backup is the only rollback; it alone needs space here.
-	if err := checkDiskFactor(opts, backup, rep.SourceBytes, 1.1); err != nil {
+	if err := checkFree(opts, filepath.Dir(backup), FreeSpaceMargin*float64(rep.SourceBytes), "the backup"); err != nil {
 		return rep, err
 	}
 	rep.Plan = []string{
@@ -795,20 +812,52 @@ func compareSemver(a, b string) int {
 	return 0
 }
 
-func checkDisk(opts Options, backup string, size int64) error {
-	return checkDiskFactor(opts, backup, size, FreeSpaceFactor)
+// checkDiskBeforeBackup applies the peak formula (see FreeSpaceMargin) with
+// the dumps and the target estimated at the source size.
+func checkDiskBeforeBackup(opts Options, backup, target string, size int64) error {
+	s := float64(size)
+	if sameFilesystem(existingAncestor(filepath.Dir(backup)), existingAncestor(filepath.Dir(target))) {
+		return checkFree(opts, filepath.Dir(backup), FreeSpaceMargin*(s+s+s),
+			"backup + dumps + max(working copy, target), each estimated at the source size")
+	}
+	if err := checkFree(opts, filepath.Dir(backup), FreeSpaceMargin*s, "the backup"); err != nil {
+		return err
+	}
+	return checkFree(opts, filepath.Dir(target), FreeSpaceMargin*(s+s),
+		"dumps + max(working copy, target), each estimated at the source size")
 }
 
-func checkDiskFactor(opts Options, backup string, size int64, factor float64) error {
-	free, err := opts.DiskFree(filepath.Dir(backup))
-	if err != nil {
-		return fmt.Errorf("cannot read free disk at %s: %w", filepath.Dir(backup), err)
+// checkDiskBeforeImport re-checks the target's filesystem once the dumps
+// exist and the working copy is gone: the target is estimated at the larger
+// of the source and the measured dumps.
+func checkDiskBeforeImport(opts Options, target string, size, dumps int64) error {
+	t := size
+	if dumps > t {
+		t = dumps
 	}
-	need := uint64(float64(size) * factor)
-	if free < need {
-		return fmt.Errorf("%w at %s: %d bytes free, need %d (%.1fx the %d-byte source)", ErrLowDisk, filepath.Dir(backup), free, need, factor, size)
+	return checkFree(opts, filepath.Dir(target), FreeSpaceMargin*float64(t),
+		fmt.Sprintf("the target, estimated at max(source %d, dumps %d)", size, dumps))
+}
+
+func checkFree(opts Options, dir string, need float64, what string) error {
+	at := existingAncestor(dir)
+	free, err := opts.DiskFree(at)
+	if err != nil {
+		return fmt.Errorf("cannot read free disk at %s: %w", at, err)
+	}
+	if float64(free) < need {
+		return fmt.Errorf("%w at %s: %d bytes free, need %.0f (1.1 x %s)", ErrLowDisk, at, free, need, what)
 	}
 	return nil
+}
+
+// existingAncestor returns dir or its nearest existing parent.
+func existingAncestor(dir string) string {
+	for d := filepath.Clean(dir); ; d = filepath.Dir(d) {
+		if _, err := os.Stat(d); err == nil || d == filepath.Dir(d) {
+			return d
+		}
+	}
 }
 
 func printPlan(out io.Writer, rep *Report) {

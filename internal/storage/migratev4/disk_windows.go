@@ -3,6 +3,8 @@
 package migratev4
 
 import (
+	"path/filepath"
+	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -19,4 +21,9 @@ func diskFree(path string) (uint64, error) {
 		return 0, e
 	}
 	return free, nil
+}
+
+// sameFilesystem compares the volume names of two paths.
+func sameFilesystem(a, b string) bool {
+	return strings.EqualFold(filepath.VolumeName(a), filepath.VolumeName(b))
 }

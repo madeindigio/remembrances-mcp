@@ -139,8 +139,14 @@ remembrances-mcp migrate-v4 --source ~/.remembrances/remembrances.db \
 `migrate-v4` works in this order:
 
 1. It backs up the source to `<source>.backup-<UTC timestamp>` and checks every
-   file's sha256. It refuses to start with less free disk than 2.2 times the
-   source size.
+   file's sha256. It refuses to start without enough free disk for the peak of
+   the run. With S the source size, D the dumps and T the target, the peak is
+   `S + D + max(S, T)`: the backup, the dumps, and the larger of the working
+   copy and the target, since the working copy is deleted before the import.
+   The check adds a 10% margin. Before the export, D and T are estimated as S,
+   so the first check needs 3.3 x S. After the export, the target's filesystem
+   is checked again for 1.1 x max(S, D). When the backup and the target are on
+   different filesystems, each filesystem is checked for its own share.
 2. It exports with a SurrealDB 3.x binary (3.2 or newer), running on a working
    copy of the backup.
 3. It imports into a new SurrealKV store with a SurrealDB 4.x binary.
