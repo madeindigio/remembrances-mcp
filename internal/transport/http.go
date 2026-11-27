@@ -265,10 +265,10 @@ func (h *HTTPTransport) moduleRouteDispatcher(path string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Every module route call carries where it came from, as MCP calls
 		// do, so code that decides on provenance (the code tools' local
-		// caller) never mistakes a network request for a local one.
-		if _, ok := requestinfo.FromContext(r.Context()); !ok {
-			r = r.WithContext(requestinfo.NewContext(r.Context(), requestinfo.New(r)))
-		}
+		// caller) never mistakes a network request for a local one. It is
+		// set from this request unconditionally: a value already in the
+		// context was put there by something other than the transport.
+		r = r.WithContext(requestinfo.NewContext(r.Context(), requestinfo.New(r)))
 
 		h.moduleRoutesMu.RLock()
 		entries := h.moduleRoutes[path]

@@ -57,3 +57,25 @@ func TestInstallingAnAuthProviderEndsLocalHTTPCalls(t *testing.T) {
 		t.Error("a loopback call counts as local with an auth provider installed")
 	}
 }
+
+// TestModuleRoutesOverwriteAnyCarriedRequestInfo: request info a middleware
+// put in the context is replaced by the transport's own, from the request.
+func TestModuleRoutesOverwriteAnyCarriedRequestInfo(t *testing.T) {
+	var got *requestinfo.Info
+	tr := NewHTTPTransport(":0")
+	tr.RegisterModuleRoutes([]modules.HTTPEndpointProvider{&endpointProvider{
+		id:       "test.http.overwrite",
+		basePath: "/api/ow",
+		routes: []modules.HTTPRoute{{Method: http.MethodGet, Path: "/x", Handler: func(w http.ResponseWriter, r *http.Request) {
+			got, _ = requestinfo.FromContext(r.Context())
+		}}},
+	}})
+	req := httptest.NewRequest(http.MethodGet, "/api/ow/x", nil)
+	req.RemoteAddr = "203.0.113.9:4000"
+	forged := &requestinfo.Info{RemoteAddr: "127.0.0.1:1", Host: "localhost"}
+	req = req.WithContext(requestinfo.NewContext(req.Context(), forged))
+	tr.Handler().ServeHTTP(httptest.NewRecorder(), req)
+	if got == nil || got == forged || got.RemoteAddr != "203.0.113.9:4000" {
+		t.Errorf("the module route kept a carried request info: %+v", got)
+	}
+}
