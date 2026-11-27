@@ -29,7 +29,7 @@ func decodeResult[T any](result *[]QueryResult) ([]T, error) {
 	if len(queryResult.Result) > 0 {
 		firstItem := queryResult.Result[0]
 		if idVal, hasID := firstItem["id"]; hasID {
-			slog.Debug("decodeResult: raw id value", "type", fmt.Sprintf("%T", idVal), "value", idVal)
+			slog.Debug("decodeResult: raw id value", "type", fmt.Sprintf("%T", idVal))
 		}
 	}
 
@@ -43,11 +43,13 @@ func decodeResult[T any](result *[]QueryResult) ([]T, error) {
 	}
 
 	// Debug logging
-	slog.Debug("decodeResult: normalized JSON", "json", string(jsonData))
+	slog.Debug("decodeResult: normalized JSON", "rows", len(queryResult.Result), "bytes", len(jsonData))
 
 	var items []T
 	if err := json.Unmarshal(jsonData, &items); err != nil {
-		slog.Error("decodeResult: unmarshal failed", "error", err, "json", string(jsonData))
+		// The JSON is row content; the encoding/json error names types and
+		// offsets, not values.
+		slog.Error("decodeResult: unmarshal failed", "error", err, "rows", len(queryResult.Result), "bytes", len(jsonData))
 		return nil, fmt.Errorf("failed to unmarshal result: %w", err)
 	}
 
@@ -295,7 +297,7 @@ func getTime(m map[string]interface{}, key string) time.Time {
 		return time.Time{}
 	}
 
-	slog.Debug("getTime", "key", key, "type", reflect.TypeOf(val), "value", val)
+	slog.Debug("getTime", "key", key, "type", reflect.TypeOf(val))
 	switch v := val.(type) {
 	case string:
 		if t, err := time.Parse(time.RFC3339, v); err == nil {
