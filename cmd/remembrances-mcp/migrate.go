@@ -10,6 +10,7 @@ import (
 
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migratev3"
+	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migratev4"
 )
 
 // runSubcommand dispatches the migration and team subcommands before the main
@@ -25,6 +26,8 @@ func runSubcommand(ctx context.Context) (handled bool, exitCode int) {
 	switch os.Args[1] {
 	case "migrate-v3":
 		return true, runMigrateV3(ctx, os.Args[2:])
+	case "migrate-v4":
+		return true, runMigrateV4(ctx, os.Args[2:])
 	case "migrate":
 		return true, runMigrate(ctx, os.Args[2:])
 	case "repair-v13":
@@ -187,4 +190,59 @@ func degradedExit(w io.Writer) int {
 	}
 	fmt.Fprintf(w, "degraded: %s\nA startup repair failed; the details are in the log above. The store is not fully repaired.\n", codes)
 	return 1
+}
+
+// Environment variables that carry the remote passwords of migrate-v4. They
+// are read from the environment so a password never appears in argv.
+const (
+	envMigrateSourcePass = "REMEMBRANCES_MIGRATE_SOURCE_PASS"
+	envMigrateTargetPass = "REMEMBRANCES_MIGRATE_TARGET_PASS"
+)
+
+// runMigrateV4 moves a SurrealDB 3.x datastore to 4.x.
+func runMigrateV4(ctx context.Context, args []string) int {
+	fs := flag.NewFlagSet("migrate-v4", flag.ContinueOnError)
+	source := fs.String("source", "", "the 3.x datastore: a directory (RocksDB or SurrealKV), or a ws:// / http:// endpoint")
+	target := fs.String("target", "", "a new directory for the SurrealKV 4 datastore (must not exist), or a 4.x endpoint")
+	s3 := fs.String("surreal3-binary", "surreal", "SurrealDB 3.x binary (>= "+migratev4.MinSurreal3+"), used to export")
+	s4 := fs.String("surreal4-binary", "surreal", "SurrealDB 4.x binary (>= "+migratev4.MinSurreal4+"), used to import")
+	sourceUser := fs.String("source-user", "root", "remote source user (password in $"+envMigrateSourcePass+")")
+	targetUser := fs.String("target-user", "root", "remote target user (password in $"+envMigrateTargetPass+")")
+	haveBackup := fs.Bool("i-have-a-backup", false, "confirm a server-side backup of a remote source")
+	workDir := fs.String("work-dir", "", "directory for the dumps and the working copy (default: next to the target)")
+	report := fs.String("report", "", "JSON report path (default: <target>.migrate-v4-report.json)")
+	dryRun := fs.Bool("dry-run", false, "check the preconditions and print the plan; write nothing")
+	inPlace := fs.Bool("in-place-experimental", false, "after a verified backup, let a 4.x binary upgrade the store in place (one way)")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+
+	rep, err := migratev4.Migrate(ctx, migratev4.Deps{Runner: migratev4.ExecRunner{}, SQL: migratev4.HTTPSQL{}}, migratev4.Options{
+		Source:              *source,
+		Target:              *target,
+		Surreal3Binary:      *s3,
+		Surreal4Binary:      *s4,
+		SourceUser:          *sourceUser,
+		SourcePass:          os.Getenv(envMigrateSourcePass),
+		TargetUser:          *targetUser,
+		TargetPass:          os.Getenv(envMigrateTargetPass),
+		IHaveABackup:        *haveBackup,
+		WorkDir:             *workDir,
+		ReportPath:          *report,
+		DryRun:              *dryRun,
+		InPlaceExperimental: *inPlace,
+	}, os.Stdout)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "migrate-v4 failed: %v\n", err)
+		if rep != nil && rep.BackupPath != "" {
+			if _, statErr := os.Stat(rep.BackupPath); statErr == nil {
+				fmt.Fprintf(os.Stderr, "The source was not modified. A verified backup is at %s.\n", rep.BackupPath)
+			}
+		}
+		return 1
+	}
+	if rep.DryRun {
+		fmt.Println("Nothing was written. Re-run without --dry-run to apply.")
+	}
+	return 0
 }
