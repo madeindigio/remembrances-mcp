@@ -55,6 +55,9 @@ type V13Report struct {
 	// DuplicateClusters counts the (scope, content_hash) groups that would be
 	// deduplicated, per table.
 	DuplicateClusters map[string]int
+	// Quarantined names, with the reason, the legacy user_id labels whose
+	// rows are left untouched.
+	Quarantined map[string]string
 }
 
 // userIDTables are the tables that carry the legacy caller-supplied user_id
@@ -134,8 +137,8 @@ type SlugCollision struct {
 
 // PreflightSlugCollisions groups the given legacy user ids by slug and returns
 // every group with more than one distinct id. Merging two people's memory is the
-// one failure this migration will not resolve automatically, so a non-empty
-// result must abort the run and print the pairs.
+// one outcome the migration and the repair must never produce, so every label
+// in a returned group is quarantined: its rows are left untouched.
 func PreflightSlugCollisions(userIDs []string) []SlugCollision {
 	bySlug := map[string]map[string]struct{}{}
 	for _, id := range userIDs {
@@ -164,9 +167,11 @@ func PreflightSlugCollisions(userIDs []string) []SlugCollision {
 
 // ApplyV13Data runs phases 3 and 4 of v13: the principal backfill, the per-table
 // column backfill in bounded batches, the dedup pass and the tightening of the
-// columns that become required. It is idempotent: every write is an UPSERT at a
-// derived record id and every table pass is guarded by WHERE org_id = NONE, so
-// re-running after a failure converges rather than duplicating.
+// columns that become required. It is idempotent: principal records are
+// created at derived ids with a CREATE that never overwrites (the same
+// ensureLegacyPrincipals the startup repair uses), and every table pass is
+// guarded by WHERE org_id = NONE, so re-running after a failure converges
+// rather than duplicating.
 func ApplyV13Data(ctx context.Context, exec Executor, opts V13Options) (*V13Report, error) {
 	batch := opts.BatchSize
 	if batch <= 0 {
@@ -179,21 +184,22 @@ func ApplyV13Data(ctx context.Context, exec Executor, opts V13Options) (*V13Repo
 		DuplicateClusters: map[string]int{},
 	}
 
-	// Phase 3a: discover the legacy principals and refuse colliding slugs.
+	// Phase 3a: discover the legacy principals and classify them the way the
+	// startup repair does. A label whose slug collides with another, or whose
+	// principal or scope id is already taken by a record v13 did not write,
+	// is quarantined: its rows are left untouched (no principal, no scope, not
+	// even the org-wide fallback, which would expose them), and every other
+	// label is migrated. Merging two people's memory is never an outcome.
 	userIDs, err := collectLegacyUserIDs(ctx, exec)
 	if err != nil {
 		return nil, fmt.Errorf("failed to collect legacy user ids: %w", err)
 	}
-	if collisions := PreflightSlugCollisions(userIDs); len(collisions) > 0 {
-		var msg []string
-		for _, c := range collisions {
-			msg = append(msg, fmt.Sprintf("%q <- %s", c.Slug, strings.Join(c.UserIDs, ", ")))
-		}
-		return nil, fmt.Errorf(
-			"migration v13 refuses to run: %d legacy user_id values collide on their derived slug and would merge two principals' memory: %s",
-			len(collisions), strings.Join(msg, "; "))
+	attributable, quarantine, _, err := ensureLegacyPrincipals(ctx, exec, userIDs, false)
+	if err != nil {
+		return nil, err
 	}
-	for _, id := range userIDs {
+	report.Quarantined = quarantine
+	for _, id := range attributable {
 		report.LegacyUsers[id] = Slug(id)
 	}
 
@@ -207,13 +213,24 @@ func ApplyV13Data(ctx context.Context, exec Executor, opts V13Options) (*V13Repo
 	}
 
 	if opts.DryRun {
-		slog.Info("Migration v13 dry run", "legacy_users", len(report.LegacyUsers), "tables", len(report.RowsPerTable))
+		slog.Info("Migration v13 dry run", "legacy_users", len(report.LegacyUsers),
+			"quarantined", len(report.Quarantined), "tables", len(report.RowsPerTable))
 		return report, nil
 	}
 
-	// Phase 3b: the principal rows.
-	if err := createLegacyPrincipals(ctx, exec, userIDs); err != nil {
+	// Phase 3b: the principal rows, each a CREATE that never overwrites. A
+	// label can still be quarantined here if its id appeared since 3a.
+	attributable, late, _, err := ensureLegacyPrincipals(ctx, exec, attributable, true)
+	if err != nil {
 		return nil, err
+	}
+	for uid, reason := range late {
+		quarantine[uid] = reason
+		delete(report.LegacyUsers, uid)
+	}
+	filter := sweepFilter{quarantine: sortedKeys(quarantine)}
+	for _, uid := range filter.quarantine {
+		slog.Warn("migration v13 left a legacy user's rows untouched", "user_id", uid, "reason", quarantine[uid])
 	}
 
 	// Phase 3c: the per-table passes. A table whose rows are all attributed
@@ -223,7 +240,7 @@ func ApplyV13Data(ctx context.Context, exec Executor, opts V13Options) (*V13Repo
 		if report.RowsPerTable[table] == 0 {
 			continue
 		}
-		if err := backfillTable(ctx, exec, table, userIDs, batch, v13VersionExpr, sweepFilter{}); err != nil {
+		if err := backfillTable(ctx, exec, table, attributable, batch, v13VersionExpr, filter); err != nil {
 			return nil, fmt.Errorf("failed to backfill %s: %w", table, err)
 		}
 	}
@@ -231,8 +248,8 @@ func ApplyV13Data(ctx context.Context, exec Executor, opts V13Options) (*V13Repo
 	// Post-condition: a row still lacking an org_id after the passes is
 	// invisible to every tenancy filter. Refusing here, before the version
 	// bumps, turns a silent loss of visibility into a failed migration that a
-	// re-run finishes.
-	if err := verifyNoStrandedRows(ctx, exec, sweepFilter{}); err != nil {
+	// re-run finishes. Quarantined rows are the deliberate exception.
+	if err := verifyNoStrandedRows(ctx, exec, filter); err != nil {
 		return nil, err
 	}
 
@@ -393,34 +410,6 @@ func floatToInt(f float64) (int, error) {
 		return 0, fmt.Errorf("%v overflows int", f)
 	}
 	return int(f), nil
-}
-
-// createLegacyPrincipals writes the legacy org, the org-wide unassigned scope,
-// and one app_user plus one personal mem_scope per distinct legacy user_id.
-func createLegacyPrincipals(ctx context.Context, exec Executor, userIDs []string) error {
-	stmt := fmt.Sprintf(`
-BEGIN TRANSACTION;
-UPSERT %s SET name = 'legacy', status = 'active';
-UPSERT %s SET org = %s, kind = 'org', label = 'legacy/unassigned';
-COMMIT TRANSACTION;`, LegacyOrgID, LegacyUnassignedScopeID, LegacyOrgID)
-	if _, err := exec.Query(ctx, stmt, nil); err != nil {
-		return fmt.Errorf("failed to create the legacy org and scope: %w", err)
-	}
-
-	for _, uid := range userIDs {
-		slug := Slug(uid)
-		stmt := fmt.Sprintf(`
-BEGIN TRANSACTION;
-UPSERT %s%s SET org = %s, subject = $uid, display_name = $uid, active = true, is_org_admin = false;
-UPSERT %s%s SET org = %s, kind = 'personal', owner_user = %s%s, label = 'legacy/personal/' + $uid;
-COMMIT TRANSACTION;`,
-			legacyUserPrefix, slug, LegacyOrgID,
-			legacyScopePrefix, slug, LegacyOrgID, legacyUserPrefix, slug)
-		if _, err := exec.Query(ctx, stmt, map[string]interface{}{"uid": uid}); err != nil {
-			return fmt.Errorf("failed to create the legacy principal for %q: %w", uid, err)
-		}
-	}
-	return nil
 }
 
 // backfillTable runs the bounded batch passes for one table. Tables that carry a

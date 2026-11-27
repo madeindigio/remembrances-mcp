@@ -325,29 +325,61 @@ func TestApplyV13DataDryRunWritesNothing(t *testing.T) {
 	}
 	for _, stmt := range f.statements {
 		upper := strings.ToUpper(stmt)
-		if strings.Contains(upper, "UPSERT") || strings.Contains(upper, "UPDATE ") ||
+		if strings.Contains(upper, "UPSERT") || strings.Contains(upper, "UPDATE ") || strings.Contains(upper, "CREATE ") ||
 			strings.Contains(upper, "DEFINE ") || strings.Contains(upper, "DELETE ") {
 			t.Errorf("dry run issued a write: %s", stmt)
 		}
 	}
 }
 
-// TestApplyV13DataRefusesOnSlugCollision asserts the migration aborts before
-// writing anything and names the colliding pairs.
-func TestApplyV13DataRefusesOnSlugCollision(t *testing.T) {
+// TestApplyV13DataQuarantinesASlugCollision asserts the migration never
+// merges two people's memory: both colliding labels are quarantined, no
+// principal is created for either, and the other labels are migrated.
+func TestApplyV13DataQuarantinesASlugCollision(t *testing.T) {
 	f := newFakeExecutor()
-	f.userIDs = []string{"Alice", "alice"}
+	f.userIDs = []string{"Alice", "alice", "bob"}
+	f.pending["kv_memories"] = 3
 
-	_, err := ApplyV13Data(context.Background(), f, V13Options{})
-	if err == nil {
-		t.Fatal("expected the migration to refuse a slug collision")
+	report, err := ApplyV13Data(context.Background(), f, V13Options{})
+	if err != nil {
+		t.Fatalf("a slug collision must not abort the migration: %v", err)
 	}
-	if !strings.Contains(err.Error(), "Alice") || !strings.Contains(err.Error(), "alice") {
-		t.Errorf("the error must name the colliding pair, got: %v", err)
+	if len(report.Quarantined) != 2 || report.Quarantined["Alice"] == "" || report.Quarantined["alice"] == "" {
+		t.Errorf("expected Alice and alice quarantined, got %+v", report.Quarantined)
 	}
 	for _, stmt := range f.statements {
-		if strings.Contains(strings.ToUpper(stmt), "UPSERT") {
-			t.Errorf("a write was issued before the preflight aborted: %s", stmt)
+		if strings.Contains(stmt, "legacy_alice") || strings.Contains(stmt, "legacy_personal_alice") {
+			t.Errorf("a quarantined label got a principal or a pass: %s", stmt)
+		}
+		if strings.Contains(stmt, "LET $batch") && strings.Contains(stmt, "legacy_unassigned") &&
+			!strings.Contains(stmt, "!(user_id IN $__quarantine)") {
+			t.Errorf("the unassigned pass would sweep the quarantined rows: %s", stmt)
+		}
+	}
+	if !strings.Contains(strings.Join(f.statements, "\n"), "CREATE app_user:legacy_bob") {
+		t.Error("bob was not migrated")
+	}
+}
+
+// TestApplyV13DataQuarantinesAForeignPrincipal asserts the migration uses the
+// repair's CREATE-then-verify: an app_user:legacy_<slug> that already exists
+// in another org is neither overwritten nor reused.
+func TestApplyV13DataQuarantinesAForeignPrincipal(t *testing.T) {
+	f := newFakeExecutor()
+	f.userIDs = []string{"alice", "bob"}
+	f.pending["kv_memories"] = 2
+	f.records["app_user:legacy_alice"] = map[string]interface{}{"org": "org:a", "subject": "alice"}
+
+	report, err := ApplyV13Data(context.Background(), f, V13Options{})
+	if err != nil {
+		t.Fatalf("a foreign principal must not abort the migration: %v", err)
+	}
+	if report.Quarantined["alice"] == "" || len(report.Quarantined) != 1 {
+		t.Errorf("expected alice quarantined, got %+v", report.Quarantined)
+	}
+	for _, stmt := range f.statements {
+		if strings.Contains(stmt, "UPSERT") {
+			t.Errorf("the migration still upserts principals: %s", stmt)
 		}
 	}
 }
@@ -369,10 +401,10 @@ func TestApplyV13DataBackfillsEveryTable(t *testing.T) {
 	joined := strings.Join(f.statements, "\n")
 
 	for _, needle := range []string{
-		"UPSERT org:legacy SET name = 'legacy'",
-		"UPSERT mem_scope:legacy_unassigned SET org = org:legacy",
-		"UPSERT app_user:legacy_alice SET org = org:legacy",
-		"UPSERT mem_scope:legacy_personal_alice SET org = org:legacy",
+		"CREATE org:legacy SET name = 'legacy'",
+		"CREATE mem_scope:legacy_unassigned SET org = org:legacy",
+		"CREATE app_user:legacy_alice SET org = org:legacy",
+		"CREATE mem_scope:legacy_personal_alice SET org = org:legacy",
 	} {
 		if !strings.Contains(joined, needle) {
 			t.Errorf("the backfill never issued: %s", needle)
@@ -437,7 +469,7 @@ func TestApplyV13DataIsIdempotentInShape(t *testing.T) {
 // rather than being swallowed, so the version never bumps over a partial state.
 func TestApplyV13DataSurfacesFailures(t *testing.T) {
 	f := newFakeExecutor()
-	f.failOn = "UPSERT org:legacy"
+	f.failOn = "CREATE org:legacy"
 
 	if _, err := ApplyV13Data(context.Background(), f, V13Options{}); err == nil {
 		t.Fatal("expected the run to fail when the legacy org cannot be created")

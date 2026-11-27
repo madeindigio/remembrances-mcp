@@ -1054,3 +1054,48 @@ func TestTheStrandedRowProbeIsAnIndexScan(t *testing.T) {
 		t.Logf("%s: %s", table, plan)
 	}
 }
+
+// TestV13MigrationQuarantinesAForeignPrincipal is the migration-path twin of
+// the repair's quarantine: a legacy principal id that exists before v13's
+// data phase, in another org, is neither overwritten nor reused, its label's
+// rows are left untouched, and the other labels migrate.
+func TestV13MigrationQuarantinesAForeignPrincipal(t *testing.T) {
+	ctx := context.Background()
+	st := newIntegrationStorage(t)
+	rows := legacyRows()
+	seedLegacyKV(t, st, rows)
+	if err := st.applyMigration(ctx, 13); err != nil {
+		t.Fatalf("v13 DDL failed: %v", err)
+	}
+	for _, stmt := range []string{
+		"CREATE org:a SET name = 'a', status = 'active';",
+		"CREATE app_user:legacy_alice SET org = org:a, subject = 'someone-else', active = true;",
+	} {
+		if _, err := st.query(ctx, stmt, nil); err != nil {
+			t.Fatalf("fixture failed: %v", err)
+		}
+	}
+
+	report, err := migrations.ApplyV13Data(ctx, st, migrations.V13Options{BatchSize: 2})
+	if err != nil {
+		t.Fatalf("a foreign principal must not abort the migration: %v", err)
+	}
+	if report.Quarantined["alice"] == "" || len(report.Quarantined) != 1 {
+		t.Errorf("expected alice quarantined, got %+v", report.Quarantined)
+	}
+	owner, err := st.Query(ctx, "SELECT <string> org AS org, subject FROM app_user:legacy_alice;", nil)
+	if err != nil || len(owner) != 1 || owner[0]["org"] != "org:a" || owner[0]["subject"] != "someone-else" {
+		t.Errorf("the foreign record was changed: %v, %v", owner, err)
+	}
+	n, _ := st.Query(ctx, "SELECT count() AS n FROM kv_memories WHERE org_id = NONE GROUP ALL;", nil)
+	if len(n) == 0 || toIntValue(n[0]["n"]) != 5 {
+		t.Errorf("alice's five rows must be left untouched, got %v", n)
+	}
+	var rest []legacyKV
+	for _, r := range rows {
+		if r.uid != "alice" {
+			rest = append(rest, r)
+		}
+	}
+	assertLegacyKVScopedOnly(t, st, rest)
+}

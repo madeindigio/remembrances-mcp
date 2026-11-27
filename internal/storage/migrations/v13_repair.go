@@ -618,6 +618,10 @@ func readLegacyRecord(ctx context.Context, exec Executor, id string) (legacyReco
 	rows, err := exec.Query(ctx, fmt.Sprintf(
 		"SELECT <string> (org ?? '') AS org, <string> (owner_user ?? '') AS owner, subject, name, status FROM %s;", id), nil)
 	if err != nil {
+		if isMissingTableError(err) {
+			// A dry run before the v13 DDL: no principal table, no record.
+			return legacyRecord{}, nil
+		}
 		return legacyRecord{}, fmt.Errorf("failed to read %s: %w", id, err)
 	}
 	var rec legacyRecord

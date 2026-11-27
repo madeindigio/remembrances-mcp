@@ -133,6 +133,12 @@ func runMigrate(ctx context.Context, args []string) int {
 		for uid, slug := range report.LegacyUsers {
 			fmt.Printf("  %-32s -> app_user:legacy_%s\n", uid, slug)
 		}
+		if len(report.Quarantined) > 0 {
+			fmt.Println("legacy user_id labels left untouched (quarantined):")
+			for uid, reason := range report.Quarantined {
+				fmt.Printf("  %-32s %s\n", uid, reason)
+			}
+		}
 		fmt.Println("rows to backfill per table:")
 		for table, n := range report.RowsPerTable {
 			fmt.Printf("  %-24s %d\n", table, n)
