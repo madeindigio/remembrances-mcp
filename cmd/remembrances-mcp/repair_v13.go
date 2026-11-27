@@ -8,19 +8,22 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
+	"github.com/madeindigio/remembrances-mcp/v2/internal/surrealembedded"
 )
 
 // repair-v13 exit codes.
 const (
 	repairExitOK      = 0
-	repairExitFailed  = 1 // the repair failed, was refused, or the store could not be opened
-	repairExitBusy    = 2 // another process holds the repair lease; also bad flags
+	repairExitFailed  = 1 // the repair failed or was refused, or the store could not be opened
+	repairExitUsage   = 2 // bad flags or usage (the Go flag convention)
+	repairExitInUse   = 3 // the datastore is in use by a server, or another process is repairing
 	repairUsageHeader = `Usage: remembrances-mcp repair-v13 [--dry-run] [--yes] [datastore flags]
 
 Recovers memories that v2.4.0 hid. Its v13 upgrade left some legacy rows
@@ -40,9 +43,10 @@ allows one process at a time, so it cannot even be opened while a server
 holds it. The repair can be interrupted and run again; it resumes where it
 stopped.
 
-Exit codes: 0 done (or nothing to do); 1 failed, refused, or no datastore at
---db-path; 2 the datastore is in use (is the server running?), another
-process is repairing (retry later), or bad flags.
+Exit codes: 0 done (or nothing to do); 1 failed, refused, no datastore at
+--db-path, or the datastore could not be opened (for example an outdated
+store); 2 bad flags or usage; 3 the datastore is in use (is the server
+running?) or another process is repairing (retry later).
 
 Flags:
 `
@@ -71,20 +75,20 @@ func runRepairV13(ctx context.Context, args []string, stdin io.Reader, out, errO
 		if errors.Is(err, flag.ErrHelp) {
 			return repairExitOK
 		}
-		return repairExitBusy
+		return repairExitUsage
 	}
 	if *dbPath == "" && *url == "" {
 		fmt.Fprintln(errOut, "either --db-path or --surrealdb-url must be provided")
-		return repairExitBusy
+		return repairExitUsage
 	}
 	// A dry run must never create a store, and a repair must not run against
-	// a path that holds none: refuse a missing embedded path before opening.
+	// a path that holds none: the embedded engine creates a store on open, so
+	// refuse a path without one (missing, an empty directory, or a directory
+	// without the engine's files) before opening it.
 	if *url == "" {
-		if p, ok := embeddedStorePath(*dbPath); ok {
-			if _, err := os.Stat(p); err != nil {
-				fmt.Fprintf(errOut, "no datastore at %s\n", p)
-				return repairExitFailed
-			}
+		if p, ok := embeddedStorePath(*dbPath); ok && !hasDatastore(p) {
+			fmt.Fprintf(errOut, "no datastore at %s\n", p)
+			return repairExitFailed
 		}
 	}
 	storage.SetEmbeddingDimension(*dimension)
@@ -100,27 +104,29 @@ func runRepairV13(ctx context.Context, args []string, stdin io.Reader, out, errO
 		Timeout:         30 * time.Second,
 	})
 	if err := connectWithRetry(ctx, st, *url == ""); err != nil {
-		if *url == "" {
-			// The store exists (checked above) and still does not open after
-			// the retries: the embedded engine allows one process at a time,
-			// so it is almost always a running server.
+		if *url == "" && errors.Is(err, surrealembedded.ErrInitFailed) {
+			// The store exists (checked above) and the engine's open keeps
+			// failing after the retries: the embedded engine allows one
+			// process at a time, and this is how its lock refusal surfaces.
 			fmt.Fprintf(errOut, "the datastore at %s is in use (is the server running?); stop every server that uses it and run repair-v13 again\n", *dbPath)
 			if *verbose {
 				fmt.Fprintf(errOut, "details: %v\n", err)
 			}
-			return repairExitBusy
+			return repairExitInUse
 		}
-		fmt.Fprintf(errOut, "could not connect to %s\n", *url)
-		if *verbose {
-			fmt.Fprintf(errOut, "details: %v\n", err)
+		// Anything else, including a store too old for this engine.
+		code := "connect-failed"
+		if errors.Is(err, storage.ErrOutdatedDatastore) {
+			code = "outdated-datastore"
 		}
+		reportFailure(errOut, *verbose, code, err)
 		return repairExitFailed
 	}
 	defer func() { _ = st.Close() }()
 
 	version, err := st.SchemaVersion(ctx)
 	if err != nil {
-		fmt.Fprintf(errOut, "could not read the schema version: %v\n", err)
+		reportFailure(errOut, *verbose, "schema-version-unreadable", err)
 		return repairExitFailed
 	}
 	if version < storage.TargetSchemaVersion {
@@ -171,7 +177,7 @@ func runRepairV13(ctx context.Context, args []string, stdin io.Reader, out, errO
 	}
 	if report.Busy {
 		fmt.Fprintln(errOut, "another process is repairing this datastore; retry later")
-		return repairExitBusy
+		return repairExitInUse
 	}
 	recovered := 0
 	for _, n := range report.StrandedRows {
@@ -210,6 +216,23 @@ func embeddedStorePath(dbPath string) (string, bool) {
 		p = p[i+len("://"):]
 	}
 	return p, p != ""
+}
+
+// hasDatastore reports whether path holds an embedded datastore the 3.2
+// engine wrote: RocksDB (a plain path or rocksdb://) keeps a CURRENT file,
+// SurrealKV (surrealkv://) a manifest directory. A missing path, an empty
+// directory or one without either is not a datastore.
+func hasDatastore(path string) bool {
+	if info, err := os.Stat(path); err != nil || !info.IsDir() {
+		return false
+	}
+	if info, err := os.Stat(filepath.Join(path, "CURRENT")); err == nil && !info.IsDir() {
+		return true
+	}
+	if info, err := os.Stat(filepath.Join(path, "manifest")); err == nil && info.IsDir() {
+		return true
+	}
+	return false
 }
 
 // connectWithRetry connects, retrying an embedded open for a couple of

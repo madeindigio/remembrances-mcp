@@ -104,8 +104,11 @@ To recover the memories:
 The repair can be interrupted and run again: it resumes where it stopped.
 On failure it prints a fixed code; add `--verbose` for the full error, which
 can name labels, orgs and records. Exit codes: 0 done or nothing to do;
-1 failed, refused, or no datastore at `--db-path`; 2 the datastore is in use
-(is the server running?) or another process is repairing (retry later).
+1 failed or refused, no datastore at `--db-path` (a missing path, an empty
+directory or one without the engine's files), or a store that cannot be
+opened (an outdated one, for example); 2 bad flags or usage; 3 the datastore
+is in use (is the server running?) or another process is repairing (retry
+later).
 
 ## 🚀 GGUF Embeddings (NEW)
 

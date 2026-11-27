@@ -79,23 +79,63 @@ func TestRepairFailuresPrintAFixedCodeUnlessVerbose(t *testing.T) {
 	}
 }
 
-// TestRepairV13RefusesAMissingEmbeddedStore asserts a dry run (or a repair)
+// TestRepairV13RefusesAPathWithoutADatastore asserts a dry run (or a repair)
 // against a --db-path that holds no datastore refuses before opening it, so
-// it never creates one.
-func TestRepairV13RefusesAMissingEmbeddedStore(t *testing.T) {
-	path := t.TempDir() + "/does-not-exist.db"
-	for _, args := range [][]string{
-		{"--db-path", path, "--dry-run"},
-		{"--db-path", "surrealkv://" + path, "--dry-run"},
-		{"--db-path", path, "--yes"},
+// it never creates one: a missing path, an empty directory, and a directory
+// without the engine's files.
+func TestRepairV13RefusesAPathWithoutADatastore(t *testing.T) {
+	base := t.TempDir()
+	missing := base + "/does-not-exist.db"
+	empty := base + "/empty.db"
+	other := base + "/other.db"
+	if err := os.Mkdir(empty, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(other, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(other+"/notes.txt", []byte("not a store"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		path string
+		args []string
+	}{
+		{missing, []string{"--db-path", missing, "--dry-run"}},
+		{missing, []string{"--db-path", "surrealkv://" + missing, "--dry-run"}},
+		{missing, []string{"--db-path", missing, "--yes"}},
+		{empty, []string{"--db-path", empty, "--dry-run"}},
+		{other, []string{"--db-path", "rocksdb://" + other, "--dry-run"}},
 	} {
 		var out, errOut bytes.Buffer
-		code := runRepairV13(context.Background(), args, strings.NewReader(""), &out, &errOut)
-		if code != 1 || !strings.Contains(errOut.String(), "no datastore at "+path) {
-			t.Errorf("%v: expected exit 1 and \"no datastore at\", got %d %q", args, code, errOut.String())
+		code := runRepairV13(context.Background(), c.args, strings.NewReader(""), &out, &errOut)
+		if code != 1 || !strings.Contains(errOut.String(), "no datastore at "+c.path) {
+			t.Errorf("%v: expected exit 1 and \"no datastore at\", got %d %q", c.args, code, errOut.String())
 		}
-		if _, err := os.Stat(path); !os.IsNotExist(err) {
-			t.Fatalf("%v: a store was created at %s", args, path)
+	}
+	if _, err := os.Stat(missing); !os.IsNotExist(err) {
+		t.Errorf("a store was created at %s", missing)
+	}
+	if entries, _ := os.ReadDir(empty); len(entries) != 0 {
+		t.Errorf("files were written into the empty directory: %v", entries)
+	}
+
+	// The markers the 3.2 engine writes.
+	rocks, kv := base+"/rocks.db", base+"/kv.db"
+	_ = os.MkdirAll(rocks, 0o755)
+	_ = os.WriteFile(rocks+"/CURRENT", []byte("MANIFEST-000005\n"), 0o644)
+	_ = os.MkdirAll(kv+"/manifest", 0o755)
+	if !hasDatastore(rocks) || !hasDatastore(kv) {
+		t.Error("a RocksDB CURRENT file or a SurrealKV manifest directory marks a datastore")
+	}
+}
+
+// TestRepairV13UsageErrorsExitTwo follows the Go flag convention.
+func TestRepairV13UsageErrorsExitTwo(t *testing.T) {
+	for _, args := range [][]string{{"--no-such-flag"}, {"--dry-run"}} {
+		var out, errOut bytes.Buffer
+		if code := runRepairV13(context.Background(), args, strings.NewReader(""), &out, &errOut); code != 2 {
+			t.Errorf("%v: expected exit 2, got %d", args, code)
 		}
 	}
 }

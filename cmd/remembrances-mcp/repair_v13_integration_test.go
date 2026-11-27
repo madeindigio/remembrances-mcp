@@ -225,7 +225,7 @@ func TestRepairV13Subcommand(t *testing.T) {
 }
 
 // TestRepairV13ReportsAStoreInUse holds an embedded store open, as a running
-// server does, and asserts the subcommand exits 2 saying it is in use.
+// server does, and asserts the subcommand exits 3 saying it is in use.
 func TestRepairV13ReportsAStoreInUse(t *testing.T) {
 	if os.Getenv("SURREALDB_URL") != "" {
 		t.Skip("the one-process lock is a property of the embedded store")
@@ -236,8 +236,8 @@ func TestRepairV13ReportsAStoreInUse(t *testing.T) {
 			t.Fatalf("migration failed: %v", err)
 		}
 		code, _, errOut := runRepair(t, target, "", "--dry-run")
-		if code != 2 || !strings.Contains(errOut, "is in use (is the server running?)") {
-			t.Errorf("expected exit 2 and the in-use message, got %d %q", code, errOut)
+		if code != 3 || !strings.Contains(errOut, "is in use (is the server running?)") {
+			t.Errorf("expected exit 3 and the in-use message, got %d %q", code, errOut)
 		}
 	})
 }

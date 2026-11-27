@@ -88,7 +88,8 @@
   - only rows created before the first repair run are swept (that time, and
     the repair's progress, are kept in `schema_version:repair_v13`, so an
     interrupted run is finished by the next one). One process repairs at a
-    time; another gets "retry later" (exit 2). Existing legacy principals are
+    time; another gets "retry later" (exit 3, as does a store in use by a
+    server; 2 is bad flags, 1 a failure or refusal). Existing legacy principals are
     never overwritten; a `user_id` whose slug collides with another, or whose
     legacy principal id is now taken by something else, is left untouched and
     reported, and everyone else is repaired
