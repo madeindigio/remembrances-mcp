@@ -7,9 +7,10 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strconv"
 	"strings"
-	"sync/atomic"
+	"sync"
 
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
 )
@@ -61,27 +62,45 @@ func (s *SurrealDBStorage) InitializeSchema(ctx context.Context) error {
 	return nil
 }
 
-// degradedReason is set when a startup repair failed and the server serves
-// anyway; /health reports it.
-var degradedReason atomic.Value
+// Degraded codes are the only thing /health says about a failed startup
+// repair. /health is unauthenticated, and a repair error can carry another
+// tenant's org id, record ids or legacy user subjects, so the details go to
+// the ERROR log and the endpoint gets a fixed code.
+const (
+	DegradedV13Repair       = "v13-repair"
+	DegradedFactIndexRepair = "fact-index-repair"
+)
 
-// DegradedReason returns why the process is degraded, or "" when it is not.
+var (
+	degradedMu    sync.Mutex
+	degradedCodes = map[string]bool{}
+)
+
+// DegradedReason returns the degraded codes, sorted and comma separated, or
+// "" when the process is not degraded.
 func DegradedReason() string {
-	v, _ := degradedReason.Load().(string)
-	return v
+	degradedMu.Lock()
+	defer degradedMu.Unlock()
+	codes := make([]string, 0, len(degradedCodes))
+	for c := range degradedCodes {
+		codes = append(codes, c)
+	}
+	sort.Strings(codes)
+	return strings.Join(codes, ", ")
 }
 
-// SetDegradedReason records why the process is degraded; "" clears it.
-func SetDegradedReason(reason string) { degradedReason.Store(reason) }
+// MarkDegraded adds a degraded code; codes accumulate, a repeat is a no-op.
+func MarkDegraded(code string) {
+	degradedMu.Lock()
+	defer degradedMu.Unlock()
+	degradedCodes[code] = true
+}
 
-// setDegraded records a short reason, first line only and at most 200 bytes,
-// so /health stays a one-liner.
-func setDegraded(what string, err error) {
-	reason := what + ": " + strings.SplitN(err.Error(), "\n", 2)[0]
-	if len(reason) > 200 {
-		reason = reason[:200]
-	}
-	SetDegradedReason(reason)
+// ClearDegraded removes every degraded code. It exists for tests.
+func ClearDegraded() {
+	degradedMu.Lock()
+	defer degradedMu.Unlock()
+	degradedCodes = map[string]bool{}
 }
 
 // repairV13AtStartup heals the rows and indexes the defective v13 data phase of
@@ -100,7 +119,7 @@ func (s *SurrealDBStorage) repairV13AtStartup(ctx context.Context) {
 				"missing_constraints", report.MissingConstraints(ctx, s))
 		}
 		slog.Error("v13 startup repair failed; rows without org_id stay hidden by every tenancy filter and the listed constraints stay missing until a start succeeds", args...)
-		setDegraded("v13 repair failed", err)
+		MarkDegraded(DegradedV13Repair)
 		return
 	}
 	if !report.NeedsRepair() {
@@ -129,7 +148,7 @@ func (s *SurrealDBStorage) repairFactIndexAtStartup(ctx context.Context) {
 			"missing_constraint", migrations.FactIndexStatement,
 			"legacy_constraint", migrations.LegacyFactIndex+" ON kv_memories FIELDS user_id, key UNIQUE",
 			"error", err)
-		setDegraded("fact index repair failed", err)
+		MarkDegraded(DegradedFactIndexRepair)
 		return
 	}
 	if report.Defined || report.LegacyRemoved {

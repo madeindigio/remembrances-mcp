@@ -802,8 +802,8 @@ func TestAFailedStartupRepairMarksTheProcessDegraded(t *testing.T) {
 	if err := st.InitializeSchema(ctx); err != nil {
 		t.Fatalf("migration failed: %v", err)
 	}
-	t.Cleanup(func() { SetDegradedReason("") })
-	SetDegradedReason("")
+	t.Cleanup(ClearDegraded)
+	ClearDegraded()
 	for _, stmt := range []string{
 		"UPSERT org:b SET name = 'b', status = 'active';",
 		"UPDATE " + migrations.LegacyUnassignedScopeID + " SET org = org:b;",
@@ -817,16 +817,18 @@ func TestAFailedStartupRepairMarksTheProcessDegraded(t *testing.T) {
 	if err := st.InitializeSchema(ctx); err != nil {
 		t.Fatalf("a failed repair must not stop startup: %v", err)
 	}
-	if got := DegradedReason(); !strings.HasPrefix(got, "v13 repair failed: ") || !strings.Contains(got, "org:b") {
-		t.Errorf("expected a degraded reason naming the failure, got %q", got)
+	// Only the fixed code: the error names org:b, another tenant's id, and
+	// /health is unauthenticated.
+	if got := DegradedReason(); got != DegradedV13Repair {
+		t.Errorf("expected exactly the %q code, got %q", DegradedV13Repair, got)
 	}
 }
 
 // TestStringCastOfNoneIsTheWordNONE pins the engine behaviour every repair
-// cast is written for: on 3.2 <string> NONE is the string "NONE", not '',
+// cast is written for: on 3.2 <string> NONE is the string "NONE", not ”,
 // so an unguarded cast turns a missing org or scope into a plausible-looking
 // value ("NONE") that type::record cannot parse and that groups rows that
-// have nothing in common. The repair therefore casts (x ?? '').
+// have nothing in common. The repair therefore casts (x ?? ”).
 func TestStringCastOfNoneIsTheWordNONE(t *testing.T) {
 	st := newIntegrationStorage(t)
 	rows, err := st.Query(context.Background(),

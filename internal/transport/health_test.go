@@ -23,12 +23,15 @@ func TestHealthReportsADegradedRepair(t *testing.T) {
 		return rec.Code, body["status"]
 	}
 
-	t.Cleanup(func() { storage.SetDegradedReason("") })
+	t.Cleanup(storage.ClearDegraded)
+	storage.ClearDegraded()
 	if code, status := read(); code != http.StatusOK || status != "ok" {
 		t.Fatalf("healthy: got %d %q", code, status)
 	}
-	storage.SetDegradedReason("v13 repair failed: boom")
-	if code, status := read(); code != http.StatusOK || status != "degraded: v13 repair failed: boom" {
-		t.Errorf("degraded: got %d %q", code, status)
+	storage.MarkDegraded(storage.DegradedV13Repair)
+	storage.MarkDegraded(storage.DegradedFactIndexRepair)
+	storage.MarkDegraded(storage.DegradedV13Repair)
+	if code, status := read(); code != http.StatusOK || status != "degraded: fact-index-repair, v13-repair" {
+		t.Errorf("degraded: got %d %q, want both codes once, sorted", code, status)
 	}
 }

@@ -91,7 +91,7 @@ func coreEndpoints() []coreEndpoint {
 				MuxPath:        "/health",
 				OperationID:    "getHealth",
 				Summary:        "Liveness probe",
-				Description:    "Returns 200 with {\"status\":\"ok\"} while the process is serving, or {\"status\":\"degraded: <reason>\"} when a startup data repair failed and the process serves anyway. It does not check the datastore, so it is a liveness probe and not a readiness one.",
+				Description:    "Returns 200 with {\"status\":\"ok\"} while the process is serving, or {\"status\":\"degraded: <codes>\"} when a startup data repair failed and the process serves anyway; the codes are v13-repair and fact-index-repair, comma separated, and the details are in the server log. It does not check the datastore, so it is a liveness probe and not a readiness one.",
 				Tag:            "core",
 				Source:         SourceCore,
 				ResponseSchema: "HealthResponse",
@@ -122,9 +122,11 @@ func (h *HTTPTransport) handleHealth(w http.ResponseWriter, r *http.Request) {
 	// A failed startup repair does not stop the server, so it is reported
 	// here as degraded with a 200: the process is alive and serving, and a
 	// liveness probe must not restart it over a data condition.
+	// Only fixed codes ever reach this unauthenticated endpoint; the details
+	// of a failed repair are in the ERROR log.
 	status := "ok"
-	if reason := storage.DegradedReason(); reason != "" {
-		status = "degraded: " + reason
+	if codes := storage.DegradedReason(); codes != "" {
+		status = "degraded: " + codes
 	}
 	w.Header().Set(headerContentType, contentTypeJSON)
 	w.WriteHeader(http.StatusOK)

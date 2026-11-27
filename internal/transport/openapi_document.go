@@ -277,7 +277,7 @@ func components() Components {
 				"required": []string{"status"},
 				"properties": map[string]any{"status": map[string]any{
 					"type":        "string",
-					"description": "\"ok\", or \"degraded: <reason>\" while a startup data repair has failed and the process still serves.",
+					"description": "\"ok\", or \"degraded: <codes>\" while a startup data repair has failed and the process still serves. The codes are v13-repair and fact-index-repair, comma separated.",
 				}},
 			},
 			"ToolList": {
