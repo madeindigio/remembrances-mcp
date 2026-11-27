@@ -14,10 +14,10 @@ import (
 
 	embeddedlibs "github.com/madeindigio/remembrances-mcp/v2/internal/embedded"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/surrealembedded"
-	"github.com/surrealdb/surrealdb.go"
-	"github.com/surrealdb/surrealdb.go/pkg/connection"
-	"github.com/surrealdb/surrealdb.go/pkg/connection/gorillaws"
-	sdkhttp "github.com/surrealdb/surrealdb.go/pkg/connection/http"
+	"github.com/surrealdb/surrealdb.go/v2"
+	"github.com/surrealdb/surrealdb.go/v2/pkg/connection"
+	"github.com/surrealdb/surrealdb.go/v2/pkg/connection/gorillaws"
+	sdkhttp "github.com/surrealdb/surrealdb.go/v2/pkg/connection/http"
 )
 
 // SurrealDBStorage implements the Storage interface using SurrealDB

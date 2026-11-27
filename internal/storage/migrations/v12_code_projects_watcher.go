@@ -4,7 +4,7 @@ import (
 	"context"
 	"log/slog"
 
-	"github.com/surrealdb/surrealdb.go"
+	"github.com/surrealdb/surrealdb.go/v2"
 )
 
 // V12CodeProjectsWatcher applies schema version 12.

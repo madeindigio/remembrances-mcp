@@ -7,8 +7,8 @@ import (
 	"math"
 	"time"
 
-	"github.com/surrealdb/surrealdb.go"
-	"github.com/surrealdb/surrealdb.go/pkg/models"
+	"github.com/surrealdb/surrealdb.go/v2"
+	"github.com/surrealdb/surrealdb.go/v2/pkg/models"
 )
 
 // QueryResult mimics the structure returned by surrealdb.Query
@@ -238,7 +238,7 @@ func unmarshalResult(result interface{}, target interface{}) error {
 	return nil
 }
 
-// normalizeRemoteRow and normalizeRemoteValue bring what surrealdb.go (v1)
+// normalizeRemoteRow and normalizeRemoteValue bring what surrealdb.go/v2
 // decodes into an interface back to the small set of kinds the storage layer
 // switches on, so the remote path and the embedded (JSON) path agree:
 //
@@ -246,7 +246,8 @@ func unmarshalResult(result interface{}, target interface{}) error {
 //     it and as type::record() accepts it back;
 //   - a datetime becomes a time.Time;
 //   - every sized integer (cbor.2 decodes int8..uint32 and uint64 into their
-//     own kinds) becomes an int64, and every float a float64.
+//     own kinds) becomes an int64, and every float (float32, and Float16 over
+//     cbor.2) a float64.
 //
 // Doing it once at the query boundary keeps the type switches across the
 // package from each having to learn the cbor.2 kinds.
@@ -315,6 +316,8 @@ func normalizeRemoteValue(v interface{}) interface{} {
 		return x
 	case float32:
 		return float64(x)
+	case models.Float16:
+		return x.Float64()
 	case time.Time:
 		return x
 	default:

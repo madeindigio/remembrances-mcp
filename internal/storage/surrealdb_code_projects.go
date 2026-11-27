@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/treesitter"
 )
@@ -143,11 +144,16 @@ func (s *SurrealDBStorage) createCodeProject(ctx context.Context, t *tenancy, pr
 	})
 
 	// The remote server refuses NULL for an option<datetime> without a
-	// DEFAULT, so last_indexed_at is omitted rather than sent empty.
-	if project.LastIndexedAt != nil {
+	// DEFAULT, so last_indexed_at is omitted rather than sent empty. A zero
+	// time.Time also means "never indexed": surrealdb.go/v2 already sends it
+	// as NONE, but the embedded path would send the string 0001-01-01, so
+	// both paths omit it. The value travels as RFC 3339 text cast with
+	// <datetime>, which the embedded (JSON) and remote (CBOR) paths both
+	// accept.
+	if project.LastIndexedAt != nil && !project.LastIndexedAt.IsZero() {
 		fields += `,
-			last_indexed_at: $last_indexed_at`
-		params["last_indexed_at"] = *project.LastIndexedAt
+			last_indexed_at: <datetime>$last_indexed_at`
+		params["last_indexed_at"] = project.LastIndexedAt.UTC().Format(time.RFC3339Nano)
 	}
 
 	query := fmt.Sprintf("CREATE code_projects CONTENT {\n\t\t\t%s\n\t\t};", fields)
@@ -172,10 +178,10 @@ func (s *SurrealDBStorage) updateCodeProject(ctx context.Context, t *tenancy, pr
 		"language_stats":  codeProjectLanguageStats(project),
 		"indexing_status": string(project.IndexingStatus),
 	})
-	if project.LastIndexedAt != nil {
+	if project.LastIndexedAt != nil && !project.LastIndexedAt.IsZero() {
 		assignments += `,
-			last_indexed_at = $last_indexed_at`
-		params["last_indexed_at"] = *project.LastIndexedAt
+			last_indexed_at = <datetime>$last_indexed_at`
+		params["last_indexed_at"] = project.LastIndexedAt.UTC().Format(time.RFC3339Nano)
 	}
 
 	query := fmt.Sprintf("UPDATE code_projects SET\n\t\t\t%s%s\n\t\t%s;",
