@@ -421,3 +421,38 @@ func TestV13RepairedRowsReachTheChangeFeed(t *testing.T) {
 		t.Errorf("the repair rewrote updated_at:\nbefore %v\nafter  %v", before, after)
 	}
 }
+
+// TestV13RepairRefusesAForeignPrincipal asserts the startup path neither
+// fails nor reattributes rows when the legacy principal id now belongs to
+// another org, and leaves the hash index in place.
+func TestV13RepairRefusesAForeignPrincipal(t *testing.T) {
+	ctx := context.Background()
+	st := newIntegrationStorage(t)
+	seedLegacyKV(t, st, legacyRows())
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("migration failed: %v", err)
+	}
+	for _, stmt := range []string{
+		"UPSERT org:a SET name = 'a', status = 'active';",
+		"UPDATE app_user:legacy_alice SET org = org:a;",
+	} {
+		if _, err := st.query(ctx, stmt, nil); err != nil {
+			t.Fatalf("fixture failed: %v", err)
+		}
+	}
+	strandKV(t, st, []string{"alice-0", "alice-1"})
+
+	if _, err := st.RepairV13(ctx); err == nil || !strings.Contains(err.Error(), "org:a") {
+		t.Fatalf("expected a refusal naming org:a, got %v", err)
+	}
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("a refused repair must not stop startup: %v", err)
+	}
+	n, _ := st.Query(ctx, "SELECT count() AS n FROM kv_memories WHERE org_id = NONE GROUP ALL;", nil)
+	if len(n) == 0 || toIntValue(n[0]["n"]) != 2 {
+		t.Errorf("the refused rows must be left as they were, got %v", n)
+	}
+	if !hasIndexNamed(t, st, "kv_memories", "idx_kv_hash") {
+		t.Error("a refused repair left idx_kv_hash dropped")
+	}
+}

@@ -67,7 +67,15 @@ func (s *SurrealDBStorage) InitializeSchema(ctx context.Context) error {
 func (s *SurrealDBStorage) repairV13AtStartup(ctx context.Context) {
 	report, err := s.RepairV13(ctx)
 	if err != nil {
-		slog.Error("v13 startup repair failed; rows without org_id stay hidden until it succeeds", "error", err)
+		// Name exactly what is still wrong: the rows that stay hidden, per
+		// table, and the constraints that are still missing.
+		args := []any{"error", err}
+		if report != nil {
+			args = append(args,
+				"rows_without_org_id", report.StrandedRows,
+				"missing_constraints", report.MissingConstraints(ctx, s))
+		}
+		slog.Error("v13 startup repair failed; rows without org_id stay hidden by every tenancy filter and the listed constraints stay missing until a start succeeds", args...)
 		return
 	}
 	if !report.NeedsRepair() {
@@ -92,7 +100,10 @@ func (s *SurrealDBStorage) repairV13AtStartup(ctx context.Context) {
 func (s *SurrealDBStorage) repairFactIndexAtStartup(ctx context.Context) {
 	report, err := migrations.RepairFactIndex(ctx, s)
 	if err != nil {
-		slog.Error("fact index startup repair failed; a second save of a fact key may be refused until it succeeds", "error", err)
+		slog.Error("fact index startup repair failed; until a start succeeds a second save of a fact key may be refused by the old index",
+			"missing_constraint", migrations.FactIndexStatement,
+			"legacy_constraint", migrations.LegacyFactIndex+" ON kv_memories FIELDS user_id, key UNIQUE",
+			"error", err)
 		return
 	}
 	if report.Defined || report.LegacyRemoved {

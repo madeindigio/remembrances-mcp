@@ -30,6 +30,8 @@ type fakeExecutor struct {
 	indexes map[string][]string
 	// batches counts the batch statements issued per table.
 	batches map[string]int
+	// records is what reading an existing principal or scope record returns.
+	records map[string]map[string]interface{}
 	// duplicates is what the dedup grouping query returns per table.
 	duplicates map[string][]map[string]interface{}
 	// failOn makes a statement containing this substring return an error.
@@ -44,6 +46,7 @@ func newFakeExecutor() *fakeExecutor {
 		stranded:   map[string]int{},
 		indexes:    map[string][]string{},
 		batches:    map[string]int{},
+		records:    map[string]map[string]interface{}{},
 		duplicates: map[string][]map[string]interface{}{},
 	}
 }
@@ -61,6 +64,12 @@ func (f *fakeExecutor) Query(ctx context.Context, query string, params map[strin
 			out = append(out, map[string]interface{}{"user_id": id})
 		}
 		return out, nil
+
+	case strings.HasPrefix(query, "SELECT <string> (org ?? '')"):
+		if rec, ok := f.records[strings.TrimSuffix(tableFromQuery(query, "FROM "), ";")]; ok {
+			return []map[string]interface{}{rec}, nil
+		}
+		return nil, nil
 
 	case strings.Contains(query, "count() AS stranded FROM"):
 		table := tableFromQuery(query, "FROM ")
@@ -603,6 +612,97 @@ func TestFactsAreNeverDeduplicatedByValue(t *testing.T) {
 	for _, stmt := range f.statements {
 		if strings.Contains(stmt, "GROUP BY") && strings.Contains(stmt, "FROM kv_memories") && strings.Contains(stmt, "content_hash") {
 			t.Errorf("kv_memories was deduplicated by value: %s", stmt)
+		}
+	}
+}
+
+// TestRepairV13RestoresTheIndexWhenTheBackfillFails asserts an index the
+// repair dropped is rebuilt on the error path too.
+func TestRepairV13RestoresTheIndexWhenTheBackfillFails(t *testing.T) {
+	f := newFakeExecutor()
+	healthyIndexes(f)
+	f.pending["kv_memories"] = 3
+	f.failOn = "LET $batch"
+
+	report, err := RepairV13(context.Background(), f, V13Options{})
+	if err == nil {
+		t.Fatal("expected the injected backfill failure")
+	}
+	joined := strings.Join(f.statements, "\n")
+	removeAt := strings.Index(joined, "REMOVE INDEX IF EXISTS idx_kv_hash")
+	defineAt := strings.LastIndex(joined, "DEFINE INDEX IF NOT EXISTS idx_kv_hash")
+	if removeAt < 0 || defineAt < removeAt {
+		t.Fatalf("idx_kv_hash was dropped and not rebuilt (remove at %d, define at %d)", removeAt, defineAt)
+	}
+	if report == nil || len(report.IndexesRebuilt) != 1 {
+		t.Errorf("the rebuild on the error path must be reported, got %+v", report)
+	}
+	if report.StrandedRows["kv_memories"] != 3 {
+		t.Errorf("a failed repair must still report the rows it left, got %+v", report.StrandedRows)
+	}
+}
+
+// TestRepairV13RefusesForeignPrincipals asserts a principal or scope id that
+// exists but is not what v13 would have written is not reused: the repair
+// refuses before it drops an index or touches a row.
+func TestRepairV13RefusesForeignPrincipals(t *testing.T) {
+	cases := []struct {
+		name, id string
+		rec      map[string]interface{}
+		want     string
+	}{
+		{"user in another org", "app_user:legacy_alice",
+			map[string]interface{}{"org": "org:a", "owner": "", "subject": "alice"}, "org:a"},
+		{"user with another subject", "app_user:legacy_alice",
+			map[string]interface{}{"org": LegacyOrgID, "owner": "", "subject": "Alice"}, "Alice"},
+		{"scope owned by someone else", "mem_scope:legacy_personal_alice",
+			map[string]interface{}{"org": LegacyOrgID, "owner": "app_user:mallory", "subject": ""}, "app_user:mallory"},
+		{"unassigned scope in another org", LegacyUnassignedScopeID,
+			map[string]interface{}{"org": "org:b", "owner": "", "subject": ""}, "org:b"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFakeExecutor()
+			healthyIndexes(f)
+			f.userIDs = []string{"alice"}
+			f.pending["kv_memories"] = 2
+			f.records[c.id] = c.rec
+
+			_, err := RepairV13(context.Background(), f, V13Options{})
+			if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), c.id) {
+				t.Fatalf("expected a refusal naming %s and %s, got %v", c.id, c.want, err)
+			}
+			for _, stmt := range f.statements {
+				if strings.Contains(stmt, "LET $batch") || strings.Contains(stmt, "REMOVE INDEX") || strings.Contains(stmt, "UPSERT "+c.id) {
+					t.Errorf("the repair wrote after refusing: %s", stmt)
+				}
+			}
+		})
+	}
+}
+
+// TestRepairV13ReusesItsOwnPrincipals asserts the records v13 wrote are
+// reused without being rewritten.
+func TestRepairV13ReusesItsOwnPrincipals(t *testing.T) {
+	f := newFakeExecutor()
+	healthyIndexes(f)
+	f.userIDs = []string{"alice"}
+	f.pending["kv_memories"] = 2
+	f.records[LegacyOrgID] = map[string]interface{}{"org": "", "owner": "", "subject": ""}
+	f.records[LegacyUnassignedScopeID] = map[string]interface{}{"org": LegacyOrgID, "owner": "", "subject": ""}
+	f.records["app_user:legacy_alice"] = map[string]interface{}{"org": LegacyOrgID, "owner": "", "subject": "alice"}
+	f.records["mem_scope:legacy_personal_alice"] = map[string]interface{}{"org": LegacyOrgID, "owner": "app_user:legacy_alice", "subject": ""}
+
+	report, err := RepairV13(context.Background(), f, V13Options{})
+	if err != nil {
+		t.Fatalf("repair failed: %v", err)
+	}
+	if report.PrincipalsCreated != 0 {
+		t.Errorf("existing legacy principals must be reused, %d were created", report.PrincipalsCreated)
+	}
+	for _, stmt := range f.statements {
+		if strings.Contains(stmt, "UPSERT") {
+			t.Errorf("an existing principal was rewritten: %s", stmt)
 		}
 	}
 }
