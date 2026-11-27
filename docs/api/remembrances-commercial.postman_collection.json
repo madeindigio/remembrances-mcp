@@ -85,7 +85,7 @@
                 "health"
               ]
             },
-            "description": "Returns 200 with {\"status\":\"ok\"} while the process is serving. It does not check the datastore, so it is a liveness probe and not a readiness one."
+            "description": "Returns 200 with {\"status\":\"ok\"} while the process is serving, or {\"status\":\"degraded: \u003creason\u003e\"} when a startup data repair failed and the process serves anyway. It does not check the datastore, so it is a liveness probe and not a readiness one."
           }
         }
       ]

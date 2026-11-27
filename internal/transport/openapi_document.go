@@ -273,9 +273,12 @@ func components() Components {
 	return Components{
 		Schemas: map[string]map[string]any{
 			"HealthResponse": {
-				"type":       "object",
-				"required":   []string{"status"},
-				"properties": map[string]any{"status": map[string]any{"type": "string", "const": "ok"}},
+				"type":     "object",
+				"required": []string{"status"},
+				"properties": map[string]any{"status": map[string]any{
+					"type":        "string",
+					"description": "\"ok\", or \"degraded: <reason>\" while a startup data repair has failed and the process still serves.",
+				}},
 			},
 			"ToolList": {
 				"type":     "object",

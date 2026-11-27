@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
 )
@@ -60,6 +61,29 @@ func (s *SurrealDBStorage) InitializeSchema(ctx context.Context) error {
 	return nil
 }
 
+// degradedReason is set when a startup repair failed and the server serves
+// anyway; /health reports it.
+var degradedReason atomic.Value
+
+// DegradedReason returns why the process is degraded, or "" when it is not.
+func DegradedReason() string {
+	v, _ := degradedReason.Load().(string)
+	return v
+}
+
+// SetDegradedReason records why the process is degraded; "" clears it.
+func SetDegradedReason(reason string) { degradedReason.Store(reason) }
+
+// setDegraded records a short reason, first line only and at most 200 bytes,
+// so /health stays a one-liner.
+func setDegraded(what string, err error) {
+	reason := what + ": " + strings.SplitN(err.Error(), "\n", 2)[0]
+	if len(reason) > 200 {
+		reason = reason[:200]
+	}
+	SetDegradedReason(reason)
+}
+
 // repairV13AtStartup heals the rows and indexes the defective v13 data phase of
 // v2.4.0 left behind (see migrations.RepairV13). A failure is logged and does
 // not stop the server: the store was serving before the repair existed, and
@@ -76,6 +100,7 @@ func (s *SurrealDBStorage) repairV13AtStartup(ctx context.Context) {
 				"missing_constraints", report.MissingConstraints(ctx, s))
 		}
 		slog.Error("v13 startup repair failed; rows without org_id stay hidden by every tenancy filter and the listed constraints stay missing until a start succeeds", args...)
+		setDegraded("v13 repair failed", err)
 		return
 	}
 	if !report.NeedsRepair() {
@@ -104,6 +129,7 @@ func (s *SurrealDBStorage) repairFactIndexAtStartup(ctx context.Context) {
 			"missing_constraint", migrations.FactIndexStatement,
 			"legacy_constraint", migrations.LegacyFactIndex+" ON kv_memories FIELDS user_id, key UNIQUE",
 			"error", err)
+		setDegraded("fact index repair failed", err)
 		return
 	}
 	if report.Defined || report.LegacyRemoved {

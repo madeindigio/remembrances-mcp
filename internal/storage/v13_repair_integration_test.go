@@ -791,3 +791,33 @@ FROM kv_memories WHERE key IN ['obj', 'arr', 'obj2'];`, nil)
 		}
 	}
 }
+
+// TestAFailedStartupRepairMarksTheProcessDegraded asserts a repair that
+// aborts (here: the unassigned scope id taken by another org) leaves startup
+// succeeding and the degraded reason set for /health.
+func TestAFailedStartupRepairMarksTheProcessDegraded(t *testing.T) {
+	ctx := context.Background()
+	st := newIntegrationStorage(t)
+	seedLegacyKV(t, st, legacyRows())
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("migration failed: %v", err)
+	}
+	t.Cleanup(func() { SetDegradedReason("") })
+	SetDegradedReason("")
+	for _, stmt := range []string{
+		"UPSERT org:b SET name = 'b', status = 'active';",
+		"UPDATE " + migrations.LegacyUnassignedScopeID + " SET org = org:b;",
+	} {
+		if _, err := st.query(ctx, stmt, nil); err != nil {
+			t.Fatalf("fixture failed: %v", err)
+		}
+	}
+	strandKV(t, st, []string{"orphan-0"})
+
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("a failed repair must not stop startup: %v", err)
+	}
+	if got := DegradedReason(); !strings.HasPrefix(got, "v13 repair failed: ") || !strings.Contains(got, "org:b") {
+		t.Errorf("expected a degraded reason naming the failure, got %q", got)
+	}
+}

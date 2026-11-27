@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -90,7 +91,7 @@ func coreEndpoints() []coreEndpoint {
 				MuxPath:        "/health",
 				OperationID:    "getHealth",
 				Summary:        "Liveness probe",
-				Description:    "Returns 200 with {\"status\":\"ok\"} while the process is serving. It does not check the datastore, so it is a liveness probe and not a readiness one.",
+				Description:    "Returns 200 with {\"status\":\"ok\"} while the process is serving, or {\"status\":\"degraded: <reason>\"} when a startup data repair failed and the process serves anyway. It does not check the datastore, so it is a liveness probe and not a readiness one.",
 				Tag:            "core",
 				Source:         SourceCore,
 				ResponseSchema: "HealthResponse",
@@ -118,9 +119,16 @@ func (h *HTTPTransport) handleHealth(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	// A failed startup repair does not stop the server, so it is reported
+	// here as degraded with a 200: the process is alive and serving, and a
+	// liveness probe must not restart it over a data condition.
+	status := "ok"
+	if reason := storage.DegradedReason(); reason != "" {
+		status = "degraded: " + reason
+	}
 	w.Header().Set(headerContentType, contentTypeJSON)
 	w.WriteHeader(http.StatusOK)
-	if err := json.NewEncoder(w).Encode(map[string]string{"status": "ok"}); err != nil {
+	if err := json.NewEncoder(w).Encode(map[string]string{"status": status}); err != nil {
 		slog.Error("failed to encode health response", "error", err)
 	}
 }
