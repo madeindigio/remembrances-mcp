@@ -76,7 +76,9 @@ not released. Read the v2.5.0 notes below as well.
     `team-invites: admin-cli` reserves them to the CLI
   - `POST /team/redeem` trades an invite code for a token: unauthenticated,
     rate limited per IP (`team-redeem-rate`, default 5 a minute), one generic
-    answer for every refused code
+    answer for every refused code; `trusted-proxies` (`GOMEM_TRUSTED_PROXIES`,
+    default empty) names the reverse proxies whose `X-Forwarded-For` is read,
+    right to left, to find the client IP
   - `docs/TEAM_MODE.md`, a README section, and `docker/compose.team.yml` with
     Caddy terminating TLS
 

@@ -159,10 +159,20 @@ of the last use yield exactly one token.
 
 It is rate limited per client IP with a token bucket, `team-redeem-rate`
 attempts per minute (default 5; `GOMEM_TEAM_REDEEM_RATE`), answering 429 with
-`Retry-After`. Forwarding headers are ignored because a client can forge them,
-so behind a reverse proxy all clients share the proxy's bucket. That is
-acceptable for an endpoint that is used once per member; raise the rate if a
-whole team redeems at once.
+`Retry-After`.
+
+The client IP is the connection's peer address. `X-Forwarded-For` is a header
+any client can send, so by default it is ignored, and behind a reverse proxy
+every client then shares the proxy's bucket. To give each client its own
+bucket, list the proxy's addresses in `trusted-proxies`
+(`GOMEM_TRUSTED_PROXIES=172.30.42.0/24,fd00:42::/64`, CIDRs or single
+addresses). The header is then read only when the direct peer is inside one
+of those networks, and only from right to left: each proxy appends the
+address it received the request from, so the first address that is not itself
+a trusted proxy is the client, and whatever the client wrote further left is
+never read. List only proxies you run, and make sure they overwrite or append
+to the header rather than pass a client's value through unchecked (Caddy's
+`reverse_proxy` does by default).
 
 ## Threat model
 
@@ -220,6 +230,7 @@ so what it indexes is visible to the members.
 | `admin-socket` | `GOMEM_ADMIN_SOCKET` | `<data dir>/admin.sock` | Admin socket path |
 | `team-invites` | `GOMEM_TEAM_INVITES` | `members` | `members` or `admin-cli` |
 | `team-redeem-rate` | `GOMEM_TEAM_REDEEM_RATE` | `5` | Redemptions per client IP per minute |
+| `trusted-proxies` | `GOMEM_TRUSTED_PROXIES` | empty | CIDRs whose `X-Forwarded-For` is believed (comma separated in the env) |
 
 ## Limitations
 

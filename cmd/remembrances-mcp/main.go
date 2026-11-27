@@ -668,11 +668,17 @@ func Main() {
 		// one deliberate exception: a newcomer has no token yet, so it is
 		// registered with no auth provider, rate limited per client IP.
 		if teamService != nil {
+			proxies, err := team.ParseTrustedProxies(cfg.TrustedProxies)
+			if err != nil {
+				slog.Error("invalid configuration", "error", err)
+				os.Exit(1)
+			}
 			httpTransport.RegisterModuleRoutes(
 				[]modules.HTTPEndpointProvider{team.InviteRoutes{Invites: memberInvites}}, authProviders...)
 			httpTransport.RegisterModuleRoutes(
-				[]modules.HTTPEndpointProvider{team.RedeemRoutes{Service: teamService, Limiter: team.NewRateLimiter(cfg.TeamRedeemRate)}})
-			slog.Info("Team HTTP routes registered", "redeem_rate_per_minute", cfg.TeamRedeemRate)
+				[]modules.HTTPEndpointProvider{team.RedeemRoutes{Service: teamService, Limiter: team.NewRateLimiter(cfg.TeamRedeemRate), Proxies: proxies}})
+			slog.Info("Team HTTP routes registered", "redeem_rate_per_minute", cfg.TeamRedeemRate,
+				"trusted_proxies", proxies.Len())
 		}
 
 		// Register HTTP routes from modules

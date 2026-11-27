@@ -17,6 +17,13 @@ services:
     expose:
       - "3000"
       - "8080"
+    environment:
+      # Caddy is the only proxy, on the compose network below, so its
+      # X-Forwarded-For is believed and each client gets its own redeem
+      # rate-limit bucket. Keep this in step with the subnet.
+      GOMEM_TRUSTED_PROXIES: "172.30.42.0/24"
+    networks:
+      - team
     volumes:
       - remembrances-data:/data
       - remembrances-kb:/knowledge-base
@@ -34,10 +41,20 @@ services:
       - "443:443/udp"
     environment:
       TEAM_DOMAIN: ${TEAM_DOMAIN:?set TEAM_DOMAIN to the public host name}
+    networks:
+      - team
     volumes:
       - ./Caddyfile.team:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
+
+networks:
+  # A fixed subnet, so trusted-proxies can name it. Only Caddy and the server
+  # are on it.
+  team:
+    ipam:
+      config:
+        - subnet: 172.30.42.0/24
 
 volumes:
   remembrances-data:

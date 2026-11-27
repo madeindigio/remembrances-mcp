@@ -111,6 +111,11 @@ type Config struct {
 	// TeamRedeemRate is how many POST /team/redeem attempts one client IP may
 	// make per minute. Env: GOMEM_TEAM_REDEEM_RATE.
 	TeamRedeemRate int `mapstructure:"team-redeem-rate"`
+	// TrustedProxies lists the CIDRs of reverse proxies whose X-Forwarded-For
+	// header is believed when rate limiting POST /team/redeem. Empty, the
+	// default, believes no header. Env: GOMEM_TRUSTED_PROXIES (comma
+	// separated).
+	TrustedProxies []string `mapstructure:"trusted-proxies"`
 	// Module configuration
 	Modules        map[string]ModuleEntry `mapstructure:"modules"`
 	DisableModules []string               `mapstructure:"disable"`
@@ -151,6 +156,7 @@ func Load() (*Config, error) {
 	pflag.String("admin-socket", "", "Team mode admin socket path (default: admin.sock next to the datastore; env GOMEM_ADMIN_SOCKET)")
 	pflag.String("team-invites", "members", "Who may create team invites: members (any team token) or admin-cli (env GOMEM_TEAM_INVITES)")
 	pflag.Int("team-redeem-rate", 5, "Invite redemptions allowed per client IP per minute on POST /team/redeem (env GOMEM_TEAM_REDEEM_RATE)")
+	pflag.StringSlice("trusted-proxies", nil, "CIDRs of reverse proxies whose X-Forwarded-For is believed for the redeem rate limit (env GOMEM_TRUSTED_PROXIES, comma separated; default none)")
 	pflag.Bool("http", false, "Enable HTTP JSON API transport")
 	pflag.String("http-addr", ":8080", "Address to bind HTTP transport (host:port), can also be set via GOMEM_HTTP_ADDR")
 	pflag.Bool("rest-api-serve", false, "Enable REST API server")

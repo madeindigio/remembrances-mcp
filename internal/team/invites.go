@@ -286,6 +286,8 @@ func (r InviteRoutes) create(w http.ResponseWriter, req *http.Request) {
 type RedeemRoutes struct {
 	Service *Service
 	Limiter *RateLimiter
+	// Proxies decides when X-Forwarded-For is believed. Nil trusts no one.
+	Proxies *ProxyTrust
 }
 
 // ModuleInfo identifies the route in the API document.
@@ -317,7 +319,7 @@ const redeemRefused = "invalid or unusable invite code"
 
 func (r RedeemRoutes) redeem(w http.ResponseWriter, req *http.Request) {
 	if r.Limiter != nil {
-		if ok, wait := r.Limiter.Allow(clientIP(req)); !ok {
+		if ok, wait := r.Limiter.Allow(r.Proxies.ClientIP(req)); !ok {
 			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 			writeJSONError(w, http.StatusTooManyRequests, "too many attempts; retry later")
 			return
@@ -359,14 +361,14 @@ func inviteIDOf(code string) string {
 	return c.id
 }
 
-// clientIP is the peer address of the connection. Forwarding headers are
-// deliberately ignored: they are set by the client unless a trusted proxy
-// strips them, and trusting them would let anyone pick their own bucket.
-// Behind a reverse proxy every client therefore shares the proxy's bucket.
-func clientIP(r *http.Request) string {
+// peerIP is the address of the connection's direct peer.
+func peerIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
+	}
+	if ip := parseIP(host); ip != nil {
+		return ip.String()
 	}
 	return host
 }

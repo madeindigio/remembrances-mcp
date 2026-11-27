@@ -53,6 +53,11 @@
 # POST /team/redeem attempts allowed per client IP per minute (default: 5)
 #team-redeem-rate: 5
 
+# Reverse proxies whose X-Forwarded-For is believed for the redeem rate limit
+# (CIDRs or addresses; env GOMEM_TRUSTED_PROXIES, comma separated). Empty, the
+# default, ignores the header and limits by connection address.
+#trusted-proxies: ["172.30.42.0/24"]
+
 # Enable REST API server (default: false)
 #rest-api-serve: false
 

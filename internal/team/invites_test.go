@@ -106,6 +106,14 @@ func TestMemberInvitesRefusals(t *testing.T) {
 	}
 }
 
+// apiWithTeamRoutesTrust is apiWithTeamRoutes with a trusted-proxies setting.
+func apiWithTeamRoutesTrust(t *testing.T, trust *ProxyTrust, limiter *RateLimiter) http.Handler {
+	t.Helper()
+	api := transport.NewHTTPTransport("127.0.0.1:0")
+	api.RegisterModuleRoutes([]modules.HTTPEndpointProvider{RedeemRoutes{Service: fakeTeamService(), Limiter: limiter, Proxies: trust}})
+	return api.Handler()
+}
+
 // apiWithTeamRoutes registers the team routes exactly as main does.
 func apiWithTeamRoutes(t *testing.T, svc *Service, policy InvitePolicy, v Verifier, limiter *RateLimiter) http.Handler {
 	t.Helper()
