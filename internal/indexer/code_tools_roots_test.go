@@ -148,7 +148,7 @@ func TestCodeToolEntryPointsEnforceTheRoots(t *testing.T) {
 	if _, _, err := wm.ActivateProject(ctx, "p"); !errors.Is(err, ErrProjectRootNotAllowed) {
 		t.Errorf("ActivateProject under an outside root: %v", err)
 	}
-	if wm.GetActiveProject() != "" {
+	if wm.GetActiveProject(ctx) != "" {
 		t.Error("a refused activation left a watch running")
 	}
 }

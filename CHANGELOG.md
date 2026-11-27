@@ -165,6 +165,15 @@
   - new option `code-tools-roots` (`--code-tools-roots`,
     `GOMEM_CODE_TOOLS_ROOTS`, comma-separated, or a YAML list); default
     empty. Local mode is unchanged
+* **mcp:** The single code watcher slot belongs to the org that started it
+  (ALCH-T-0104)
+  - `code_activate_project_watch` from another org no longer stops or
+    replaces the running watch: it answers "another watch is active", which
+    names no project
+  - `code_deactivate_project_watch` cannot stop another org's watch; with
+    no `project_id` it stops only the caller's own
+  - `code_get_watch_status` shows the active project, and
+    `previous_project` is returned, only to the org that owns the watch
 * **transport:** `/health` answered 200 to every method, including POST and
   DELETE. It answers GET and replies 405 with an `Allow` header otherwise.
 
@@ -223,6 +232,10 @@
   indexed files. Restricting edits to the write scope is deferred: code
   indexed before v13 lives in the org-wide legacy scope and would become
   uneditable
+* **indexer:** The code watcher is still one slot for the whole process, so
+  while one org watches a project no other org can watch any. A watch
+  re-activated at startup runs as the service principal and belongs to the
+  service's org. A per-org watcher is the redesign planned after v1
 * **storage:** UNIQUE indexes that include `valid_to` (`idx_kv_hash`,
   `idx_vector_hash`, `idx_kv_scope_user_key`, `idx_kb_scope_path`) never
   refuse two live rows: SurrealDB 3.2 exempts a row from a UNIQUE index when

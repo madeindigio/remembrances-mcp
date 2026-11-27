@@ -3,6 +3,7 @@ package indexer
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -12,13 +13,23 @@ import (
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
 )
 
+// ErrAnotherWatchActive is the answer when the single watch slot is held by
+// another org. It names no project: which project another org watches is
+// that org's business.
+var ErrAnotherWatchActive = errors.New("another watch is active")
+
 // WatcherManager manages a single active code watcher.
 // Only ONE code project can be actively monitored at a time.
 // This is a resource constraint to prevent system overload.
+//
+// The slot is shared by the whole process, so it records the org that
+// holds it: only that org can stop or switch the watch, or see which
+// project it is on. A per-org watcher is the post-v1 redesign.
 type WatcherManager struct {
 	mu            sync.RWMutex
 	activeWatcher *CodeWatcher
 	activeProject string
+	activeOrg     string
 	indexer       *Indexer
 	storage       storage.FullStorage
 }
@@ -94,10 +105,18 @@ func (wm *WatcherManager) formatProjectsList(ctx context.Context) string {
 // If another project is already being monitored, it will be deactivated first.
 // Returns the number of outdated files found during initial scan.
 func (wm *WatcherManager) ActivateProject(ctx context.Context, projectID string) (int, string, error) {
+	org := callerOrg(ctx)
+
 	wm.mu.Lock()
 	defer wm.mu.Unlock()
 
 	var previousProject string
+
+	// The slot belongs to whoever holds it. Checked first, before anything
+	// about the requested project is resolved or reported.
+	if wm.activeWatcher != nil && wm.activeOrg != org {
+		return 0, "", ErrAnotherWatchActive
+	}
 
 	// Check if the same project is already active
 	if wm.activeProject == projectID && wm.activeWatcher != nil {
@@ -151,6 +170,7 @@ func (wm *WatcherManager) ActivateProject(ctx context.Context, projectID string)
 		}
 		wm.activeWatcher = nil
 		wm.activeProject = ""
+		wm.activeOrg = ""
 	}
 
 	// Start new watcher
@@ -161,6 +181,7 @@ func (wm *WatcherManager) ActivateProject(ctx context.Context, projectID string)
 
 	wm.activeWatcher = watcher
 	wm.activeProject = projectID
+	wm.activeOrg = org
 
 	// Update project watcher status in storage
 	if err := wm.storage.UpdateProjectWatcher(ctx, projectID, true); err != nil {
@@ -201,16 +222,29 @@ func (wm *WatcherManager) ActivateProject(ctx context.Context, projectID string)
 // DeactivateProject stops monitoring a specific project.
 // If projectID is empty, it deactivates the current active project.
 func (wm *WatcherManager) DeactivateProject(ctx context.Context, projectID string) (string, error) {
+	org := callerOrg(ctx)
+
 	wm.mu.Lock()
 	defer wm.mu.Unlock()
 
-	// If no project specified, deactivate current
+	ownsSlot := wm.activeWatcher != nil && wm.activeOrg == org
+
+	// If no project specified, deactivate the caller's own watch, if any.
 	if projectID == "" {
+		if !ownsSlot {
+			return "", nil // Nothing of the caller's to deactivate
+		}
 		projectID = wm.activeProject
 	}
 
 	if projectID == "" {
 		return "", nil // Nothing to deactivate
+	}
+
+	// Another org's watch is neither stopped nor confirmed, whatever id was
+	// asked for.
+	if wm.activeWatcher != nil && !ownsSlot {
+		return "", ErrAnotherWatchActive
 	}
 
 	// Check if this is the active project
@@ -226,6 +260,7 @@ func (wm *WatcherManager) DeactivateProject(ctx context.Context, projectID strin
 		wm.activeWatcher = nil
 	}
 	wm.activeProject = ""
+	wm.activeOrg = ""
 
 	// Update project watcher status in storage
 	if err := wm.storage.UpdateProjectWatcher(ctx, deactivatedProject, false); err != nil {
@@ -242,18 +277,27 @@ func (wm *WatcherManager) DeactivateCurrent(ctx context.Context) (string, error)
 	return wm.DeactivateProject(ctx, "")
 }
 
-// GetActiveProject returns the ID of the currently watched project.
-func (wm *WatcherManager) GetActiveProject() string {
+// GetActiveProject returns the ID of the currently watched project, or ""
+// when nothing is watched or the watch belongs to another org.
+func (wm *WatcherManager) GetActiveProject(ctx context.Context) string {
+	org := callerOrg(ctx)
 	wm.mu.RLock()
 	defer wm.mu.RUnlock()
+	return wm.visibleActiveProject(org)
+}
+
+// visibleActiveProject is GetActiveProject with the lock held.
+func (wm *WatcherManager) visibleActiveProject(org string) string {
+	if wm.activeWatcher == nil || org == "" || wm.activeOrg != org {
+		return ""
+	}
 	return wm.activeProject
 }
 
-// IsProjectActive returns true if the specified project is currently being watched.
-func (wm *WatcherManager) IsProjectActive(projectID string) bool {
-	wm.mu.RLock()
-	defer wm.mu.RUnlock()
-	return wm.activeProject == projectID
+// IsProjectActive returns true if the specified project is currently being
+// watched for the caller's org.
+func (wm *WatcherManager) IsProjectActive(ctx context.Context, projectID string) bool {
+	return projectID != "" && wm.GetActiveProject(ctx) == projectID
 }
 
 // Stop stops any active watcher and cleans up resources.
@@ -267,6 +311,7 @@ func (wm *WatcherManager) Stop() error {
 		wm.activeWatcher = nil
 	}
 	wm.activeProject = ""
+	wm.activeOrg = ""
 
 	slog.Info("watcher manager stopped")
 	return nil
@@ -322,9 +367,7 @@ func (wm *WatcherManager) GetProjectWatchStatus(ctx context.Context, projectID s
 		return nil, fmt.Errorf("project not found: %s", projectID)
 	}
 
-	wm.mu.RLock()
-	isActive := wm.activeProject == projectID
-	wm.mu.RUnlock()
+	isActive := wm.IsProjectActive(ctx, projectID)
 
 	return &WatchStatus{
 		ProjectID:      project.ProjectID,
@@ -340,9 +383,7 @@ func (wm *WatcherManager) GetAllWatchStatus(ctx context.Context) ([]WatchStatus,
 		return nil, err
 	}
 
-	wm.mu.RLock()
-	activeProject := wm.activeProject
-	wm.mu.RUnlock()
+	activeProject := wm.GetActiveProject(ctx)
 
 	statuses := make([]WatchStatus, len(projects))
 	for i, project := range projects {
