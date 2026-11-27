@@ -104,88 +104,14 @@ func (wm *WatcherManager) formatProjectsList(ctx context.Context) string {
 // ActivateProject starts monitoring a code project.
 // If another project is already being monitored, it will be deactivated first.
 // Returns the number of outdated files found during initial scan.
+//
+// The slot is taken under the lock; the scan for outdated files walks and
+// hashes the whole tree and runs after the lock is released, so a large
+// project (or a slow filesystem) does not stall every other watch call.
 func (wm *WatcherManager) ActivateProject(ctx context.Context, projectID string) (int, string, error) {
-	org := callerOrg(ctx)
-
-	wm.mu.Lock()
-	defer wm.mu.Unlock()
-
-	var previousProject string
-
-	// The slot belongs to whoever holds it. Checked first, before anything
-	// about the requested project is resolved or reported.
-	if wm.activeWatcher != nil && wm.activeOrg != org {
-		return 0, "", ErrAnotherWatchActive
-	}
-
-	// Check if the same project is already active
-	if wm.activeProject == projectID && wm.activeWatcher != nil {
-		return 0, "", nil // Already active
-	}
-
-	// Get the project from storage
-	project, err := wm.storage.GetCodeProject(ctx, projectID)
-	if err != nil {
-		return 0, "", fmt.Errorf("failed to get project: %w", err)
-	}
-
-	// If project not found by ID, try to find by name similarity
-	if project == nil {
-		similarProject, err := wm.findSimilarProject(ctx, projectID)
-		if err != nil {
-			return 0, "", fmt.Errorf("failed to search for similar projects: %w", err)
-		}
-
-		if similarProject != nil {
-			// Found exactly one similar project, use it
-			slog.Info("activating similar project instead",
-				"requested", projectID,
-				"activating", similarProject.ProjectID,
-				"name", similarProject.Name)
-			project = similarProject
-			projectID = similarProject.ProjectID // Update projectID to the found one
-		} else {
-			// No similar project found, return error with available projects list
-			projectsList := wm.formatProjectsList(ctx)
-			return 0, "", fmt.Errorf("project not found: %s\n\n%s", projectID, projectsList)
-		}
-	}
-
-	if err := CheckCodeToolsRoot(ctx, project.RootPath); err != nil {
-		return 0, "", err
-	}
-
-	// Check if project is properly indexed (not pending or failed)
-	if project.IndexingStatus == "pending" || project.IndexingStatus == "failed" {
-		return 0, "", fmt.Errorf("project is not properly indexed (status: %s)", project.IndexingStatus)
-	}
-
-	// Deactivate current watcher if different project
-	if wm.activeWatcher != nil && wm.activeProject != projectID {
-		previousProject = wm.activeProject
-		wm.activeWatcher.Stop()
-		// Update the previous project's watcher status
-		if err := wm.storage.UpdateProjectWatcher(ctx, wm.activeProject, false); err != nil {
-			slog.Warn("failed to update previous project watcher status", "project_id", wm.activeProject, "error", err)
-		}
-		wm.activeWatcher = nil
-		wm.activeProject = ""
-		wm.activeOrg = ""
-	}
-
-	// Start new watcher
-	watcher, err := StartCodeWatcher(ctx, project, wm.indexer, wm.storage)
-	if err != nil {
-		return 0, previousProject, fmt.Errorf("failed to start watcher: %w", err)
-	}
-
-	wm.activeWatcher = watcher
-	wm.activeProject = projectID
-	wm.activeOrg = org
-
-	// Update project watcher status in storage
-	if err := wm.storage.UpdateProjectWatcher(ctx, projectID, true); err != nil {
-		slog.Warn("failed to update project watcher status", "project_id", projectID, "error", err)
+	watcher, projectID, previousProject, err := wm.takeSlot(ctx, projectID)
+	if err != nil || watcher == nil {
+		return 0, previousProject, err
 	}
 
 	// Scan for outdated files
@@ -217,6 +143,96 @@ func (wm *WatcherManager) ActivateProject(ctx context.Context, projectID string)
 		"outdated_files", len(outdatedFiles))
 
 	return len(outdatedFiles), previousProject, nil
+}
+
+// takeSlot does the locked half of ActivateProject: it checks ownership,
+// resolves the project, stops the caller's previous watch and starts the new
+// one. A nil watcher with a nil error means the project was already active.
+func (wm *WatcherManager) takeSlot(ctx context.Context, projectID string) (*CodeWatcher, string, string, error) {
+	org := callerOrg(ctx)
+
+	wm.mu.Lock()
+	defer wm.mu.Unlock()
+
+	var previousProject string
+
+	// The slot belongs to whoever holds it. Checked first, before anything
+	// about the requested project is resolved or reported.
+	if wm.activeWatcher != nil && wm.activeOrg != org {
+		return nil, projectID, "", ErrAnotherWatchActive
+	}
+
+	// Check if the same project is already active
+	if wm.activeProject == projectID && wm.activeWatcher != nil {
+		return nil, projectID, "", nil // Already active
+	}
+
+	// Get the project from storage
+	project, err := wm.storage.GetCodeProject(ctx, projectID)
+	if err != nil {
+		return nil, projectID, "", fmt.Errorf("failed to get project: %w", err)
+	}
+
+	// If project not found by ID, try to find by name similarity
+	if project == nil {
+		similarProject, err := wm.findSimilarProject(ctx, projectID)
+		if err != nil {
+			return nil, projectID, "", fmt.Errorf("failed to search for similar projects: %w", err)
+		}
+
+		if similarProject != nil {
+			// Found exactly one similar project, use it
+			slog.Info("activating similar project instead",
+				"requested", projectID,
+				"activating", similarProject.ProjectID,
+				"name", similarProject.Name)
+			project = similarProject
+			projectID = similarProject.ProjectID // Update projectID to the found one
+		} else {
+			// No similar project found, return error with available projects list
+			projectsList := wm.formatProjectsList(ctx)
+			return nil, projectID, "", fmt.Errorf("project not found: %s\n\n%s", projectID, projectsList)
+		}
+	}
+
+	if err := CheckCodeToolsRoot(ctx, project.RootPath); err != nil {
+		return nil, projectID, "", err
+	}
+
+	// Check if project is properly indexed (not pending or failed)
+	if project.IndexingStatus == "pending" || project.IndexingStatus == "failed" {
+		return nil, projectID, "", fmt.Errorf("project is not properly indexed (status: %s)", project.IndexingStatus)
+	}
+
+	// Deactivate current watcher if different project
+	if wm.activeWatcher != nil && wm.activeProject != projectID {
+		previousProject = wm.activeProject
+		wm.activeWatcher.Stop()
+		// Update the previous project's watcher status
+		if err := wm.storage.UpdateProjectWatcher(ctx, wm.activeProject, false); err != nil {
+			slog.Warn("failed to update previous project watcher status", "project_id", wm.activeProject, "error", err)
+		}
+		wm.activeWatcher = nil
+		wm.activeProject = ""
+		wm.activeOrg = ""
+	}
+
+	// Start new watcher
+	watcher, err := StartCodeWatcher(ctx, project, wm.indexer, wm.storage)
+	if err != nil {
+		return nil, projectID, previousProject, fmt.Errorf("failed to start watcher: %w", err)
+	}
+
+	wm.activeWatcher = watcher
+	wm.activeProject = projectID
+	wm.activeOrg = org
+
+	// Update project watcher status in storage
+	if err := wm.storage.UpdateProjectWatcher(ctx, projectID, true); err != nil {
+		slog.Warn("failed to update project watcher status", "project_id", projectID, "error", err)
+	}
+
+	return watcher, projectID, previousProject, nil
 }
 
 // DeactivateProject stops monitoring a specific project.

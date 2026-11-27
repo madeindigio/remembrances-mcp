@@ -223,7 +223,7 @@ func (cmtm *CodeManipulationToolManager) resolveSymbol(ctx context.Context, proj
 // modifyFile reads a file, applies a modification, and writes it back
 func (cmtm *CodeManipulationToolManager) modifyFile(absPath string, modifier func(content []byte) ([]byte, error)) error {
 	// Read file
-	content, err := os.ReadFile(absPath)
+	content, err := pathguard.ReadRegularFile(absPath)
 	if err != nil {
 		return fmt.Errorf("failed to read file: %w", err)
 	}
@@ -253,7 +253,7 @@ func (cmtm *CodeManipulationToolManager) reindexFile(ctx context.Context, projec
 	}
 
 	// Read file content
-	content, err := os.ReadFile(absPath)
+	content, err := pathguard.ReadRegularFile(absPath)
 	if err != nil {
 		return fmt.Errorf("failed to read file: %w", err)
 	}

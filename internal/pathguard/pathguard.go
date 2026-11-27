@@ -22,10 +22,12 @@ package pathguard
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // ErrOutsideRoot is returned for every refused path. It carries no detail
@@ -177,6 +179,64 @@ func IsSymlinkedDir(path string) bool {
 	}
 	target, err := os.Stat(path)
 	return err == nil && target.IsDir()
+}
+
+// ErrNotRegular is returned for a path that is not a regular file: a FIFO,
+// a device, a socket or a directory. Opening a FIFO for reading blocks until
+// a writer appears, and opening a device can have side effects, so none of
+// them is ever opened.
+var ErrNotRegular = errors.New("not a regular file")
+
+// OpenRegular opens path for reading only if it is a regular file (following
+// symlinks; containment is the caller's job). The type is checked before
+// opening, so a FIFO or a device is never opened, and again on the open
+// descriptor, which is opened non-blocking so that a FIFO swapped in between
+// cannot hang the caller.
+func OpenRegular(path string) (*os.File, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, ErrNotRegular
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	info, err = f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		f.Close()
+		return nil, ErrNotRegular
+	}
+	return f, nil
+}
+
+// ReadRegularFile is os.ReadFile through OpenRegular.
+func ReadRegularFile(path string) ([]byte, error) {
+	f, err := OpenRegular(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(f)
+}
+
+// IsRegularEntry reports whether a walked entry may be opened: a regular file,
+// or a symlink whose target is one. Every other type is skipped unopened.
+func IsRegularEntry(d fs.DirEntry, path string) bool {
+	if d.Type().IsRegular() {
+		return true
+	}
+	if d.Type()&fs.ModeSymlink == 0 {
+		return false
+	}
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
 }
 
 // ContainedTarget reports whether path, an entry found while walking root,

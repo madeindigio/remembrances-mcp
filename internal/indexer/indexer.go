@@ -252,7 +252,7 @@ func (idx *Indexer) processFileWithParser(ctx context.Context, projectID, rootPa
 	}
 
 	// Read file content
-	content, err := os.ReadFile(file.AbsPath)
+	content, err := pathguard.ReadRegularFile(file.AbsPath)
 	if err != nil {
 		return fmt.Errorf("failed to read file: %w", err)
 	}

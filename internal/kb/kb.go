@@ -120,7 +120,7 @@ func (w *Watcher) initialScan(ctx context.Context) {
 			}
 			return nil
 		}
-		if strings.HasSuffix(strings.ToLower(d.Name()), ".md") {
+		if strings.HasSuffix(strings.ToLower(d.Name()), ".md") && pathguard.IsRegularEntry(d, path) {
 			files = append(files, path)
 		}
 		return nil
@@ -270,7 +270,7 @@ func (w *Watcher) processFile(ctx context.Context, fullPath string) {
 		}
 	}
 
-	content, err := os.ReadFile(fullPath)
+	content, err := pathguard.ReadRegularFile(fullPath)
 	if err != nil {
 		slog.Warn("failed reading kb file", "file", rel, "error", err)
 		return

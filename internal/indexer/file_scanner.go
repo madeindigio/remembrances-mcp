@@ -284,6 +284,13 @@ func (s *FileScanner) Scan(rootPath string) (*ScanResult, error) {
 			result.Errors = append(result.Errors, err)
 			return nil
 		}
+		// Only regular files are ever opened: a FIFO, a device or a socket
+		// with a source extension is skipped before it is hashed.
+		if d.Type()&fs.ModeSymlink == 0 && !d.Type().IsRegular() {
+			result.SkippedFiles++
+			result.SkippedReason["not_regular"]++
+			return nil
+		}
 		if d.Type()&fs.ModeSymlink != 0 {
 			if !pathguard.ContainedTarget(absRoot, path) {
 				result.SkippedFiles++
@@ -453,7 +460,7 @@ func (s *FileScanner) containsLanguage(lang treesitter.Language) bool {
 
 // calculateHash computes SHA-256 hash of file content
 func (s *FileScanner) calculateHash(path string) (string, error) {
-	file, err := os.Open(path)
+	file, err := pathguard.OpenRegular(path)
 	if err != nil {
 		return "", err
 	}

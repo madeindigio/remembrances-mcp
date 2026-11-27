@@ -139,7 +139,7 @@ func (tm *ToolManager) readMarkdownFile(filePath string) (string, error) {
 	}
 
 	// Read the file
-	content, err := os.ReadFile(fullPath)
+	content, err := pathguard.ReadRegularFile(fullPath)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", nil // File doesn't exist, return empty content

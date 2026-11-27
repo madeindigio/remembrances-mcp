@@ -310,8 +310,13 @@ func (w *CodeWatcher) ScanOutdatedFiles(ctx context.Context) ([]OutdatedFile, er
 			return nil
 		}
 
-		// Hashing a symlink reads its target: one that escapes the root is
-		// not a file of this project.
+		// Only regular files (or symlinks to one) are opened: a FIFO named
+		// x.go would block the scan forever. Hashing a symlink reads its
+		// target, and one that escapes the root is not a file of this
+		// project.
+		if !pathguard.IsRegularEntry(d, path) {
+			return nil
+		}
 		if d.Type()&os.ModeSymlink != 0 && !pathguard.ContainedTarget(w.rootPath, path) {
 			return nil
 		}
@@ -395,7 +400,7 @@ func (w *CodeWatcher) ProcessOutdatedFiles(ctx context.Context, files []Outdated
 
 // calculateHash computes SHA-256 hash of file content.
 func (w *CodeWatcher) calculateHash(path string) (string, error) {
-	file, err := os.Open(path)
+	file, err := pathguard.OpenRegular(path)
 	if err != nil {
 		return "", err
 	}
