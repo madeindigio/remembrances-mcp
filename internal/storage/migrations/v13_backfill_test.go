@@ -35,6 +35,15 @@ type fakeExecutor struct {
 	batches map[string]int
 	// cutoff is the recorded v13 repair cutoff; empty until recorded.
 	cutoff string
+	// mark, supersedePending and dedupPending are the rest of the state.
+	mark             int
+	supersedePending bool
+	dedupPending     bool
+	// stateWrites counts the progress writes.
+	stateWrites int
+	// quarantineHidesAll makes every count that excludes quarantined labels
+	// read 0, as when every stranded row belongs to one.
+	quarantineHidesAll bool
 	// clusterIDs is what the dedup pass's per-cluster id query returns.
 	clusterIDs []map[string]interface{}
 	// records is what reading an existing principal or scope record returns.
@@ -88,14 +97,22 @@ func (f *fakeExecutor) Query(ctx context.Context, query string, params map[strin
 		}
 		return out, nil
 
-	case strings.Contains(query, "applied_at AS at FROM "+RepairCutoffRecord):
+	case strings.Contains(query, "AS cutoff") && strings.Contains(query, "FROM "+RepairStateRecord):
 		if f.cutoff == "" {
 			return nil, nil
 		}
-		return []map[string]interface{}{{"at": f.cutoff}}, nil
+		return []map[string]interface{}{{"cutoff": f.cutoff, "mark": uint64(f.mark),
+			"supersede": f.supersedePending, "dedup": f.dedupPending}}, nil
 
-	case strings.HasPrefix(query, "CREATE "+RepairCutoffRecord):
+	case strings.HasPrefix(query, "CREATE "+RepairStateRecord):
 		f.cutoff = "2026-11-27T00:00:00Z"
+		return nil, nil
+
+	case strings.HasPrefix(query, "UPDATE "+RepairStateRecord+" SET recovery_mark"):
+		f.mark, _ = params["mark"].(int)
+		f.supersedePending, _ = params["supersede"].(bool)
+		f.dedupPending, _ = params["dedup"].(bool)
+		f.stateWrites++
 		return nil, nil
 
 	case strings.HasPrefix(query, "RETURN [{ v: sequence::nextval"):
@@ -180,6 +197,9 @@ func (f *fakeExecutor) Query(ctx context.Context, query string, params map[strin
 
 // guardCount is the number of rows the guard of a query matches.
 func (f *fakeExecutor) guardCount(table, query string) int {
+	if f.quarantineHidesAll && strings.Contains(query, "$__quarantine") {
+		return 0
+	}
 	if strings.Contains(query, "user_id = $uid") {
 		return f.pending[table] - f.unlabelled[table]
 	}
@@ -978,5 +998,77 @@ func TestAnUndecodableLabelFailsInsteadOfGoingOrgWide(t *testing.T) {
 		if strings.Contains(stmt, "LET $batch") {
 			t.Errorf("the repair swept rows after an undecodable label: %s", stmt)
 		}
+	}
+}
+
+// TestRepairV13DoesNoWorkWhenOnlyQuarantinedRowsRemain asserts the work is
+// gated on the counts after the quarantine: no principal, no sequence value,
+// no state write and no batch.
+func TestRepairV13DoesNoWorkWhenOnlyQuarantinedRowsRemain(t *testing.T) {
+	f := newFakeExecutor()
+	healthyIndexes(f)
+	f.cutoff = "2026-11-27T00:00:00Z"
+	f.userIDs = []string{"Alice", "alice"}
+	f.pending["kv_memories"] = 2
+	f.quarantineHidesAll = true
+
+	report, err := RepairV13(context.Background(), f, V13Options{})
+	if err != nil {
+		t.Fatalf("repair failed: %v", err)
+	}
+	if report.NeedsRepair() || len(report.Quarantined) != 2 {
+		t.Errorf("expected two quarantined labels and nothing repaired, got %+v", report)
+	}
+	for _, stmt := range f.statements {
+		for _, w := range []string{"CREATE ", "UPSERT", "LET $batch", "sequence::nextval", "UPDATE "} {
+			if strings.Contains(stmt, w) {
+				t.Errorf("a store with only quarantined rows was written to: %s", stmt)
+			}
+		}
+	}
+}
+
+// TestRepairV13ResumesPendingSteps asserts a start with no stranded rows
+// left still finishes the stale-fact and dedup passes an earlier start owed,
+// and clears them.
+func TestRepairV13ResumesPendingSteps(t *testing.T) {
+	f := newFakeExecutor()
+	healthyIndexes(f)
+	f.cutoff = "2026-11-27T00:00:00Z"
+	f.mark = 500
+	f.supersedePending = true
+	f.dedupPending = true
+
+	if _, err := RepairV13(context.Background(), f, V13Options{}); err != nil {
+		t.Fatalf("repair failed: %v", err)
+	}
+	joined := strings.Join(f.statements, "\n")
+	if !strings.Contains(joined, "source.origin = 'legacy' AND version > $__mark") {
+		t.Error("the pending stale-fact pass was not resumed")
+	}
+	if !strings.Contains(joined, "FROM vector_memories") || !strings.Contains(joined, "GROUP BY org_id, scope, content_hash") {
+		t.Error("the pending vector dedup was not resumed")
+	}
+	if f.supersedePending || f.dedupPending {
+		t.Errorf("the pending steps were not cleared: supersede=%v dedup=%v", f.supersedePending, f.dedupPending)
+	}
+}
+
+// TestRepairV13RecordsPendingStepsBeforeWritingRows asserts the mark and the
+// pending steps are stored before the first batch, so a start that dies
+// mid-recovery leaves the next one something to resume.
+func TestRepairV13RecordsPendingStepsBeforeWritingRows(t *testing.T) {
+	f := newFakeExecutor()
+	healthyIndexes(f)
+	f.cutoff = "2026-11-27T00:00:00Z"
+	f.pending["kv_memories"] = 2
+	f.pending["vector_memories"] = 1
+	f.failOn = "LET $batch"
+
+	if _, err := RepairV13(context.Background(), f, V13Options{}); err == nil {
+		t.Fatal("expected the injected failure")
+	}
+	if !f.supersedePending || !f.dedupPending || f.mark != 1000 {
+		t.Errorf("the owed steps were not recorded first: mark=%d supersede=%v dedup=%v", f.mark, f.supersedePending, f.dedupPending)
 	}
 }

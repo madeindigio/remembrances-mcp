@@ -899,3 +899,135 @@ func TestV13RepairKeepsTheNewestOfTwoRecoveredFacts(t *testing.T) {
 		t.Errorf("expected one live row, got %v", live)
 	}
 }
+
+// failOnce is an Executor that fails the first query containing needle, the
+// way a process killed at that point would leave the store.
+type failOnce struct {
+	st     *SurrealDBStorage
+	needle string
+	fired  bool
+}
+
+func (f *failOnce) Query(ctx context.Context, q string, p map[string]interface{}) ([]map[string]interface{}, error) {
+	if !f.fired && strings.Contains(q, f.needle) {
+		f.fired = true
+		return nil, fmt.Errorf("killed before: %s", f.needle)
+	}
+	return f.st.Query(ctx, q, p)
+}
+
+// TestV13RepairResumesAfterAKilledStart stops a repair right after it has
+// recovered the rows, before the stale-fact and dedup passes, and asserts
+// the next start finishes both although no stranded row is left.
+func TestV13RepairResumesAfterAKilledStart(t *testing.T) {
+	ctx := context.Background()
+	st := newIntegrationStorage(t)
+	seedLegacyKV(t, st, legacyRows())
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("migration failed: %v", err)
+	}
+	strandKV(t, st, []string{"alice-2", "alice-3"})
+	if err := st.SaveFact(ctx, "alice", "alice-2", "re-saved"); err != nil {
+		t.Fatalf("SaveFact: %v", err)
+	}
+
+	// A stranded vector whose content was indexed again while it was hidden.
+	vec := make([]float64, EmbeddingDimension())
+	for _, stmt := range []string{
+		"DEFINE FIELD OVERWRITE org_id ON vector_memories TYPE option<record<org>>;",
+		"DEFINE FIELD OVERWRITE scope ON vector_memories TYPE option<record<mem_scope>>;",
+		"DEFINE FIELD OVERWRITE content_hash ON vector_memories TYPE option<string>;",
+		"CREATE vector_memories SET user_id = 'alice', content = 'twice', embedding = $e, metadata = {}, created_at = d'2025-01-01T00:00:00Z', updated_at = d'2025-01-01T00:00:00Z';",
+		"CREATE vector_memories SET user_id = 'alice', content = 'twice', embedding = $e, metadata = {}, org_id = org:legacy, scope = mem_scope:legacy_personal_alice, visibility = 'private', created_by = app_user:legacy_alice, content_hash = crypto::sha256(string::trim('twice')), version = sequence::nextval('mem_version');",
+		"DEFINE FIELD OVERWRITE org_id ON vector_memories TYPE record<org>;",
+		"DEFINE FIELD OVERWRITE scope ON vector_memories TYPE record<mem_scope>;",
+		"DEFINE FIELD OVERWRITE content_hash ON vector_memories TYPE string;",
+	} {
+		if _, err := st.query(ctx, stmt, map[string]interface{}{"e": vec}); err != nil {
+			t.Fatalf("fixture failed: %v\n  %s", err, stmt)
+		}
+	}
+
+	killed := &failOnce{st: st, needle: "FROM kv_memories WHERE valid_to = NONE AND source.origin = 'legacy'"}
+	if _, err := migrations.RepairV13(ctx, killed, migrations.V13Options{}); err == nil || !killed.fired {
+		t.Fatalf("the first start was meant to die after the recovery, got %v", err)
+	}
+	n, _ := st.Query(ctx, "SELECT count() AS n FROM kv_memories WHERE org_id = NONE GROUP ALL;", nil)
+	if len(n) > 0 && toIntValue(n[0]["n"]) != 0 {
+		t.Fatalf("the killed start should have recovered every row first, %v left", n)
+	}
+
+	report, err := st.RepairV13(ctx)
+	if err != nil {
+		t.Fatalf("the next start failed: %v", err)
+	}
+	if report.SupersededFacts != 1 {
+		t.Errorf("the stale-fact pass was not resumed: %+v", report)
+	}
+	if report.DuplicateClusters["vector_memories"] != 1 {
+		t.Errorf("the vector dedup was not resumed: %+v", report.DuplicateClusters)
+	}
+	if got, err := st.GetFact(ctx, "alice", "alice-2"); err != nil || fmt.Sprint(got) != "re-saved" {
+		t.Errorf("GetFact = %v, %v; want re-saved", got, err)
+	}
+	live, _ := st.Query(ctx, "SELECT id FROM vector_memories WHERE content = 'twice' AND valid_to = NONE;", nil)
+	if len(live) != 1 {
+		t.Errorf("expected one live 'twice' vector, got %d", len(live))
+	}
+
+	again, err := st.RepairV13(ctx)
+	if err != nil || again.NeedsRepair() {
+		t.Errorf("a third start must find nothing to do: %+v, %v", again, err)
+	}
+}
+
+// TestV13RepairLeavesAQuarantineOnlyStoreUntouched asserts that a store
+// whose only rows without org_id belong to a quarantined label gets no
+// write at all from the repair, start after start.
+func TestV13RepairLeavesAQuarantineOnlyStoreUntouched(t *testing.T) {
+	ctx := context.Background()
+	st := newIntegrationStorage(t)
+	seedLegacyKV(t, st, legacyRows())
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("migration failed: %v", err)
+	}
+	for _, stmt := range []string{
+		"UPSERT org:a SET name = 'a', status = 'active';",
+		"UPDATE app_user:legacy_alice SET org = org:a;",
+	} {
+		if _, err := st.query(ctx, stmt, nil); err != nil {
+			t.Fatalf("fixture failed: %v", err)
+		}
+	}
+	strandKV(t, st, []string{"alice-0", "alice-1"})
+
+	snapshot := func() []string {
+		var out []string
+		for _, q := range []string{
+			"SELECT <string> id AS id, <string> (updated_at ?? '') AS u, version FROM kv_memories ORDER BY id;",
+			"SELECT <string> id AS id FROM app_user ORDER BY id;",
+			"SELECT <string> id AS id FROM mem_scope ORDER BY id;",
+			"SELECT <string> id AS id, recovery_mark, supersede_pending, dedup_pending FROM " + migrations.RepairStateRecord + ";",
+		} {
+			rows, err := st.Query(ctx, q, nil)
+			if err != nil {
+				t.Fatalf("snapshot failed: %v", err)
+			}
+			out = append(out, fmt.Sprint(rows))
+		}
+		return out
+	}
+	before := snapshot()
+	for i := 0; i < 2; i++ {
+		report, err := st.RepairV13(ctx)
+		if err != nil {
+			t.Fatalf("repair %d failed: %v", i, err)
+		}
+		if report.NeedsRepair() || report.Quarantined["alice"] != 2 {
+			t.Errorf("repair %d: expected alice quarantined and nothing repaired, got %+v", i, report)
+		}
+	}
+	if after := snapshot(); !reflect.DeepEqual(before, after) {
+		t.Errorf("a quarantine-only store was written to:\nbefore %v\nafter  %v", before, after)
+	}
+}
