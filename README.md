@@ -60,6 +60,45 @@ The v13 backfill maps each legacy `user_id` onto real records
 (`org:legacy`, `app_user:legacy_<slug>`, `mem_scope:legacy_personal_<slug>`), so
 data written before the upgrade stays reachable to the same caller afterwards.
 
+## Recovering hidden memories after v2.4.0
+
+The v13 upgrade in v2.4.0 left some legacy memories without an organisation
+or scope: past the first 5000 per user and table, and every legacy memory on a
+remote SurrealDB. Every read skips such rows, so they look lost. They were
+never deleted.
+
+When this happens the server says so at startup, on stderr and at the end of
+the MCP server instructions:
+
+```
+Some memories from an older version are hidden. Run: remembrances-mcp repair-v13 --dry-run
+```
+
+and `GET /health` answers `{"status":"degraded: v13-repair-needed"}` (HTTP
+200). Startup does not change any data. To recover the memories:
+
+1. Stop the server if the datastore is embedded (one process at a time).
+2. See what would be recovered. Nothing is written:
+
+   ```bash
+   remembrances-mcp repair-v13 --dry-run --db-path ./remembrances.db
+   # or, for a remote store:
+   remembrances-mcp repair-v13 --dry-run --surrealdb-url ws://host:8000 \
+     --surrealdb-user root --surrealdb-pass root \
+     --surrealdb-namespace test --surrealdb-database test
+   ```
+
+   The plan lists the rows per table and the scope each will land in. It also
+   lists the labels it will leave untouched, and the facts, documents and
+   vectors a newer save replaces. It shows counts only, never content.
+3. Apply it with the same flags, without `--dry-run`. It asks for
+   confirmation, or takes `--yes` when it is not run from a terminal.
+4. Start the server again. The notice is gone.
+
+The repair can be interrupted and run again: it resumes where it stopped.
+Exit codes: 0 done or nothing to do, 1 failed or refused, 2 another process is
+repairing (retry later).
+
 ## 🚀 GGUF Embeddings (NEW)
 
 Remembrances-MCP now supports loading local GGUF embedding models directly! This provides:

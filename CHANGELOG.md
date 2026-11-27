@@ -53,31 +53,39 @@
 
 ### Fixes
 
-* **storage:** Memories hidden by the v13 upgrade are recovered at startup
+* **storage:** Memories hidden by the v13 upgrade can be recovered with
+  `remembrances-mcp repair-v13`
   - the v13 data phase shipped in v2.4.0 attributed at most one batch per
     table pass, so after upgrading from v12 or earlier, memories beyond the
     first 5000 per user and table (and every legacy memory on the remote
     SurrealDB backend, where row counts read as zero) kept no org or scope and
     every tenancy filter hid them. They were never deleted
-  - every start now checks for such rows and, if any exist, attributes them to
-    the legacy scope v13 would have given them (personal to their old
-    `user_id`, or org-wide when they had none), deduplicates vectors, and
-    rebuilds the `idx_kv_hash` and `idx_vector_hash` indexes when they are
-    missing; it logs the counts it repaired. On a healthy store it is a
-    handful of read-only probes
+  - **what to do after upgrading:** if the server prints "Some memories from
+    an older version are hidden. Run: remembrances-mcp repair-v13 --dry-run"
+    (it also appears in the MCP server instructions, and `/health` reports
+    `{"status":"degraded: v13-repair-needed"}` with HTTP 200), stop the server
+    when the store is embedded, run `remembrances-mcp repair-v13 --dry-run`
+    with the same datastore flags to see what would be recovered, then
+    `remembrances-mcp repair-v13` (or `--yes` in a script) to apply it, and
+    start the server again. See "Recovering hidden memories after v2.4.0" in
+    the README
+  - startup only detects: a handful of read-only probes, and it writes
+    nothing. The repair attributes each hidden row to the legacy scope v13
+    would have given it (personal to its old `user_id`, or org-wide when it
+    had none), deduplicates vectors, and rebuilds `idx_kv_hash` and
+    `idx_vector_hash` when they are missing
   - recovered rows get versions from the change feed sequence, so feed
     consumers receive them, and keep their own `updated_at`. A recovered fact
-    whose key was saved again while it was hidden is superseded by the newer
-    save, so `get_fact` returns the newer value
-  - only rows created before the first start of this release are swept (the
-    time, and the repair's progress, are kept in `schema_version:repair_v13`,
-    so a start interrupted mid-repair is finished by the next one). Existing legacy principals
-    are never overwritten; a `user_id` whose slug collides with another, or
-    whose legacy principal id is now taken by something else, is left
-    untouched and logged at WARN, and everyone else is repaired
-  - a repair that fails is logged at ERROR and the server starts anyway;
-    `/health` then reports `{"status":"degraded: v13-repair"}` (fixed codes
-    only, the details are in the log) with HTTP 200, and `migrate` exits 1
+    or document whose key or path was saved again while it was hidden is
+    superseded by the newer save
+  - only rows created before the first repair run are swept (that time, and
+    the repair's progress, are kept in `schema_version:repair_v13`, so an
+    interrupted run is finished by the next one). One process repairs at a
+    time; another gets "retry later" (exit 2). Existing legacy principals are
+    never overwritten; a `user_id` whose slug collides with another, or whose
+    legacy principal id is now taken by something else, is left untouched and
+    reported, and everyone else is repaired
+  - a repair run that fails exits 1 and can simply be run again
   - the v13 migration itself now loops until every row is attributed and
     fails, before the version bump, if any row is left without an org
   - facts are never deduplicated: the fact content hash covers the value

@@ -91,7 +91,7 @@ func coreEndpoints() []coreEndpoint {
 				MuxPath:        "/health",
 				OperationID:    "getHealth",
 				Summary:        "Liveness probe",
-				Description:    "Returns 200 with {\"status\":\"ok\"} while the process is serving, or {\"status\":\"degraded: <codes>\"} when a startup data repair failed and the process serves anyway; the codes are v13-repair and fact-index-repair, comma separated, and the details are in the server log. It does not check the datastore, so it is a liveness probe and not a readiness one.",
+				Description:    "Returns 200 with {\"status\":\"ok\"} while the process is serving, or {\"status\":\"degraded: <codes>\"} when a startup data repair failed and the process serves anyway; the codes are v13-repair-needed, v13-repair and fact-index-repair, comma separated, and the details are in the server log. It does not check the datastore, so it is a liveness probe and not a readiness one.",
 				Tag:            "core",
 				Source:         SourceCore,
 				ResponseSchema: "HealthResponse",

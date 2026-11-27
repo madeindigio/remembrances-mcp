@@ -59,3 +59,4 @@ Always use English for all code, comments, and documentation although the user m
 3. **SurrealDB Syntax**: Some queries use custom parameterization syntax specific to SurrealDB Go client
 4. **Tool Testing**: Mock storage and embedder in tests to avoid external API calls
 5. **Schema Changes**: Be careful with migrations - embedded SurrealDB data persistence matters
+6. **v13 data repair is operator-run**: startup only detects memories the v2.4.0 backfill hid (degraded code `v13-repair-needed`, read-only); the repair is `remembrances-mcp repair-v13 [--dry-run] [--yes]` (`cmd/remembrances-mcp/repair_v13.go`, `internal/storage/migrations/v13_repair.go`, `v13_plan.go`). Do not make startup write repair data. The fact index re-cut (`fact_index_repair.go`) stays automatic
