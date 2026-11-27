@@ -79,6 +79,20 @@ RUN cat > /config/config.yaml << 'EOF'
 http: true
 http-addr: ":8080"
 
+# Enable MCP Streamable HTTP transport, the endpoint MCP clients connect to
+mcp-http: true
+mcp-http-addr: ":3000"
+
+# ========== Team mode ==========
+# The container listens on every interface, and serving memory there without
+# authentication is refused at startup. Team mode gives every holder of a team
+# token one shared memory. Until a team exists MCP and the HTTP API answer 503
+# and only /health answers; create it with
+#   docker exec <container> /app/remembrances-mcp team init
+# To run without authentication instead (never on a reachable network), set
+# team-mode: false and insecure-no-auth: true.
+team-mode: true
+
 # Path to the knowledge base directory (mount as volume)
 knowledge-base: "/knowledge-base"
 
@@ -130,6 +144,8 @@ USER remembrances
 # Expose HTTP API port
 # Use -p HOST_PORT:8080 when running to bind to a different port
 EXPOSE 8080
+# MCP Streamable HTTP endpoint (/mcp)
+EXPOSE 3000
 
 # Health check - verify the HTTP API is responding
 HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \

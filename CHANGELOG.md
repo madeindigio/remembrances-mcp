@@ -33,8 +33,37 @@ not released. Read the v2.5.0 notes below as well.
   - nothing else changed: no package, symbol or behaviour was touched, and the
     `-X .../pkg/version.*` link flags in the `Makefile` and `.goreleaser.yml`
     were moved to the new path so a release still stamps its version
+* **transport:** Serving without authentication on a non-loopback address is
+  now a startup error
+  - `--mcp-http-addr` and `--http-addr` values that listen on every interface
+    or on a public address (`3000`, `:3000` and the `:8080` default included)
+    refuse to start when no auth provider is loaded
+  - bind a loopback address (`127.0.0.1:3000`), enable `--team-mode`, load an
+    auth provider module, or pass `--insecure-no-auth`
+    (`GOMEM_INSECURE_NO_AUTH`) to accept the risk explicitly
+  - stdio mode is unaffected
+* **docker:** The CPU and CUDA images default to team mode
+  - they also serve MCP Streamable HTTP on port 3000, next to the HTTP API on
+    8080
+  - until a team is created MCP and the HTTP API answer 503 and only `/health`
+    answers 200; set `team-mode: false` and `insecure-no-auth: true` to keep
+    the previous unauthenticated behaviour
 
 ### Features
+
+* **team:** OSS team mode core (`--team-mode`, `GOMEM_TEAM_MODE`)
+  - one shared memory for every holder of a valid `rmt_` team token: the team
+    org, the team scope as read and write scope, a per-token user for
+    attribution only
+  - tokens and invite codes carry a 256-bit secret stored only as a SHA-256
+    digest and compared in constant time; redeeming an invite is a single
+    transaction, so a code is never spent twice
+  - team mode refuses to start next to another auth provider and requires
+    `--mcp-http` or `--http`; both listeners serve an unauthenticated
+    `GET /health`
+  - schema migration v15 adds the `team`, `team_token` and `team_invite`
+    tables and the `team` scope kind
+  - the `team` CLI and invite redemption over HTTP follow separately
 
 * **api:** Generated OpenAPI 3.1 document and Postman collection (RM-5)
   - `docs/api/remembrances.openapi.json` and
