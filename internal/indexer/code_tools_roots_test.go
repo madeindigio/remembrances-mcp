@@ -2,11 +2,14 @@ package indexer
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/madeindigio/remembrances-mcp/v2/internal/requestinfo"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/principal"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/treesitter"
@@ -189,5 +192,71 @@ func TestCodeToolEntryPointsEnforceTheRoots(t *testing.T) {
 	}
 	if wm.GetActiveProject(ctx) != "" {
 		t.Error("a refused activation left a watch running")
+	}
+}
+
+// TestTheLocalCallerIsDecidedByProvenance: "local" means the call did not
+// come over HTTP from another machine AND its principal is absent or minted
+// by the legacy path. What a principal claims never makes it local.
+func TestTheLocalCallerIsDecidedByProvenance(t *testing.T) {
+	_, _, outside, _, _ := rootsFixture(t)
+	previous := storage.RequirePrincipal()
+	storage.SetRequirePrincipal(false)
+	t.Cleanup(func() { storage.SetRequirePrincipal(previous) })
+	withCodeToolsRoots(t) // empty: every non-local caller is disabled
+
+	over := func(addr string, header http.Header) func(context.Context) context.Context {
+		return func(ctx context.Context) context.Context {
+			return requestinfo.NewContext(ctx, &requestinfo.Info{RemoteAddr: addr, Header: header})
+		}
+	}
+	none := func(ctx context.Context) context.Context { return ctx }
+	as := func(p *principal.Principal) context.Context {
+		return principal.NewContext(context.Background(), p)
+	}
+	tokenLegacy := &principal.Principal{Org: storage.LocalPrincipal().Org, User: storage.LocalPrincipal().User,
+		WriteScope: storage.LocalPrincipal().WriteScope, Scopes: storage.LocalPrincipal().Scopes, LegacyUserID: "local"}
+
+	cases := []struct {
+		name  string
+		ctx   context.Context
+		local bool
+	}{
+		{"stdio, legacy principal", none(as(storage.LocalPrincipal())), true},
+		{"stdio, no principal", none(context.Background()), true},
+		{"background, default service principal", storage.ServiceContext(context.Background()), true},
+		{"loopback HTTP, no auth", over("127.0.0.1:50000", nil)(context.Background()), true},
+		{"loopback HTTP, legacy principal", over("[::1]:50000", nil)(as(storage.LocalPrincipal())), true},
+		{"loopback 127/8", over("127.4.5.6:1", nil)(context.Background()), true},
+		{"non-loopback HTTP, no auth", over("10.0.0.5:50000", nil)(context.Background()), false},
+		{"non-loopback HTTP, legacy principal", over("192.0.2.10:443", nil)(as(storage.LocalPrincipal())), false},
+		{"non-loopback HTTP, user_id local", over("192.0.2.10:443", nil)(as(storage.PrincipalForUser("local"))), false},
+		{"loopback through a proxy", over("127.0.0.1:50000", http.Header{"X-Forwarded-For": {"198.51.100.7"}})(context.Background()), false},
+		{"loopback, Forwarded header", over("127.0.0.1:50000", http.Header{"Forwarded": {"for=198.51.100.7"}})(context.Background()), false},
+		{"unparseable peer", over("somewhere", nil)(context.Background()), false},
+		{"token claiming org:legacy, stdio", none(as(tokenLegacy)), false},
+		{"token claiming org:legacy, loopback", over("127.0.0.1:1", nil)(as(tokenLegacy)), false},
+		{"tenant token", none(as(testPrincipal())), false},
+	}
+	for _, c := range cases {
+		err := CheckCodeToolsRoot(c.ctx, outside)
+		if c.local && err != nil {
+			t.Errorf("%s: confined (%v), want the local user's unconfined access", c.name, err)
+		}
+		if !c.local && !errors.Is(err, ErrCodeToolsDisabled) {
+			t.Errorf("%s: %v, want confined (ErrCodeToolsDisabled with no roots)", c.name, err)
+		}
+	}
+
+	// A user_id of "local" reproduces the local principal exactly, flag
+	// included; a decoded copy of it does not carry the flag.
+	if !storage.PrincipalForUser("local").FromLegacyPath() || tokenLegacy.FromLegacyPath() {
+		t.Error("the legacy-path flag is not set by the legacy path only")
+	}
+	raw, _ := json.Marshal(storage.LocalPrincipal())
+	var decoded principal.Principal
+	_ = json.Unmarshal(raw, &decoded)
+	if decoded.FromLegacyPath() {
+		t.Error("a principal decoded from JSON carries the legacy-path flag")
 	}
 }

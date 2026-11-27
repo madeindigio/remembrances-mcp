@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/madeindigio/remembrances-mcp/v2/internal/requestinfo"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
 	"log/slog"
 	"net/http"
@@ -258,6 +259,13 @@ func (h *HTTPTransport) addModuleRoute(path, method string, handler http.Handler
 // that declares no method, and otherwise answers 405 with an Allow header.
 func (h *HTTPTransport) moduleRouteDispatcher(path string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Every module route call carries where it came from, as MCP calls
+		// do, so code that decides on provenance (the code tools' local
+		// caller) never mistakes a network request for a local one.
+		if _, ok := requestinfo.FromContext(r.Context()); !ok {
+			r = r.WithContext(requestinfo.NewContext(r.Context(), requestinfo.New(r)))
+		}
+
 		h.moduleRoutesMu.RLock()
 		entries := h.moduleRoutes[path]
 		h.moduleRoutesMu.RUnlock()

@@ -195,11 +195,22 @@ Remembrances-MCP includes a powerful **Code Indexing System** that uses Tree-sit
 ### Code tools in multi-tenant mode
 
 The code tools work on directories of the server's own disk. The local user
-(stdio, or any caller without a tenant identity while `--require-principal` is
-off) can index, watch and edit any directory, as before. Any other caller, a
-tenant authenticated by a token whether or not `--require-principal` is on,
-gets a project root only inside one of the operator's `code-tools-roots`,
-after resolving symlinks:
+can index, watch and edit any directory, as before. A caller is the local
+user only by provenance, when both hold:
+
+- the call did not come over HTTP from another machine: stdio, background
+  work, or an HTTP request whose peer is a loopback address (127.0.0.0/8,
+  `::1`) and that carries no forwarding header (`Forwarded`,
+  `X-Forwarded-For`, ...; there is no trusted-proxy setting, so a call
+  through any proxy counts as remote);
+- and it has no principal, or the principal was minted by the core's legacy
+  path (the local identity, a legacy `user_id`). A principal from a token is
+  never local, even one naming `org:legacy`.
+
+Every other caller, a tenant authenticated by a token or any call from
+another machine, whether or not `--require-principal` is on, gets a project
+root only inside one of the operator's `code-tools-roots`, after resolving
+symlinks:
 
 ```bash
 remembrances-mcp --require-principal --code-tools-roots /srv/code,/home/shared/src

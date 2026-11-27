@@ -156,9 +156,15 @@
     skip a symlink whose target leaves the root
 * **mcp:** For a tenant the code tools work only inside the operator's
   `code-tools-roots` (ALCH-T-0104)
-  - the rule follows the caller, not the `require-principal` switch: any
-    principal other than the local user's (the legacy org) is confined,
-    including a token principal the transport installs with the switch off
+  - the rule follows the caller's provenance, not the `require-principal`
+    switch: a caller is the local user only when the call did not come over
+    HTTP from another machine (stdio, background work, or a loopback peer with
+    no forwarding header) and its principal is absent or minted by the core's
+    legacy path. A token principal is confined even when it names
+    `org:legacy`, and so is an unauthenticated HTTP call from the network,
+    including one passing `user_id: "local"`: **behaviour change** for code
+    tools reached over HTTP from another machine without authentication,
+    which now need `code-tools-roots`
   - `code_index_project`, `code_reindex_file`, the watch tools and the code
     editing tools accept a project root only inside one of the configured
     absolute directories, after resolving symlinks; anything else gets one
