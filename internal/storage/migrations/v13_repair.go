@@ -120,11 +120,13 @@ func RepairV13(ctx context.Context, exec Executor, opts V13Options) (*V13RepairR
 		if !missingIndex[table] {
 			continue
 		}
-		clusters, err := dedupTable(ctx, exec, table)
-		if err != nil {
-			return nil, fmt.Errorf("failed to deduplicate %s: %w", table, err)
+		if isDedupTable(table) {
+			clusters, err := dedupTable(ctx, exec, table)
+			if err != nil {
+				return nil, fmt.Errorf("failed to deduplicate %s: %w", table, err)
+			}
+			report.DuplicateClusters[table] = clusters
 		}
-		report.DuplicateClusters[table] = clusters
 		stmt, err := hashIndexStatement(table)
 		if err != nil {
 			return nil, err
@@ -135,6 +137,15 @@ func RepairV13(ctx context.Context, exec Executor, opts V13Options) (*V13RepairR
 		report.IndexesRebuilt = append(report.IndexesRebuilt, hashIndexName(table))
 	}
 	return report, nil
+}
+
+func isDedupTable(table string) bool {
+	for _, t := range DedupTables {
+		if t == table {
+			return true
+		}
+	}
+	return false
 }
 
 // hashIndexName is the name of the UNIQUE content hash index on a table.

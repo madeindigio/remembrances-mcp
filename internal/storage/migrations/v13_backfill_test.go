@@ -88,7 +88,7 @@ func (f *fakeExecutor) Query(ctx context.Context, query string, params map[strin
 		}
 		return []map[string]interface{}{{"names": names}}, nil
 
-	case strings.Contains(query, "GROUP BY scope, content_hash"):
+	case strings.Contains(query, "GROUP BY org_id, scope, content_hash"):
 		return f.duplicates[tableFromQuery(query, "FROM ")], nil
 
 	case strings.Contains(query, "LET $batch"):
@@ -310,7 +310,7 @@ func TestApplyV13DataBackfillsEveryTable(t *testing.T) {
 	}
 
 	for _, table := range HashUniqueTables {
-		if !strings.Contains(joined, fmt.Sprintf("idx_%s_hash ON %s FIELDS org_id, scope, content_hash UNIQUE",
+		if !strings.Contains(joined, fmt.Sprintf("idx_%s_hash ON %s FIELDS org_id, scope, content_hash, valid_to UNIQUE",
 			tableIndexPrefix[table], table)) {
 			t.Errorf("no unique content hash index on %s", table)
 		}
@@ -544,7 +544,7 @@ func TestRepairV13RebuildsAMissingIndex(t *testing.T) {
 		t.Errorf("expected idx_vector_hash rebuilt, got %v", report.IndexesRebuilt)
 	}
 	joined := strings.Join(f.statements, "\n")
-	if !strings.Contains(joined, "GROUP BY scope, content_hash") {
+	if !strings.Contains(joined, "GROUP BY org_id, scope, content_hash") {
 		t.Error("the index was rebuilt without a dedup pass")
 	}
 	if strings.Contains(joined, "LET $batch") || strings.Contains(joined, "UPSERT") {
@@ -582,5 +582,27 @@ func TestRepairFactIndex(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(StatementStrings(14, 768), "\n"), FactIndexStatement) {
 		t.Error("v14 must define the scoped fact index, so fresh and repaired stores match")
+	}
+}
+
+// TestFactsAreNeverDeduplicatedByValue asserts kv_memories is left out of the
+// dedup pass: its hash covers the value only, so two different keys with the
+// same value would otherwise lose one of the two facts.
+func TestFactsAreNeverDeduplicatedByValue(t *testing.T) {
+	f := newFakeExecutor()
+	f.duplicates["kv_memories"] = []map[string]interface{}{
+		{"org_id": LegacyOrgID, "scope": LegacyUnassignedScopeID, "content_hash": "h", "n": uint64(2)},
+	}
+	if _, err := ApplyV13Data(context.Background(), f, V13Options{}); err != nil {
+		t.Fatalf("v13 failed: %v", err)
+	}
+	f.indexes["vector_memories"] = []string{hashIndexName("vector_memories")}
+	if _, err := RepairV13(context.Background(), f, V13Options{}); err != nil {
+		t.Fatalf("repair failed: %v", err)
+	}
+	for _, stmt := range f.statements {
+		if strings.Contains(stmt, "GROUP BY") && strings.Contains(stmt, "FROM kv_memories") && strings.Contains(stmt, "content_hash") {
+			t.Errorf("kv_memories was deduplicated by value: %s", stmt)
+		}
 	}
 }

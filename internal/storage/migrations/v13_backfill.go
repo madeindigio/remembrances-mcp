@@ -60,6 +60,11 @@ var userIDTables = []string{"kv_memories", "vector_memories", "events"}
 
 // contentExpr maps a table to the SurrealQL expression the backfill hashes into
 // content_hash. Tables absent from the map keep content_hash at NONE.
+//
+// The kv_memories hash covers the value only, not the key, so two facts with
+// different keys and the same value share a hash. That is why kv_memories is
+// excluded from DedupTables. Making the kv hash key-aware is a schema change
+// that is being revisited after v1.
 var contentExpr = map[string]string{
 	"kv_memories":     "<string> value",
 	"vector_memories": "content",
@@ -228,7 +233,7 @@ func ApplyV13Data(ctx context.Context, exec Executor, opts V13Options) (*V13Repo
 	}
 
 	// Phase 4: dedup, then tighten.
-	for _, table := range HashUniqueTables {
+	for _, table := range DedupTables {
 		clusters, err := dedupTable(ctx, exec, table)
 		if err != nil {
 			return nil, fmt.Errorf("failed to deduplicate %s: %w", table, err)
@@ -489,15 +494,22 @@ func verifyNoStrandedRows(ctx context.Context, exec Executor) error {
 	return nil
 }
 
+// DedupTables are the tables whose live rows are deduplicated by content hash.
+// kv_memories is deliberately absent although it carries a UNIQUE hash index:
+// a fact's identity is its key, and its hash covers the value only, so
+// deduplicating it by hash would tombstone one of two distinct facts that
+// happen to share a value and GetFact would then report the key as missing.
+var DedupTables = []string{"vector_memories"}
+
 // dedupTable invalidates duplicate rows inside one scope rather than deleting
 // them, which is the same rule the refinement worker follows: the newest row
 // stays live, the older ones get a valid_to and a superseded_by. It returns the
 // number of duplicate clusters it resolved.
 func dedupTable(ctx context.Context, exec Executor, table string) (int, error) {
 	rows, err := exec.Query(ctx, fmt.Sprintf(`
-SELECT <string> scope AS scope, content_hash, count() AS n FROM %s
+SELECT <string> org_id AS org_id, <string> scope AS scope, content_hash, count() AS n FROM %s
 WHERE org_id != NONE AND valid_to = NONE AND content_hash != NONE
-GROUP BY scope, content_hash;`, table), nil)
+GROUP BY org_id, scope, content_hash;`, table), nil)
 	if err != nil {
 		if isMissingTableError(err) {
 			return 0, nil
@@ -511,8 +523,9 @@ GROUP BY scope, content_hash;`, table), nil)
 			continue
 		}
 		hash, _ := row["content_hash"].(string)
-		scope := fmt.Sprint(row["scope"])
-		if hash == "" || scope == "" {
+		org, _ := row["org_id"].(string)
+		scope, _ := row["scope"].(string)
+		if hash == "" || org == "" || scope == "" {
 			continue
 		}
 		clusters++
@@ -524,8 +537,8 @@ GROUP BY scope, content_hash;`, table), nil)
 		// decodes record ids into structs type::record cannot parse back.
 		ids, err := exec.Query(ctx, fmt.Sprintf(`
 SELECT <string> id AS id, updated_at FROM %s
-WHERE org_id != NONE AND valid_to = NONE AND content_hash = $hash AND scope = type::record($scope)
-ORDER BY updated_at ASC;`, table), map[string]interface{}{"hash": hash, "scope": scope})
+WHERE org_id = type::record($org) AND valid_to = NONE AND content_hash = $hash AND scope = type::record($scope)
+ORDER BY updated_at ASC;`, table), map[string]interface{}{"hash": hash, "org": org, "scope": scope})
 		if err != nil {
 			return clusters, err
 		}
@@ -582,11 +595,21 @@ func tightenColumns(ctx context.Context, exec Executor) error {
 		}
 	}
 
+	// The index is built in its v14 shape, with valid_to in the key. The v13
+	// shape (org_id, scope, content_hash) cannot be built over a store that
+	// has two rows with the same hash in a scope, and every store the dedup
+	// pass touched has them: the invalidated row keeps its hash. On 3.2 a
+	// NONE field exempts a row from UNIQUE, so valid_to in the key means one
+	// live row per hash and any number of tombstones, which is what v14 then
+	// defines anyway.
 	for _, table := range HashUniqueTables {
-		p := tableIndexPrefix[table]
+		index, err := hashIndexStatement(table)
+		if err != nil {
+			return err
+		}
 		for _, stmt := range []string{
 			fmt.Sprintf(`DEFINE FIELD OVERWRITE content_hash ON %s TYPE string;`, table),
-			fmt.Sprintf(`DEFINE INDEX IF NOT EXISTS idx_%s_hash ON %s FIELDS org_id, scope, content_hash UNIQUE;`, p, table),
+			index,
 		} {
 			if _, err := exec.Query(ctx, stmt, nil); err != nil {
 				if isMissingTableError(err) {

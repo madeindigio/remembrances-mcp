@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
+	"github.com/madeindigio/remembrances-mcp/v2/pkg/principal"
 )
 
 // legacyKV is one pre-v13 kv row: its user_id label ("" for none) and key.
@@ -209,12 +210,53 @@ func TestV13StartupRepairRecoversABuggyStore(t *testing.T) {
 	}
 }
 
-// TestV13StartupRepairResolvesARestoredDuplicate covers the likely real case:
-// a memory looked lost, so the user stored it again, and the live copy now
-// shares its content hash with the stranded one while the UNIQUE index is in
-// place. The repair must land the stranded row without tripping the index and
-// leave exactly one live row with that content.
-func TestV13StartupRepairResolvesARestoredDuplicate(t *testing.T) {
+// legacyAlice is the principal the v13 mapping gives the legacy label alice.
+func legacyAlice() *principal.Principal {
+	return &principal.Principal{
+		Org:          migrations.LegacyOrgID,
+		User:         "app_user:legacy_alice",
+		WriteScope:   "mem_scope:legacy_personal_alice",
+		LegacyUserID: "alice",
+	}
+}
+
+// assertFactsReadable asserts each key reads back its expected value as the
+// legacy alice principal.
+func assertFactsReadable(t *testing.T, st *SurrealDBStorage, want map[string]string) {
+	t.Helper()
+	for key, value := range want {
+		got, err := st.GetFact(as(legacyAlice()), "", key)
+		if err != nil || fmt.Sprint(got) != value {
+			t.Errorf("GetFact(%s) = %v, %v; want %s", key, got, err, value)
+		}
+	}
+}
+
+// TestTwoFactsWithTheSameValueSurviveV13 is the regression test for value
+// based dedup on kv_memories: two keys holding the same value in one scope
+// are two facts and must both stay live through v13.
+func TestTwoFactsWithTheSameValueSurviveV13(t *testing.T) {
+	ctx := context.Background()
+	st := newIntegrationStorage(t)
+	seedLegacyKV(t, st, nil)
+	for _, key := range []string{"home", "office"} {
+		if _, err := st.query(ctx, "CREATE kv_memories SET user_id = 'alice', key = $key, value = 'Madrid';",
+			map[string]interface{}{"key": key}); err != nil {
+			t.Fatalf("failed to seed %s: %v", key, err)
+		}
+	}
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("migration failed: %v", err)
+	}
+	assertFactsReadable(t, st, map[string]string{"home": "Madrid", "office": "Madrid"})
+}
+
+// TestV13StartupRepairKeepsFactsThatShareAValue covers the likely real case:
+// a fact looked lost, so the user stored the same value again under another
+// key, and the live copy shares its content hash with the stranded one while
+// the UNIQUE index is in place. The repair must land the stranded row without
+// tripping the index and keep both facts readable.
+func TestV13StartupRepairKeepsFactsThatShareAValue(t *testing.T) {
 	ctx := context.Background()
 	st := newIntegrationStorage(t)
 	rows := legacyRows()
@@ -224,12 +266,8 @@ func TestV13StartupRepairResolvesARestoredDuplicate(t *testing.T) {
 	}
 	strandKV(t, st, []string{"alice-1", "alice-2"})
 
-	// The re-saved copy of alice-1, under another key, in alice's scope.
-	if _, err := st.query(ctx, `
-CREATE kv_memories SET user_id = 'alice', key = 'alice-1-again', value = 'alice-1',
-	org_id = org:legacy, scope = mem_scope:legacy_personal_alice, visibility = 'private',
-	content_hash = crypto::sha256(string::trim(<string> 'alice-1')), version = 1;`, nil); err != nil {
-		t.Fatalf("failed to write the re-saved copy: %v", err)
+	if err := st.SaveFact(as(legacyAlice()), "", "alice-1-again", "alice-1"); err != nil {
+		t.Fatalf("failed to save the second fact: %v", err)
 	}
 	if !hasIndexNamed(t, st, "kv_memories", "idx_kv_hash") {
 		t.Fatal("the scenario needs idx_kv_hash in place")
@@ -242,27 +280,13 @@ CREATE kv_memories SET user_id = 'alice', key = 'alice-1-again', value = 'alice-
 	if report.StrandedRows["kv_memories"] != 2 {
 		t.Errorf("expected 2 stranded kv rows reported, got %+v", report.StrandedRows)
 	}
-	if report.DuplicateClusters["kv_memories"] != 1 {
-		t.Errorf("expected one duplicate cluster, got %+v", report.DuplicateClusters)
-	}
 	if !hasIndexNamed(t, st, "kv_memories", "idx_kv_hash") {
 		t.Error("idx_kv_hash was not rebuilt")
 	}
-
-	live, err := st.Query(ctx, `
-SELECT key FROM kv_memories
-WHERE valid_to = NONE AND scope = mem_scope:legacy_personal_alice
-	AND content_hash = crypto::sha256(string::trim(<string> 'alice-1'));`, nil)
-	if err != nil {
-		t.Fatalf("failed to read the cluster: %v", err)
-	}
-	if len(live) != 1 {
-		t.Errorf("expected exactly one live row for the duplicated content, got %d", len(live))
-	}
-	n, _ := st.Query(ctx, "SELECT count() AS n FROM kv_memories WHERE org_id = NONE GROUP ALL;", nil)
-	if len(n) > 0 && toIntValue(n[0]["n"]) != 0 {
-		t.Errorf("%v rows are still without org_id", n[0]["n"])
-	}
+	assertFactsReadable(t, st, map[string]string{
+		"alice-1": "alice-1", "alice-2": "alice-2", "alice-1-again": "alice-1",
+	})
+	assertLegacyKVScoped(t, st, rows)
 }
 
 // TestV13StartupRepairIsANoOpOnAHealthyStore asserts the repair writes nothing

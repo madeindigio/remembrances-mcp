@@ -67,6 +67,11 @@
     probes. Existing legacy principals are never overwritten
   - the v13 migration itself now loops until every row is attributed and
     fails, before the version bump, if any row is left without an org
+  - facts are never deduplicated: the fact content hash covers the value
+    only, so two different keys holding the same value are two facts and both
+    stay live. Only vector memories are deduplicated, per org and scope. The
+    value-only fact hash, and the `idx_kv_hash` uniqueness built on it, are
+    being revisited after v1
 * **storage:** Saving the same fact key a second time no longer fails
   - the v1 index `idx_kv_user_key` was unique on `(user_id, key)` across the
     whole datastore, and the invalidated row an update leaves behind kept the
