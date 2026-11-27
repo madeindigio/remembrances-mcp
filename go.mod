@@ -1,6 +1,6 @@
 module github.com/madeindigio/remembrances-mcp/v2
 
-go 1.23.4
+go 1.24
 
 require (
 	github.com/ThinkInAIXYZ/go-mcp v0.2.21
@@ -30,6 +30,7 @@ require (
 	github.com/spf13/afero v1.12.0 // indirect
 	github.com/spf13/cast v1.7.1 // indirect
 	github.com/subosito/gotenv v1.6.0 // indirect
+	github.com/surrealdb/surrealdb.go/v2 v2.0.1 // indirect
 	github.com/tidwall/gjson v1.18.0 // indirect
 	github.com/tidwall/match v1.1.1 // indirect
 	github.com/tidwall/pretty v1.2.0 // indirect
