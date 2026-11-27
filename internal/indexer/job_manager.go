@@ -111,7 +111,7 @@ func (jm *JobManager) SubmitJob(ctx context.Context, projectPath, projectName st
 	}
 	// Refused here, synchronously, so the caller gets the answer rather than
 	// a failed job; IndexProject checks again.
-	if err := CheckCodeToolsRoot(projectPath); err != nil {
+	if err := CheckCodeToolsRoot(ctx, projectPath); err != nil {
 		return nil, err
 	}
 

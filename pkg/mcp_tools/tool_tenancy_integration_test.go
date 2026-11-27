@@ -107,6 +107,13 @@ func newToolTenants(t *testing.T) *toolTenants {
 		}
 	}
 
+	// The fixtures are tenants with token principals, so the code tools need
+	// code-tools-roots whatever require_principal says; their roots live
+	// under the system temporary directory.
+	prevRoots := indexer.CodeToolsRoots()
+	indexer.SetCodeToolsRoots([]string{os.TempDir()})
+	t.Cleanup(func() { indexer.SetCodeToolsRoots(prevRoots) })
+
 	tn := &toolTenants{
 		st:        st,
 		alice:     &principal.Principal{Org: "org:a", User: "app_user:alice", WriteScope: "mem_scope:a1"},
@@ -606,8 +613,9 @@ func TestCodeManipulationRunsAsTheResolvedPrincipal(t *testing.T) {
 	tn.assertBobFileUntouched(t)
 }
 
-// In multi-tenant mode the editing tools work only on projects inside
-// code-tools-roots, and not at all without them; local mode is unchanged.
+// For a tenant the editing tools work only on projects inside
+// code-tools-roots, and not at all without them, with require_principal on
+// or off. The local user is covered by the indexer's unit tests.
 func TestCodeManipulationHonoursCodeToolsRoots(t *testing.T) {
 	tn := newToolTenants(t)
 	cm := NewCodeManipulationToolManager(tn.st, nil)
@@ -638,9 +646,19 @@ func TestCodeManipulationHonoursCodeToolsRoots(t *testing.T) {
 		t.Fatalf("a project inside the roots could not be edited: %v", err)
 	}
 
+	// With require_principal off a tenant's token principal is confined
+	// all the same: the roots follow the caller, not the switch.
 	storage.SetRequirePrincipal(false)
 	indexer.SetCodeToolsRoots(nil)
-	if err := editTo("func Mine() { d() }"); err != nil || !has("d()") {
-		t.Fatalf("local mode refused the edit: %v", err)
+	if err := editTo("func Mine() { delta() }"); !errors.Is(err, indexer.ErrCodeToolsDisabled) || has("delta()") {
+		t.Fatalf("a tenant with require_principal off edited with no roots configured (%v)", err)
+	}
+	indexer.SetCodeToolsRoots([]string{tn.bobRoot})
+	if err := editTo("func Mine() { epsilon() }"); !errors.Is(err, indexer.ErrProjectRootNotAllowed) || has("epsilon()") {
+		t.Fatalf("a tenant with require_principal off edited outside the roots (%v)", err)
+	}
+	indexer.SetCodeToolsRoots([]string{tn.aliceRoot})
+	if err := editTo("func Mine() { phi() }"); err != nil || !has("phi()") {
+		t.Fatalf("a tenant inside the roots could not edit: %v", err)
 	}
 }

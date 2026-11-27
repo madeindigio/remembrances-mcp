@@ -1,6 +1,7 @@
 package indexer
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"path/filepath"
@@ -8,14 +9,15 @@ import (
 	"sync/atomic"
 
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
+	"github.com/madeindigio/remembrances-mcp/v2/pkg/principal"
 )
 
 // The code tools read, index, watch and rewrite directories on the server's
-// own disk. In local mode (require_principal off) that disk is the user's and
-// any directory is fair game, as it always was. In multi-tenant mode
-// (require_principal on) a tenant must not be able to point them at an
-// arbitrary server path, so a project root is accepted only inside one of the
-// operator's code-tools-roots, and with none configured the tools are off.
+// own disk. For the local user (stdio, or the legacy single-user identity)
+// that disk is theirs and any directory is fair game, as it always was. For
+// anyone else, a tenant authenticated by a token whatever require_principal
+// says, a project root is accepted only inside one of the operator's
+// code-tools-roots, and with none configured the tools are off.
 
 // ErrCodeToolsDisabled is the fixed answer in multi-tenant mode when no
 // code-tools-roots are configured.
@@ -55,12 +57,20 @@ func CodeToolsRoots() []string {
 	return nil
 }
 
-// CheckCodeToolsRoot decides whether the code tools may work on a project
-// rooted at path. In local mode it always allows. In multi-tenant mode the
-// path, with its symlinks evaluated, must be one of the configured roots or
+// CheckCodeToolsRoot decides whether the code tools may work, for the caller
+// in ctx, on a project rooted at path.
+//
+// The decision is keyed on the caller, not on the require_principal switch:
+// the transport installs a token principal for an authenticated tenant even
+// with the switch off, and that tenant must not reach arbitrary server paths
+// either. The check is skipped only for the local user: a context with no
+// principal while the legacy path is open, or a principal of the legacy org
+// (the local principal, the legacy principal of a user label, and the default
+// service principal, which is the local one). Every other caller needs the
+// path, with its symlinks evaluated, to be one of the configured roots or to
 // lie below one.
-func CheckCodeToolsRoot(path string) error {
-	if !storage.RequirePrincipal() {
+func CheckCodeToolsRoot(ctx context.Context, path string) error {
+	if isLocalCaller(ctx) {
 		return nil
 	}
 	roots := CodeToolsRoots()
@@ -91,4 +101,17 @@ func CheckCodeToolsRoot(path string) error {
 		}
 	}
 	return ErrProjectRootNotAllowed
+}
+
+// isLocalCaller reports whether ctx is the single local user's.
+func isLocalCaller(ctx context.Context) bool {
+	p, ok := principal.FromContext(ctx)
+	if !ok {
+		// No identity: the legacy path runs it as the local principal, and
+		// with require_principal on storage refuses it anyway; the roots
+		// are enforced in that case so nothing is touched before the
+		// refusal.
+		return !storage.RequirePrincipal()
+	}
+	return p.Org == storage.LocalPrincipal().Org
 }

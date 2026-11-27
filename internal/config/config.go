@@ -84,11 +84,12 @@ type Config struct {
 	// off by default while the pre-principal API is still supported; see the
 	// end-of-support notice in the README.
 	RequirePrincipal bool `mapstructure:"require-principal"`
-	// CodeToolsRoots are the absolute directories code projects may live
-	// under when require-principal is on (multi-tenant mode). Indexing,
-	// re-indexing, watching and editing refuse any other project root, and
-	// with none configured they are disabled in that mode. Local mode
-	// ignores it. Comma-separated, or a YAML list.
+	// CodeToolsRoots are the absolute directories a tenant's code projects
+	// may live under. A tenant is any caller other than the local user,
+	// whatever require-principal says. Indexing, re-indexing, watching and
+	// editing refuse any other project root for a tenant, and with none
+	// configured they are disabled for tenants. Comma-separated, or a YAML
+	// list.
 	CodeToolsRoots string `mapstructure:"code-tools-roots"`
 	// Module configuration
 	Modules        map[string]ModuleEntry `mapstructure:"modules"`
@@ -159,7 +160,7 @@ func Load() (*Config, error) {
 	pflag.String("code-indexing-exclude-patterns", "", "Comma-separated file patterns to exclude from indexing (e.g., Pods,.venv,*.generated.go)")
 	pflag.Int64("code-indexing-max-file-size", 1048576, "Maximum file size to index in bytes (default: 1MB)")
 	pflag.Bool("disable-code-watch", false, "Disable automatic file watching for code projects")
-	pflag.String("code-tools-roots", "", "Comma-separated absolute directories code projects may live under when require-principal is on; empty disables the code indexing, watch and edit tools in that mode")
+	pflag.String("code-tools-roots", "", "Comma-separated absolute directories a tenant's code projects may live under (any caller but the local user); empty disables the code indexing, watch and edit tools for tenants")
 	// Version flag is handled here so config package can manage early-exit flags
 	// Also register a version flag with the standard library's flag set so
 	// packages that use the stdlib flag package (or call flag.Parse)

@@ -2,6 +2,7 @@ package indexer
 
 import (
 	"context"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -70,6 +71,7 @@ func TestJobsAreVisibleToTheirOrgOnly(t *testing.T) {
 // writer; under -race the old read-after-unlock is reported.
 func TestGetJobStatusCopiesUnderTheLock(t *testing.T) {
 	jm, _ := idleJobManager(t)
+	withCodeToolsRoots(t, os.TempDir())
 	ctx := principal.NewContext(context.Background(), testPrincipal())
 	job, err := jm.SubmitJob(ctx, t.TempDir(), "alice")
 	if err != nil {

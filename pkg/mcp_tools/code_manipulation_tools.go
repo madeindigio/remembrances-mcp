@@ -192,9 +192,9 @@ func (cmtm *CodeManipulationToolManager) resolveSymbol(ctx context.Context, proj
 		return nil, fmt.Errorf("project not found: %s", projectID)
 	}
 
-	// In multi-tenant mode the project root itself must be inside one of
+	// For a tenant the project root itself must be inside one of
 	// the operator's code-tools-roots.
-	if err := indexer.CheckCodeToolsRoot(project.RootPath); err != nil {
+	if err := indexer.CheckCodeToolsRoot(ctx, project.RootPath); err != nil {
 		return nil, err
 	}
 

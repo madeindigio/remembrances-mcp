@@ -48,11 +48,12 @@ func multiTenant(t *testing.T, roots ...string) {
 
 func TestCodeToolsRootsInMultiTenantMode(t *testing.T) {
 	allowed, inside, outside, escape, allowedLink := rootsFixture(t)
+	ctx := principal.NewContext(context.Background(), testPrincipal())
 
 	t.Run("empty list disables the tools", func(t *testing.T) {
 		multiTenant(t)
 		for _, p := range []string{inside, outside} {
-			if err := CheckCodeToolsRoot(p); !errors.Is(err, ErrCodeToolsDisabled) {
+			if err := CheckCodeToolsRoot(ctx, p); !errors.Is(err, ErrCodeToolsDisabled) {
 				t.Errorf("CheckCodeToolsRoot(%s) = %v, want ErrCodeToolsDisabled", p, err)
 			}
 		}
@@ -64,14 +65,14 @@ func TestCodeToolsRootsInMultiTenantMode(t *testing.T) {
 	t.Run("allowlist", func(t *testing.T) {
 		multiTenant(t, allowed)
 		for _, p := range []string{allowed, inside, filepath.Join(allowedLink, "proj")} {
-			if err := CheckCodeToolsRoot(p); err != nil {
+			if err := CheckCodeToolsRoot(ctx, p); err != nil {
 				t.Errorf("CheckCodeToolsRoot(%s) = %v, want allowed", p, err)
 			}
 		}
 		refused := []string{outside, escape, filepath.Join(allowed, "..", "elsewhere", "proj"),
 			filepath.Join(allowed, "missing"), "/definitely/not/there", filepath.Dir(allowed)}
 		for _, p := range refused {
-			if err := CheckCodeToolsRoot(p); !errors.Is(err, ErrProjectRootNotAllowed) {
+			if err := CheckCodeToolsRoot(ctx, p); !errors.Is(err, ErrProjectRootNotAllowed) {
 				t.Errorf("CheckCodeToolsRoot(%s) = %v, want ErrProjectRootNotAllowed", p, err)
 			}
 		}
@@ -79,10 +80,10 @@ func TestCodeToolsRootsInMultiTenantMode(t *testing.T) {
 
 	t.Run("a configured root seen through a symlink", func(t *testing.T) {
 		multiTenant(t, allowedLink)
-		if err := CheckCodeToolsRoot(inside); err != nil {
+		if err := CheckCodeToolsRoot(ctx, inside); err != nil {
 			t.Errorf("a project under the resolved root was refused: %v", err)
 		}
-		if err := CheckCodeToolsRoot(outside); !errors.Is(err, ErrProjectRootNotAllowed) {
+		if err := CheckCodeToolsRoot(ctx, outside); !errors.Is(err, ErrProjectRootNotAllowed) {
 			t.Errorf("outside was allowed: %v", err)
 		}
 	})
@@ -95,17 +96,55 @@ func TestCodeToolsRootsInMultiTenantMode(t *testing.T) {
 	})
 }
 
-func TestCodeToolsRootsDoNotApplyInLocalMode(t *testing.T) {
+func TestCodeToolsRootsDoNotApplyToTheLocalUser(t *testing.T) {
 	_, inside, outside, escape, _ := rootsFixture(t)
 	previous := storage.RequirePrincipal()
 	storage.SetRequirePrincipal(false)
 	t.Cleanup(func() { storage.SetRequirePrincipal(previous) })
-	withCodeToolsRoots(t) // empty: would disable everything in multi-tenant mode
+	withCodeToolsRoots(t) // empty: would disable the tools for anyone else
 
-	for _, p := range []string{inside, outside, escape, "/definitely/not/there"} {
-		if err := CheckCodeToolsRoot(p); err != nil {
-			t.Errorf("local mode refused %s: %v", p, err)
+	local := map[string]context.Context{
+		"no principal":          context.Background(),
+		"local principal":       principal.NewContext(context.Background(), storage.LocalPrincipal()),
+		"legacy user principal": principal.NewContext(context.Background(), storage.PrincipalForUser("someone")),
+		"default service":       storage.ServiceContext(context.Background()),
+	}
+	for name, ctx := range local {
+		for _, p := range []string{inside, outside, escape, "/definitely/not/there"} {
+			if err := CheckCodeToolsRoot(ctx, p); err != nil {
+				t.Errorf("%s: refused %s: %v", name, p, err)
+			}
 		}
+	}
+}
+
+// TestATokenPrincipalIsConfinedWithRequirePrincipalOff is the blocker of the
+// delta review: the transport installs a tenant's token principal even with
+// require_principal off, and that tenant must not reach arbitrary paths.
+func TestATokenPrincipalIsConfinedWithRequirePrincipalOff(t *testing.T) {
+	allowed, inside, outside, _, _ := rootsFixture(t)
+	previous := storage.RequirePrincipal()
+	storage.SetRequirePrincipal(false)
+	t.Cleanup(func() { storage.SetRequirePrincipal(previous) })
+	tenant := principal.NewContext(context.Background(), testPrincipal())
+
+	withCodeToolsRoots(t)
+	if err := CheckCodeToolsRoot(tenant, inside); !errors.Is(err, ErrCodeToolsDisabled) {
+		t.Errorf("a tenant with no roots configured: %v, want ErrCodeToolsDisabled", err)
+	}
+	withCodeToolsRoots(t, allowed)
+	if err := CheckCodeToolsRoot(tenant, outside); !errors.Is(err, ErrProjectRootNotAllowed) {
+		t.Errorf("a tenant outside the roots: %v", err)
+	}
+	if err := CheckCodeToolsRoot(tenant, inside); err != nil {
+		t.Errorf("a tenant inside the roots: %v", err)
+	}
+
+	// No principal with require_principal on: enforced, nothing is stat'ed
+	// before storage refuses the call.
+	storage.SetRequirePrincipal(true)
+	if err := CheckCodeToolsRoot(context.Background(), outside); !errors.Is(err, ErrProjectRootNotAllowed) {
+		t.Errorf("an anonymous caller in multi-tenant mode: %v", err)
 	}
 }
 

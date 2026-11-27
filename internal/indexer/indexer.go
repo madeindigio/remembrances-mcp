@@ -54,9 +54,9 @@ func NewIndexer(storage storage.FullStorage, embedder embedder.Embedder, config 
 
 // IndexProject indexes a code project
 func (idx *Indexer) IndexProject(ctx context.Context, projectPath string, projectName string) (string, error) {
-	// Before anything touches the path: in multi-tenant mode a root outside
+	// Before anything touches the path: for a tenant a root outside
 	// code-tools-roots is refused without even a stat.
-	if err := CheckCodeToolsRoot(projectPath); err != nil {
+	if err := CheckCodeToolsRoot(ctx, projectPath); err != nil {
 		return "", err
 	}
 
@@ -346,7 +346,7 @@ func (idx *Indexer) ReindexFile(ctx context.Context, projectID, filePath string)
 	if project == nil {
 		return fmt.Errorf("project not found: %s", projectID)
 	}
-	if err := CheckCodeToolsRoot(project.RootPath); err != nil {
+	if err := CheckCodeToolsRoot(ctx, project.RootPath); err != nil {
 		return err
 	}
 

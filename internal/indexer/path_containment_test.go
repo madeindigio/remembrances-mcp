@@ -46,6 +46,7 @@ func TestReindexFileStaysInsideTheProjectRoot(t *testing.T) {
 	st := newScopedStorage()
 	st.project = &storage.CodeProject{ProjectID: "p", RootPath: root}
 	idx := NewIndexer(st, nil, DefaultIndexerConfig())
+	withCodeToolsRoots(t, os.TempDir())
 	ctx := principal.NewContext(context.Background(), testPrincipal())
 
 	before, _ := os.ReadFile(secret)

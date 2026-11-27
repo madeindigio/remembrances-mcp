@@ -154,8 +154,11 @@
     `kb_delete_document`) go through no symlink at all
   - the indexer's scanner, the code watcher and the knowledge base watcher
     skip a symlink whose target leaves the root
-* **mcp:** In multi-tenant mode (`require-principal` on) the code tools work
-  only inside the operator's `code-tools-roots` (ALCH-T-0104)
+* **mcp:** For a tenant the code tools work only inside the operator's
+  `code-tools-roots` (ALCH-T-0104)
+  - the rule follows the caller, not the `require-principal` switch: any
+    principal other than the local user's (the legacy org) is confined,
+    including a token principal the transport installs with the switch off
   - `code_index_project`, `code_reindex_file`, the watch tools and the code
     editing tools accept a project root only inside one of the configured
     absolute directories, after resolving symlinks; anything else gets one
@@ -164,7 +167,7 @@
     multi-tenant mode; set code-tools-roots"
   - new option `code-tools-roots` (`--code-tools-roots`,
     `GOMEM_CODE_TOOLS_ROOTS`, comma-separated, or a YAML list); default
-    empty. Local mode is unchanged
+    empty. The local user is unaffected
 * **mcp:** The single code watcher slot belongs to the org that started it
   (ALCH-T-0104)
   - `code_activate_project_watch` from another org no longer stops or

@@ -151,7 +151,7 @@ func (wm *WatcherManager) ActivateProject(ctx context.Context, projectID string)
 		}
 	}
 
-	if err := CheckCodeToolsRoot(project.RootPath); err != nil {
+	if err := CheckCodeToolsRoot(ctx, project.RootPath); err != nil {
 		return 0, "", err
 	}
 

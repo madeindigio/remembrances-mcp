@@ -194,11 +194,12 @@ Remembrances-MCP includes a powerful **Code Indexing System** that uses Tree-sit
 
 ### Code tools in multi-tenant mode
 
-The code tools work on directories of the server's own disk. In local mode
-(`--require-principal` off, the stdio default) any directory can be indexed,
-watched and edited, as before. In multi-tenant mode (`--require-principal`
-on) a project root is accepted only inside one of the operator's
-`code-tools-roots`, after resolving symlinks:
+The code tools work on directories of the server's own disk. The local user
+(stdio, or any caller without a tenant identity while `--require-principal` is
+off) can index, watch and edit any directory, as before. Any other caller, a
+tenant authenticated by a token whether or not `--require-principal` is on,
+gets a project root only inside one of the operator's `code-tools-roots`,
+after resolving symlinks:
 
 ```bash
 remembrances-mcp --require-principal --code-tools-roots /srv/code,/home/shared/src
@@ -299,7 +300,7 @@ If no configuration file is found, the server will use environment variables and
 - `--openai-url`: OpenAI base URL (default: https://api.openai.com/v1)
 - `--openai-model`: OpenAI model for embeddings (default: text-embedding-3-large)
 
-- `--code-tools-roots`: Comma-separated absolute directories code projects may live under when `--require-principal` is on. Empty (the default) disables the code indexing, watch and edit tools in that mode; ignored in local mode. Can also be set via `GOMEM_CODE_TOOLS_ROOTS`.
+- `--code-tools-roots`: Comma-separated absolute directories code projects of a tenant (any caller other than the local user, whatever `--require-principal` says) may live under. Empty (the default) disables the code indexing, watch and edit tools for tenants; the local user is not affected. Can also be set via `GOMEM_CODE_TOOLS_ROOTS`.
 
 - `--surrealdb-start-cmd`: Optional command to start an external SurrealDB instance when an initial connection cannot be established. Can also be set via `GOMEM_SURREALDB_START_CMD`.
 
@@ -333,7 +334,7 @@ All flags can be set via environment variables prefixed with `GOMEM_` and dashes
 - `GOMEM_CODE_GGUF_MODEL_PATH` - GGUF model for code embeddings
 - `GOMEM_CODE_OLLAMA_MODEL` - Ollama model for code embeddings
 - `GOMEM_CODE_OPENAI_MODEL` - OpenAI model for code embeddings
-- `GOMEM_CODE_TOOLS_ROOTS` - comma-separated absolute directories for the code tools in multi-tenant mode
+- `GOMEM_CODE_TOOLS_ROOTS` - comma-separated absolute directories for the code tools of tenants
 
 Additionally, there is an optional environment variable/flag to help auto-start a local SurrealDB when the server cannot connect at startup:
 
