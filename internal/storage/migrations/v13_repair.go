@@ -167,7 +167,7 @@ func RepairV13(ctx context.Context, exec Executor, opts V13Options) (report *V13
 			continue
 		}
 		if isDedupTable(table) {
-			clusters, err := dedupTable(ctx, exec, table)
+			clusters, err := dedupTable(ctx, exec, table, sequenceVersionExpr)
 			if err != nil {
 				return report, fmt.Errorf("failed to deduplicate %s: %w", table, err)
 			}

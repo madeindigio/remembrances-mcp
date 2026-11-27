@@ -234,7 +234,7 @@ func ApplyV13Data(ctx context.Context, exec Executor, opts V13Options) (*V13Repo
 
 	// Phase 4: dedup, then tighten.
 	for _, table := range DedupTables {
-		clusters, err := dedupTable(ctx, exec, table)
+		clusters, err := dedupTable(ctx, exec, table, v13VersionExpr)
 		if err != nil {
 			return nil, fmt.Errorf("failed to deduplicate %s: %w", table, err)
 		}
@@ -525,7 +525,12 @@ var DedupTables = []string{"vector_memories"}
 // them, which is the same rule the refinement worker follows: the newest row
 // stays live, the older ones get a valid_to and a superseded_by. It returns the
 // number of duplicate clusters it resolved.
-func dedupTable(ctx context.Context, exec Executor, table string) (int, error) {
+//
+// A tombstone is an invalidation like any other, so it gets updated_at and a
+// version from versionExpr the way the storage write path's invalidateSet
+// does: during the migration that is v13VersionExpr, on the startup repair the
+// change feed sequence, so a feed consumer sees the row go.
+func dedupTable(ctx context.Context, exec Executor, table, versionExpr string) (int, error) {
 	rows, err := exec.Query(ctx, fmt.Sprintf(`
 SELECT <string> org_id AS org_id, <string> scope AS scope, content_hash, count() AS n FROM %s
 WHERE org_id != NONE AND valid_to = NONE AND content_hash != NONE
@@ -568,8 +573,9 @@ ORDER BY updated_at ASC;`, table), map[string]interface{}{"hash": hash, "org": o
 		keep := fmt.Sprint(idOf(ids[len(ids)-1]))
 		for _, r := range ids[:len(ids)-1] {
 			victim := fmt.Sprint(idOf(r))
-			if _, err := exec.Query(ctx, `
-UPDATE type::record($id) SET valid_to = time::now(), superseded_by = type::record($keep);`,
+			if _, err := exec.Query(ctx, fmt.Sprintf(`
+UPDATE type::record($id) SET valid_to = time::now(), updated_at = time::now(),
+	superseded_by = type::record($keep), version = %s;`, versionExpr),
 				map[string]interface{}{"id": victim, "keep": keep}); err != nil {
 				return clusters, err
 			}

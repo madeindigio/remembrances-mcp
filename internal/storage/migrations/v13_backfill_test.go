@@ -30,6 +30,8 @@ type fakeExecutor struct {
 	indexes map[string][]string
 	// batches counts the batch statements issued per table.
 	batches map[string]int
+	// clusterIDs is what the dedup pass's per-cluster id query returns.
+	clusterIDs []map[string]interface{}
 	// records is what reading an existing principal or scope record returns.
 	records map[string]map[string]interface{}
 	// duplicates is what the dedup grouping query returns per table.
@@ -99,6 +101,9 @@ func (f *fakeExecutor) Query(ctx context.Context, query string, params map[strin
 
 	case strings.Contains(query, "GROUP BY org_id, scope, content_hash"):
 		return f.duplicates[tableFromQuery(query, "FROM ")], nil
+
+	case strings.Contains(query, "SELECT <string> id AS id, updated_at FROM"):
+		return f.clusterIDs, nil
 
 	case strings.Contains(query, "LET $batch"):
 		// Returns nothing, as the embedded wrapper does for this statement:
@@ -704,5 +709,29 @@ func TestRepairV13ReusesItsOwnPrincipals(t *testing.T) {
 		if strings.Contains(stmt, "UPSERT") {
 			t.Errorf("an existing principal was rewritten: %s", stmt)
 		}
+	}
+}
+
+// TestDedupTombstonesCarryAFeedVersion asserts a row the dedup pass
+// invalidates gets updated_at and the version expression it was given, so the
+// change feed reports the tombstone.
+func TestDedupTombstonesCarryAFeedVersion(t *testing.T) {
+	f := newFakeExecutor()
+	f.duplicates["vector_memories"] = []map[string]interface{}{
+		{"org_id": LegacyOrgID, "scope": LegacyUnassignedScopeID, "content_hash": "h", "n": uint64(2),
+			"visibility": "org", "created_by": ""},
+	}
+	f.clusterIDs = []map[string]interface{}{{"id": "vector_memories:new"}, {"id": "vector_memories:old"}}
+	if _, err := dedupTable(context.Background(), f, "vector_memories", sequenceVersionExpr); err != nil {
+		t.Fatalf("dedup failed: %v", err)
+	}
+	var tombstone string
+	for _, stmt := range f.statements {
+		if strings.Contains(stmt, "superseded_by = type::record($keep)") {
+			tombstone = stmt
+		}
+	}
+	if !strings.Contains(tombstone, "version = "+sequenceVersionExpr) || !strings.Contains(tombstone, "updated_at = time::now()") {
+		t.Errorf("the tombstone does not get a feed version and updated_at: %s", tombstone)
 	}
 }
