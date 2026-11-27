@@ -78,11 +78,17 @@ type Principal struct {
 	// exists, and is ignored once require_principal is on for everyone (RM-10).
 	LegacyUserID string `json:"legacy_user_id,omitempty"`
 
-	// legacyPath records that the principal was minted by the core's legacy
+	// legacyPath records that the principal was built by the core's legacy
 	// path (the local principal, the principal of a legacy user label, the
 	// default service principal) rather than decoded from a token. It is
-	// unexported and has no JSON tag, so a claim cannot set it, and only this
-	// module can (see internal/principalmark). Clone keeps it.
+	// unexported and has no JSON tag, so a claim cannot set it, and only
+	// internal/storage can, through internal/principalmark (a test there
+	// fails on any other importer).
+	//
+	// It means "built by the legacy path", nothing more. Clone keeps it, so a
+	// copy whose holder then changes Org or User still reads as legacy-built:
+	// code outside internal/storage must not clone a legacy principal and
+	// edit it into someone else. Nothing in the tree does.
 	legacyPath bool
 }
 
