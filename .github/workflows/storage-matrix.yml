@@ -1,8 +1,8 @@
 name: storage matrix
 
-# RM-7 requires the integration suite to run against both SurrealDB 3.x paths:
-# the embedded engine linked through the Digio FFI wrapper, and a remote
-# surrealdb/surrealdb:v3.2 server. The point of the one-dialect rule is that the
+# RM-7 requires the integration suite to run against every SurrealDB path:
+# the embedded engine linked through the Digio FFI wrapper, and remote
+# servers at the oldest (3.3) and newest (4.0) majors surrealdb.go/v2 supports. The point of the one-dialect rule is that the
 # two jobs execute identical SurrealQL, so a divergence is a build failure rather
 # than a runtime surprise.
 
@@ -68,11 +68,15 @@ jobs:
       - run: go test -tags integration ./internal/storage/...
 
   remote:
-    name: integration (remote surrealdb v3.2)
+    name: integration (remote surrealdb ${{ matrix.surrealdb }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        surrealdb: ['v3.3', 'v4.0']
     services:
       surrealdb:
-        image: surrealdb/surrealdb:v3.2
+        image: surrealdb/surrealdb:${{ matrix.surrealdb }}
         ports:
           - 8000:8000
         options: >-
@@ -86,6 +90,10 @@ jobs:
         with:
           go-version: '1.24.x'
           cache: true
+      - name: SurrealQL dialect and tenancy probe
+        # The tenancy section is a hard assertion: a clause that selects
+        # different rows on this server is a data-isolation bug.
+        run: go run -tags surrealprobe ./cmd/surrealql-probe -url ws://localhost:8000 -user root -pass root
       - name: Run the same suite against the remote path
         env:
           SURREALDB_URL: ws://localhost:8000
