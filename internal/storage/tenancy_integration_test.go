@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -235,6 +236,194 @@ func TestOneOrgNeverSeesAnother(t *testing.T) {
 			t.Errorf("the change feed leaked %d rows across the tenant boundary", len(changes))
 		}
 	})
+}
+
+// TestRelationsNeverCrossAnOrg is the graph half of TestOneOrgNeverSeesAnother:
+// org b holds an entity with the same name as org a's anchor, and nothing it
+// does through the relationship API may reach, create or remove org a's edges.
+func TestRelationsNeverCrossAnOrg(t *testing.T) {
+	tn := newTenants(t)
+	alice, bob := as(tn.alice), as(tn.bob)
+
+	for _, name := range []string{"Anchor", "Inside"} {
+		if err := tn.st.CreateEntity(alice, "doc", name, nil); err != nil {
+			t.Fatalf("CreateEntity %s: %v", name, err)
+		}
+	}
+	if err := tn.st.CreateRelationship(alice, "Anchor", "Inside", "related_to", nil); err != nil {
+		t.Fatalf("CreateRelationship: %v", err)
+	}
+	// Same name, other org.
+	if err := tn.st.CreateEntity(bob, "doc", "Anchor", nil); err != nil {
+		t.Fatalf("CreateEntity as bob: %v", err)
+	}
+
+	results, err := tn.st.TraverseGraph(bob, "Anchor", "related_to", 3)
+	if err != nil {
+		t.Fatalf("TraverseGraph as bob: %v", err)
+	}
+	if len(results) != 0 {
+		t.Errorf("org b traversed org a's edges: %+v", results)
+	}
+	if err := tn.st.CreateRelationship(bob, "Anchor", "Inside", "related_to", nil); err == nil {
+		t.Error("org b created an edge to an entity of org a")
+	}
+	anchorA, err := tn.st.resolveEntityID(alice, &tenancy{p: tn.alice}, "Anchor")
+	if err != nil {
+		t.Fatalf("resolve Anchor as alice: %v", err)
+	}
+	if _, err := tn.st.resolveEntityID(bob, &tenancy{p: tn.bob}, anchorA); err == nil {
+		t.Errorf("org b resolved org a's record id %s", anchorA)
+	}
+	if e, err := tn.st.GetEntity(bob, anchorA); err != nil || e != nil {
+		t.Errorf("GetEntity by record id leaked %+v (%v)", e, err)
+	}
+	if err := tn.st.DeleteEntity(bob, anchorA); err != nil {
+		t.Fatalf("DeleteEntity as bob: %v", err)
+	}
+
+	// Org a's graph is intact after all of the above.
+	results, err = tn.st.TraverseGraph(alice, "Anchor", "related_to", 3)
+	if err != nil {
+		t.Fatalf("TraverseGraph as alice: %v", err)
+	}
+	if len(results) != 1 || results[0].Entity.Name != "Inside" {
+		t.Fatalf("org a's graph changed under org b's calls: %+v", results)
+	}
+	if e, err := tn.st.GetEntity(alice, "Anchor"); err != nil || e == nil || e.ID != anchorA {
+		t.Fatalf("org a lost its anchor: %+v (%v)", e, err)
+	}
+}
+
+// TestEveryKindIsIsolatedBetweenScopes repeats the cross-org walk one level
+// down: same org, sibling scope. Amy may not see Alice's rows of any kind,
+// and a principal granted Alice's scope sees every one of them, which proves
+// the empty answers come from the scope predicate and not from a broken read.
+func TestEveryKindIsIsolatedBetweenScopes(t *testing.T) {
+	tn := newTenants(t)
+	alice, amy, nosy := as(tn.alice), as(tn.amy), as(tn.nosy)
+
+	if err := tn.st.SaveFact(alice, "", "colour", "green"); err != nil {
+		t.Fatalf("SaveFact: %v", err)
+	}
+	if err := tn.st.IndexVector(alice, "", "a private note", vec(2), nil); err != nil {
+		t.Fatalf("IndexVector: %v", err)
+	}
+	if err := tn.st.SaveDocument(alice, "secret.md", "the plan", vec(3), nil); err != nil {
+		t.Fatalf("SaveDocument: %v", err)
+	}
+	if _, _, err := tn.st.SaveEvent(alice, "", "standup", "we shipped it", vec(4), nil); err != nil {
+		t.Fatalf("SaveEvent: %v", err)
+	}
+	for _, name := range []string{"Anchor", "Inside"} {
+		if err := tn.st.CreateEntity(alice, "doc", name, nil); err != nil {
+			t.Fatalf("CreateEntity %s: %v", name, err)
+		}
+	}
+	if err := tn.st.CreateRelationship(alice, "Anchor", "Inside", "related_to", nil); err != nil {
+		t.Fatalf("CreateRelationship: %v", err)
+	}
+
+	type check struct {
+		name string
+		// count returns how many of Alice's rows the context can see.
+		count func(ctx context.Context) (int, error)
+	}
+	checks := []check{
+		{"kv", func(ctx context.Context) (int, error) {
+			facts, err := tn.st.ListFacts(ctx, "")
+			return len(facts), err
+		}},
+		{"kv get", func(ctx context.Context) (int, error) {
+			v, err := tn.st.GetFact(ctx, "", "colour")
+			if v == nil {
+				return 0, err
+			}
+			return 1, err
+		}},
+		{"kv keys", func(ctx context.Context) (int, error) {
+			keys, err := tn.st.ListFactKeys(ctx, "")
+			return len(keys), err
+		}},
+		{"vector", func(ctx context.Context) (int, error) {
+			got, err := tn.st.SearchSimilar(ctx, "", vec(2), 10)
+			return len(got), err
+		}},
+		{"kb search", func(ctx context.Context) (int, error) {
+			got, err := tn.st.SearchDocuments(ctx, vec(3), 10)
+			return len(got), err
+		}},
+		{"kb get", func(ctx context.Context) (int, error) {
+			doc, err := tn.st.GetDocument(ctx, "secret.md")
+			if doc == nil {
+				return 0, err
+			}
+			return 1, err
+		}},
+		{"kb paths", func(ctx context.Context) (int, error) {
+			paths, err := tn.st.ListDocumentPaths(ctx)
+			return len(paths), err
+		}},
+		{"events", func(ctx context.Context) (int, error) {
+			got, err := tn.st.SearchEvents(ctx, EventSearchParams{Subject: "standup", Limit: 10})
+			return len(got), err
+		}},
+		{"events by subject", func(ctx context.Context) (int, error) {
+			got, err := tn.st.GetEventsBySubject(ctx, "", "standup", 10)
+			return len(got), err
+		}},
+		{"entities", func(ctx context.Context) (int, error) {
+			ids, err := tn.st.ListEntityIDs(ctx)
+			return len(ids), err
+		}},
+		{"entity by name", func(ctx context.Context) (int, error) {
+			e, err := tn.st.GetEntity(ctx, "Anchor")
+			if e == nil {
+				return 0, err
+			}
+			return 1, err
+		}},
+		{"relations", func(ctx context.Context) (int, error) {
+			got, err := tn.st.TraverseGraph(ctx, "Anchor", "related_to", 3)
+			if err != nil && strings.Contains(err.Error(), "entity not found") {
+				// An invisible start node is reported as not found.
+				return 0, nil
+			}
+			return len(got), err
+		}},
+	}
+	for _, c := range checks {
+		t.Run(c.name, func(t *testing.T) {
+			n, err := c.count(amy)
+			if err != nil {
+				t.Fatalf("as amy: %v", err)
+			}
+			if n != 0 {
+				t.Errorf("a sibling scope sees %d of alice's rows", n)
+			}
+			n, err = c.count(nosy)
+			if err != nil {
+				t.Fatalf("as the granted principal: %v", err)
+			}
+			if n == 0 {
+				t.Errorf("a principal granted alice's scope sees none of her rows")
+			}
+		})
+	}
+
+	// A sibling scope cannot remove what it cannot see.
+	if err := tn.st.DeleteEntity(amy, "Anchor"); err != nil {
+		t.Fatalf("DeleteEntity as amy: %v", err)
+	}
+	if err := tn.st.DeleteFact(amy, "", "colour"); err != nil && !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("DeleteFact as amy: %v", err)
+	}
+	if e, err := tn.st.GetEntity(alice, "Anchor"); err != nil || e == nil {
+		t.Fatalf("a sibling scope tombstoned alice's entity: %+v (%v)", e, err)
+	}
+	if v, err := tn.st.GetFact(alice, "", "colour"); err != nil || v == nil {
+		t.Fatalf("a sibling scope removed alice's fact: %v (%v)", v, err)
+	}
 }
 
 // TestScopesAreIsolatedInsideOneOrg: same org, different scope, still no read.
