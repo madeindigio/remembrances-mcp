@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
 )
@@ -107,19 +108,38 @@ func ClearDegraded() {
 	degradedMu.Lock()
 	defer degradedMu.Unlock()
 	degradedCodes = map[string]bool{}
+	v13HiddenCount.Store(0)
 }
 
-// V13RepairNotice is the one line an operator sees when memories from an
-// older version are hidden: on stderr at startup and at the end of the MCP
-// server instructions.
-const V13RepairNotice = "Some memories from an older version are hidden. Run: remembrances-mcp repair-v13 --dry-run"
+// v13HiddenCount is what startup's detection counted: the rows the repair
+// would recover plus the quarantined rows it would leave for an operator.
+var v13HiddenCount atomic.Int64
+
+// StartupNotice is the one line an operator sees when startup found the v13
+// repair owed, or could not check: on stderr and at the end of the MCP server
+// instructions. It carries a count and the command, never an identifier.
+// It is "" when there is nothing to say.
+func StartupNotice() string {
+	degradedMu.Lock()
+	failed, needed := degradedCodes[DegradedV13RepairCheckFailed], degradedCodes[DegradedV13RepairNeeded]
+	degradedMu.Unlock()
+	switch {
+	case failed:
+		return "Could not check for hidden memories; see the log"
+	case needed && v13HiddenCount.Load() > 0:
+		return fmt.Sprintf("%d hidden memories need manual attention: run remembrances-mcp repair-v13 --dry-run", v13HiddenCount.Load())
+	case needed:
+		return "The v13 memory repair has unfinished steps: run remembrances-mcp repair-v13 --dry-run"
+	}
+	return ""
+}
 
 // detectV13RepairAtStartup runs the read-only part of the v13 repair plan.
-// When rows are stranded, a repair step is pending or a hash index is
-// missing, it marks the process degraded with DegradedV13RepairNeeded and
-// logs the counts. A failure to detect (a foreign principal id the repair
-// would refuse, a database error) is logged and marks the same code: the
-// dry run is where the operator sees what is wrong.
+// When rows are hidden (recoverable or quarantined), a repair step is
+// pending or a hash index is missing, it marks the process degraded with
+// DegradedV13RepairNeeded and logs the counts. A failure to detect marks
+// DegradedV13RepairCheckFailed instead: no claim is made that memories are
+// hidden, and the log, without the error text, points at the dry run.
 func (s *SurrealDBStorage) detectV13RepairAtStartup(ctx context.Context) {
 	plan, err := migrations.PlanV13Repair(ctx, s, false)
 	if err != nil {
@@ -127,15 +147,20 @@ func (s *SurrealDBStorage) detectV13RepairAtStartup(ctx context.Context) {
 		// repair-v13 --dry-run --verbose shows it to the operator.
 		slog.Error("could not check whether memories from v2.4.0 are hidden; run remembrances-mcp repair-v13 --dry-run --verbose",
 			"reason", DegradedV13RepairCheckFailed)
-		MarkDegraded(DegradedV13RepairNeeded)
+		MarkDegraded(DegradedV13RepairCheckFailed)
 		return
 	}
 	if !plan.Needed() {
 		return
 	}
+	hidden := plan.Total()
+	for _, n := range plan.Quarantined {
+		hidden += n
+	}
+	v13HiddenCount.Store(int64(hidden))
 	MarkDegraded(DegradedV13RepairNeeded)
 	slog.Warn("memories from an older version are hidden; run remembrances-mcp repair-v13 --dry-run",
-		"hidden_rows", plan.Total(), "quarantined_labels", len(plan.Quarantined),
+		"hidden_rows", hidden, "recoverable_rows", plan.Total(), "quarantined_labels", len(plan.Quarantined),
 		"pending_steps", len(plan.PendingSteps), "missing_indexes", len(plan.MissingIndexes))
 }
 

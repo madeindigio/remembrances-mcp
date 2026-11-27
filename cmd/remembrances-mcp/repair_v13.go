@@ -113,14 +113,17 @@ func runRepairV13(ctx context.Context, args []string, stdin io.Reader, out, errO
 		return repairExitFailed
 	}
 	printRepairPlan(out, plan)
-	factWork := plan.FactIndexDefine || plan.FactIndexRemoveLegacy
 
 	if *dryRun {
 		fmt.Fprintln(out, "Nothing was written. Re-run without --dry-run to apply.")
 		return repairExitOK
 	}
-	if !plan.Needed() && !factWork {
-		fmt.Fprintln(out, "Nothing to repair.")
+	if !plan.Repairable() {
+		if len(plan.Quarantined) > 0 {
+			fmt.Fprintln(out, "Nothing the repair can change: the hidden rows above belong to quarantined labels and need manual attention.")
+		} else {
+			fmt.Fprintln(out, "Nothing to repair.")
+		}
 		return repairExitOK
 	}
 	if !*yes {

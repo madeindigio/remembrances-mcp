@@ -834,7 +834,7 @@ FROM kv_memories WHERE key IN ['obj', 'arr', 'obj2'];`, nil)
 
 // TestAStoreTheRepairWouldRefuseIsReportedAtStartup asserts a store whose
 // repair would abort (here: the unassigned scope id taken by another org)
-// leaves startup succeeding and v13-repair-needed set for /health.
+// leaves startup succeeding and v13-repair-check-failed set for /health.
 func TestAStoreTheRepairWouldRefuseIsReportedAtStartup(t *testing.T) {
 	ctx := context.Background()
 	st := newIntegrationStorage(t)
@@ -858,10 +858,13 @@ func TestAStoreTheRepairWouldRefuseIsReportedAtStartup(t *testing.T) {
 		t.Fatalf("a failed repair must not stop startup: %v", err)
 	}
 	// Startup does not repair; it only reports, with a fixed code. The
-	// detection error names org:b, another tenant's id, and /health is
-	// unauthenticated, so only the code is exposed.
-	if got := DegradedReason(); got != DegradedV13RepairNeeded {
-		t.Errorf("expected exactly the %q code, got %q", DegradedV13RepairNeeded, got)
+	// detection fails here (the repair would refuse), and its error names
+	// org:b, another tenant's id, so only the code is exposed.
+	if got := DegradedReason(); got != DegradedV13RepairCheckFailed {
+		t.Errorf("expected exactly the %q code, got %q", DegradedV13RepairCheckFailed, got)
+	}
+	if got := StartupNotice(); got != "Could not check for hidden memories; see the log" {
+		t.Errorf("a failed check must not claim hidden memories, got %q", got)
 	}
 	if _, err := st.RepairV13(ctx); err == nil || !strings.Contains(err.Error(), "org:b") {
 		t.Errorf("the repair itself must refuse, naming org:b in its error, got %v", err)
@@ -1316,5 +1319,43 @@ func TestRowsWithoutAKeyAreNeverOneIdentity(t *testing.T) {
 	live, _ := st.Query(ctx, "SELECT id FROM kv_memories WHERE key = NONE AND valid_to = NONE;", nil)
 	if len(live) != 2 {
 		t.Errorf("both keyless rows must stay live, got %d", len(live))
+	}
+}
+
+// TestAQuarantineOnlyStoreIsStillReported asserts startup raises
+// v13-repair-needed when every hidden row belongs to a quarantined label,
+// with the count in the notice and no label in it, and that the repair
+// itself leaves those rows alone.
+func TestAQuarantineOnlyStoreIsStillReported(t *testing.T) {
+	ctx := context.Background()
+	st := newIntegrationStorage(t)
+	seedLegacyKV(t, st, legacyRows())
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("migration failed: %v", err)
+	}
+	for _, q := range []string{
+		"UPSERT org:a SET name = 'a', status = 'active';",
+		"UPDATE app_user:legacy_alice SET org = org:a;",
+	} {
+		if _, err := st.query(ctx, q, nil); err != nil {
+			t.Fatalf("fixture failed: %v", err)
+		}
+	}
+	strandKV(t, st, []string{"alice-0", "alice-1", "alice-2"})
+
+	t.Cleanup(ClearDegraded)
+	ClearDegraded()
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("startup failed: %v", err)
+	}
+	if got := DegradedReason(); got != DegradedV13RepairNeeded {
+		t.Errorf("expected %q, got %q", DegradedV13RepairNeeded, got)
+	}
+	notice := StartupNotice()
+	if notice != "3 hidden memories need manual attention: run remembrances-mcp repair-v13 --dry-run" {
+		t.Errorf("unexpected notice %q", notice)
+	}
+	if strings.Contains(notice, "alice") {
+		t.Errorf("the notice names a label: %q", notice)
 	}
 }

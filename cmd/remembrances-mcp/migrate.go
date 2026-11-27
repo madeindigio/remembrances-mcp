@@ -180,7 +180,7 @@ func degradedExit(w io.Writer) int {
 	if codes == storage.DegradedV13RepairNeeded {
 		// The migration itself is done; the hidden memories are a separate,
 		// operator-run step.
-		fmt.Fprintln(w, storage.V13RepairNotice)
+		fmt.Fprintln(w, storage.StartupNotice())
 		return 0
 	}
 	fmt.Fprintf(w, "degraded: %s\nA startup repair failed; the details are in the log above. The store is not fully repaired.\n", codes)

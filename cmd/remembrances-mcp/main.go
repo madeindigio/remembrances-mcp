@@ -133,8 +133,8 @@ Choose the right tool for your data:
 // withStartupNotices appends the operator notices startup found to the MCP
 // server instructions, so the client shows them to the person using it.
 func withStartupNotices(instructions string) string {
-	if storage.V13RepairNeeded() {
-		instructions += "\n\n" + storage.V13RepairNotice
+	if notice := storage.StartupNotice(); notice != "" {
+		instructions += "\n\n" + notice
 	}
 	return instructions
 }
@@ -389,8 +389,8 @@ func Main() {
 
 	// Memories hidden by v2.4.0 are repaired by the operator, not here: say
 	// so once on stderr and in the instructions every MCP client reads.
-	if storage.V13RepairNeeded() {
-		fmt.Fprintln(os.Stderr, storage.V13RepairNotice)
+	if notice := storage.StartupNotice(); notice != "" {
+		fmt.Fprintln(os.Stderr, notice)
 	}
 
 	// Generate dynamic instructions

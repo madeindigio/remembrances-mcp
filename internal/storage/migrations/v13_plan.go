@@ -52,9 +52,18 @@ func (p *V13RepairPlan) Total() int {
 	return n
 }
 
-// Needed reports whether running the repair would change anything.
+// Needed reports whether the operator has something to look at: rows the
+// repair would recover, rows it would leave quarantined, a pending step or a
+// missing index.
 func (p *V13RepairPlan) Needed() bool {
-	return p.Total() > 0 || len(p.PendingSteps) > 0 || len(p.MissingIndexes) > 0
+	return p.Repairable() || len(p.Quarantined) > 0
+}
+
+// Repairable reports whether running the repair would change anything.
+// Quarantined rows alone are not: the repair leaves them as they are.
+func (p *V13RepairPlan) Repairable() bool {
+	return p.Total() > 0 || len(p.PendingSteps) > 0 || len(p.MissingIndexes) > 0 ||
+		p.FactIndexDefine || p.FactIndexRemoveLegacy
 }
 
 // PlanV13Repair reports what RepairV13 would do and writes nothing. The cheap

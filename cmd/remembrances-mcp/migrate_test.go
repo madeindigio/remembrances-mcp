@@ -33,10 +33,18 @@ func TestMigrateFailsWhenARepairFailed(t *testing.T) {
 	if code := degradedExit(&out); code != 0 || !strings.Contains(out.String(), "repair-v13 --dry-run") {
 		t.Errorf("a pending repair is a notice, not a failure: got %d %q", code, out.String())
 	}
+
+	storage.ClearDegraded()
+	out.Reset()
+	storage.MarkDegraded(storage.DegradedV13RepairCheckFailed)
+	if code := degradedExit(&out); code != 1 || !strings.Contains(out.String(), "v13-repair-check-failed") {
+		t.Errorf("a failed check must exit 1 with its code, got %d %q", code, out.String())
+	}
 }
 
 // TestInstructionsCarryTheRepairNotice asserts the MCP instructions end with
-// the repair notice when startup found hidden memories, and only then.
+// the startup notice when startup found work or could not check, and only
+// then, and that the notice carries a count and never an identifier.
 func TestInstructionsCarryTheRepairNotice(t *testing.T) {
 	t.Cleanup(storage.ClearDegraded)
 	storage.ClearDegraded()
@@ -44,8 +52,13 @@ func TestInstructionsCarryTheRepairNotice(t *testing.T) {
 		t.Errorf("a healthy start must not change the instructions, got %q", got)
 	}
 	storage.MarkDegraded(storage.DegradedV13RepairNeeded)
-	if got := withStartupNotices("base"); got != "base\n\n"+storage.V13RepairNotice {
-		t.Errorf("the instructions must end with the notice, got %q", got)
+	if got := withStartupNotices("base"); got != "base\n\nThe v13 memory repair has unfinished steps: run remembrances-mcp repair-v13 --dry-run" {
+		t.Errorf("unexpected instructions %q", got)
+	}
+	storage.ClearDegraded()
+	storage.MarkDegraded(storage.DegradedV13RepairCheckFailed)
+	if got := withStartupNotices("base"); got != "base\n\nCould not check for hidden memories; see the log" {
+		t.Errorf("a failed check must say so and not claim hidden memories, got %q", got)
 	}
 }
 

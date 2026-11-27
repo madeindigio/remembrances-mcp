@@ -147,8 +147,12 @@ func TestRepairV13Subcommand(t *testing.T) {
 		if !storage.V13RepairNeeded() || storage.DegradedReason() != storage.DegradedV13RepairNeeded {
 			t.Errorf("startup must report v13-repair-needed, got %q", storage.DegradedReason())
 		}
-		if !strings.HasSuffix(withStartupNotices("base"), storage.V13RepairNotice) {
-			t.Error("the MCP instructions do not carry the repair notice")
+		const notice = "7 hidden memories need manual attention: run remembrances-mcp repair-v13 --dry-run"
+		if got := storage.StartupNotice(); got != notice {
+			t.Errorf("startup notice = %q, want %q", got, notice)
+		}
+		if !strings.HasSuffix(withStartupNotices("base"), "\n\n"+notice) {
+			t.Error("the MCP instructions do not carry the notice")
 		}
 		if after := snapshotStore(t, st); !reflect.DeepEqual(before, after) {
 			t.Errorf("startup wrote to the store:\nbefore %v\nafter  %v", before, after)
