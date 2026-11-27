@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"time"
 
@@ -150,8 +151,24 @@ func runMigrate(ctx context.Context, args []string) int {
 		return 1
 	}
 	fmt.Printf("Schema is at version %d.\n", storage.TargetSchemaVersion)
+	if code := degradedExit(os.Stderr); code != 0 {
+		return code
+	}
 	if *backup != "" {
 		fmt.Printf("If you need to roll back, restore the backup at %s: there is no v13 to v12 path.\n", *backup)
 	}
 	return 0
+}
+
+// degradedExit reports a startup repair that failed during the migration.
+// The server serves on in that case, but an operator running migrate asked
+// whether the store is right, so the command says no and exits 1. Only the
+// fixed codes are printed; the details are in the ERROR log above them.
+func degradedExit(w io.Writer) int {
+	codes := storage.DegradedReason()
+	if codes == "" {
+		return 0
+	}
+	fmt.Fprintf(w, "degraded: %s\nA startup repair failed; the details are in the log above. The store is not fully repaired.\n", codes)
+	return 1
 }
