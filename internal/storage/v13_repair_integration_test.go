@@ -184,11 +184,31 @@ func TestV13BackfillCompletesAcrossBatches(t *testing.T) {
 	assertLegacyKVScoped(t, st, rows)
 }
 
-// TestV13StartupRepairRecoversABuggyStore simulates a store migrated by the
-// defective v13: rows stranded at NONE and the kv hash index missing. The
-// ordinary startup path must put the rows back in their scopes and rebuild the
-// index, and a second startup must find nothing to do.
-func TestV13StartupRepairRecoversABuggyStore(t *testing.T) {
+// storeSnapshot captures every row and index a startup could write to.
+func storeSnapshot(t *testing.T, st *SurrealDBStorage) []string {
+	t.Helper()
+	ctx := context.Background()
+	var out []string
+	for _, table := range append([]string{"org", "app_user", "mem_scope", "schema_version"}, migrations.MemoryTables...) {
+		rows, err := st.Query(ctx, fmt.Sprintf(
+			"SELECT <string> id AS id, <string> (org_id ?? '') AS o, <string> (scope ?? '') AS s, version, <string> (valid_to ?? '') AS v FROM %s ORDER BY id;", table), nil)
+		if err != nil && !strings.Contains(err.Error(), "does not exist") {
+			t.Fatalf("snapshot of %s failed: %v", table, err)
+		}
+		out = append(out, fmt.Sprint(table, rows))
+		if table != "org" && table != "app_user" && table != "mem_scope" && table != "schema_version" {
+			out = append(out, table+":"+strings.Join(indexNames(t, st, table), ","))
+		}
+	}
+	return out
+}
+
+// TestStartupDetectsABuggyStoreAndRepairV13FixesIt simulates a store migrated
+// by the defective v13: rows stranded at NONE and the kv hash index missing.
+// Startup must write nothing and report v13-repair-needed; the operator's
+// repair then puts every row back in its scope and rebuilds the index, after
+// which startup is healthy.
+func TestStartupDetectsABuggyStoreAndRepairV13FixesIt(t *testing.T) {
 	ctx := context.Background()
 	st := newIntegrationStorage(t)
 	rows := legacyRows()
@@ -196,26 +216,38 @@ func TestV13StartupRepairRecoversABuggyStore(t *testing.T) {
 	if err := st.InitializeSchema(ctx); err != nil {
 		t.Fatalf("migration failed: %v", err)
 	}
-
 	strandKV(t, st, []string{"alice-0", "alice-3", "alice-4", "bob-1", "bob-2", "orphan-0", "orphan-2"})
 	if _, err := st.query(ctx, "REMOVE INDEX idx_kv_hash ON kv_memories;", nil); err != nil {
 		t.Fatalf("failed to drop the index: %v", err)
 	}
 
+	t.Cleanup(ClearDegraded)
+	ClearDegraded()
+	before := storeSnapshot(t, st)
 	if err := st.InitializeSchema(ctx); err != nil {
 		t.Fatalf("startup failed: %v", err)
+	}
+	if after := storeSnapshot(t, st); !reflect.DeepEqual(before, after) {
+		t.Errorf("startup wrote to a store that needs the repair:\nbefore %v\nafter  %v", before, after)
+	}
+	if got := DegradedReason(); got != DegradedV13RepairNeeded {
+		t.Errorf("expected exactly %q, got %q", DegradedV13RepairNeeded, got)
+	}
+
+	if _, err := st.RepairV13(ctx); err != nil {
+		t.Fatalf("repair failed: %v", err)
 	}
 	assertLegacyKVScoped(t, st, rows)
 	if !hasIndexNamed(t, st, "kv_memories", "idx_kv_hash") {
 		t.Error("idx_kv_hash was not rebuilt")
 	}
 
-	report, err := st.RepairV13(ctx)
-	if err != nil {
-		t.Fatalf("second repair failed: %v", err)
+	ClearDegraded()
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("startup after the repair failed: %v", err)
 	}
-	if report.NeedsRepair() {
-		t.Errorf("a repaired store must need nothing more: %+v", report)
+	if got := DegradedReason(); got != "" {
+		t.Errorf("startup after the repair must be healthy, got %q", got)
 	}
 }
 
@@ -676,9 +708,13 @@ func TestV13RepairSweepsOnlyRowsBeforeItsCutoff(t *testing.T) {
 	if err := st.InitializeSchema(ctx); err != nil {
 		t.Fatalf("migration failed: %v", err)
 	}
-	cutoff, err := st.Query(ctx, "SELECT <string> applied_at AS at FROM "+migrations.RepairCutoffRecord+";", nil)
+	// The first repair records the cutoff.
+	if _, err := st.RepairV13(ctx); err != nil {
+		t.Fatalf("first repair failed: %v", err)
+	}
+	cutoff, err := st.Query(ctx, "SELECT <string> cutoff AS at FROM "+migrations.RepairCutoffRecord+";", nil)
 	if err != nil || len(cutoff) == 0 {
-		t.Fatalf("the first start did not record a cutoff: %v, %v", cutoff, err)
+		t.Fatalf("the first repair did not record a cutoff: %v, %v", cutoff, err)
 	}
 
 	for _, stmt := range []string{
@@ -793,10 +829,10 @@ FROM kv_memories WHERE key IN ['obj', 'arr', 'obj2'];`, nil)
 	}
 }
 
-// TestAFailedStartupRepairMarksTheProcessDegraded asserts a repair that
-// aborts (here: the unassigned scope id taken by another org) leaves startup
-// succeeding and the degraded reason set for /health.
-func TestAFailedStartupRepairMarksTheProcessDegraded(t *testing.T) {
+// TestAStoreTheRepairWouldRefuseIsReportedAtStartup asserts a store whose
+// repair would abort (here: the unassigned scope id taken by another org)
+// leaves startup succeeding and v13-repair-needed set for /health.
+func TestAStoreTheRepairWouldRefuseIsReportedAtStartup(t *testing.T) {
 	ctx := context.Background()
 	st := newIntegrationStorage(t)
 	seedLegacyKV(t, st, legacyRows())
@@ -818,10 +854,14 @@ func TestAFailedStartupRepairMarksTheProcessDegraded(t *testing.T) {
 	if err := st.InitializeSchema(ctx); err != nil {
 		t.Fatalf("a failed repair must not stop startup: %v", err)
 	}
-	// Only the fixed code: the error names org:b, another tenant's id, and
-	// /health is unauthenticated.
-	if got := DegradedReason(); got != DegradedV13Repair {
-		t.Errorf("expected exactly the %q code, got %q", DegradedV13Repair, got)
+	// Startup does not repair; it only reports, with a fixed code. The
+	// detection error names org:b, another tenant's id, and /health is
+	// unauthenticated, so only the code is exposed.
+	if got := DegradedReason(); got != DegradedV13RepairNeeded {
+		t.Errorf("expected exactly the %q code, got %q", DegradedV13RepairNeeded, got)
+	}
+	if _, err := st.RepairV13(ctx); err == nil || !strings.Contains(err.Error(), "org:b") {
+		t.Errorf("the repair itself must refuse, naming org:b in its error, got %v", err)
 	}
 }
 
@@ -991,6 +1031,9 @@ func TestV13RepairLeavesAQuarantineOnlyStoreUntouched(t *testing.T) {
 	seedLegacyKV(t, st, legacyRows())
 	if err := st.InitializeSchema(ctx); err != nil {
 		t.Fatalf("migration failed: %v", err)
+	}
+	if _, err := st.RepairV13(ctx); err != nil { // records the repair state
+		t.Fatalf("first repair failed: %v", err)
 	}
 	for _, stmt := range []string{
 		"UPSERT org:a SET name = 'a', status = 'active';",
@@ -1177,8 +1220,11 @@ func TestTwoConcurrentRepairsDoTheWorkOnce(t *testing.T) {
 	readState := func() (owner string, mark int) {
 		rows, err := st.Query(ctx, "SELECT <string> (lock_owner ?? '') AS owner, recovery_mark ?? 0 AS mark FROM "+
 			migrations.RepairStateRecord+";", nil)
-		if err != nil || len(rows) != 1 {
-			t.Fatalf("state read failed: %v, %v", rows, err)
+		if err != nil {
+			t.Fatalf("state read failed: %v", err)
+		}
+		if len(rows) == 0 {
+			return "", 0
 		}
 		owner, _ = rows[0]["owner"].(string)
 		return owner, toIntValue(rows[0]["mark"])

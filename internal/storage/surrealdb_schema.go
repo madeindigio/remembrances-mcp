@@ -50,9 +50,11 @@ func (s *SurrealDBStorage) InitializeSchema(ctx context.Context) error {
 	}
 
 	// Once the store is at v13 or later the v13 data model is in force, and a
-	// store migrated by the defective v2.4.0 data phase needs the repair.
+	// store migrated by the defective v2.4.0 data phase needs the repair. The
+	// repair is run by the operator (`remembrances-mcp repair-v13`); startup
+	// only detects the need, and writes nothing.
 	if max(currentVersion, targetVersion) >= 13 {
-		s.repairV13AtStartup(ctx)
+		s.detectV13RepairAtStartup(ctx)
 	}
 	if max(currentVersion, targetVersion) >= 14 {
 		s.repairFactIndexAtStartup(ctx)
@@ -68,6 +70,7 @@ func (s *SurrealDBStorage) InitializeSchema(ctx context.Context) error {
 // the ERROR log and the endpoint gets a fixed code.
 const (
 	DegradedV13Repair       = "v13-repair"
+	DegradedV13RepairNeeded = "v13-repair-needed"
 	DegradedFactIndexRepair = "fact-index-repair"
 )
 
@@ -103,42 +106,43 @@ func ClearDegraded() {
 	degradedCodes = map[string]bool{}
 }
 
-// repairV13AtStartup heals the rows and indexes the defective v13 data phase of
-// v2.4.0 left behind (see migrations.RepairV13). A failure is logged and does
-// not stop the server: the store was serving before the repair existed, and
-// the repair is idempotent, so the next start retries it.
-func (s *SurrealDBStorage) repairV13AtStartup(ctx context.Context) {
-	report, err := s.RepairV13(ctx)
+// V13RepairNotice is the one line an operator sees when memories from an
+// older version are hidden: on stderr at startup and at the end of the MCP
+// server instructions.
+const V13RepairNotice = "Some memories from an older version are hidden. Run: remembrances-mcp repair-v13 --dry-run"
+
+// detectV13RepairAtStartup runs the read-only part of the v13 repair plan.
+// When rows are stranded, a repair step is pending or a hash index is
+// missing, it marks the process degraded with DegradedV13RepairNeeded and
+// logs the counts. A failure to detect (a foreign principal id the repair
+// would refuse, a database error) is logged and marks the same code: the
+// dry run is where the operator sees what is wrong.
+func (s *SurrealDBStorage) detectV13RepairAtStartup(ctx context.Context) {
+	plan, err := migrations.PlanV13Repair(ctx, s, false)
 	if err != nil {
-		// Name exactly what is still wrong: the rows that stay hidden, per
-		// table, and the constraints that are still missing.
-		args := []any{"error", err}
-		if report != nil {
-			args = append(args,
-				"rows_without_org_id", report.StrandedRows,
-				"missing_constraints", report.MissingConstraints(ctx, s))
-		}
-		slog.Error("v13 startup repair failed; rows without org_id stay hidden by every tenancy filter and the listed constraints stay missing until a start succeeds", args...)
-		MarkDegraded(DegradedV13Repair)
+		slog.Error("could not check whether memories from v2.4.0 are hidden; run remembrances-mcp repair-v13 --dry-run", "error", err)
+		MarkDegraded(DegradedV13RepairNeeded)
 		return
 	}
-	if report.Busy {
-		slog.Info("v13 startup repair skipped: another process holds the repair lock and is doing the work")
+	if !plan.Needed() {
 		return
 	}
-	if !report.NeedsRepair() {
-		return
-	}
-	total := 0
-	for _, n := range report.StrandedRows {
-		total += n
-	}
-	slog.Info("v13 startup repair applied",
-		"recovered_rows", total,
-		"rows_per_table", report.StrandedRows,
-		"principals_created", report.PrincipalsCreated,
-		"duplicate_clusters", report.DuplicateClusters,
-		"indexes_rebuilt", report.IndexesRebuilt)
+	MarkDegraded(DegradedV13RepairNeeded)
+	slog.Warn("memories from an older version are hidden; run remembrances-mcp repair-v13 --dry-run",
+		"hidden_rows", plan.Total(), "quarantined_labels", len(plan.Quarantined),
+		"pending_steps", len(plan.PendingSteps), "missing_indexes", len(plan.MissingIndexes))
+}
+
+// V13RepairNeeded reports whether startup found work for repair-v13.
+func V13RepairNeeded() bool {
+	degradedMu.Lock()
+	defer degradedMu.Unlock()
+	return degradedCodes[DegradedV13RepairNeeded]
+}
+
+// PlanV13Repair computes the full, read-only repair plan.
+func (s *SurrealDBStorage) PlanV13Repair(ctx context.Context) (*migrations.V13RepairPlan, error) {
+	return migrations.PlanV13Repair(ctx, s, true)
 }
 
 // repairFactIndexAtStartup gives a store that reached v14 before the fact
@@ -162,8 +166,8 @@ func (s *SurrealDBStorage) repairFactIndexAtStartup(ctx context.Context) {
 	}
 }
 
-// RepairV13 runs the v13 startup repair and returns what it did. It is exposed
-// so tests and operators can run it and inspect the result directly.
+// RepairV13 runs the v13 data repair under its lease and returns what it did.
+// The repair-v13 subcommand calls it; startup never does.
 func (s *SurrealDBStorage) RepairV13(ctx context.Context) (*migrations.V13RepairReport, error) {
 	return migrations.RepairV13(ctx, s, migrations.V13Options{})
 }

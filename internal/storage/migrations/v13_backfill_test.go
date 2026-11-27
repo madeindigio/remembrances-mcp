@@ -1218,3 +1218,37 @@ func TestRepairV13TakesRefreshesAndReleasesTheLock(t *testing.T) {
 		t.Errorf("a healthy store took the lock %d times", g.lockTakes)
 	}
 }
+
+// TestPlanV13RepairWritesNothing asserts the plan, cheap and detailed, only
+// reads, even with no state recorded, and counts the rows per target scope.
+func TestPlanV13RepairWritesNothing(t *testing.T) {
+	for _, detailed := range []bool{false, true} {
+		f := newFakeExecutor()
+		healthyIndexes(f)
+		f.userIDs = []string{"alice"}
+		f.pending["kv_memories"] = 5
+		f.unlabelled["kv_memories"] = 2
+		f.pending["vector_memories"] = 1
+		f.supersedePending = true
+		f.cutoff = "" // no repair has run yet
+
+		plan, err := PlanV13Repair(context.Background(), f, detailed)
+		if err != nil {
+			t.Fatalf("plan failed: %v", err)
+		}
+		if !plan.Needed() || plan.Total() == 0 {
+			t.Errorf("detailed=%v: expected work, got %+v", detailed, plan)
+		}
+		if plan.Rows["kv_memories"]["mem_scope:legacy_personal_alice"] == 0 {
+			t.Errorf("detailed=%v: no rows planned for alice's scope: %+v", detailed, plan.Rows)
+		}
+		for _, stmt := range f.statements {
+			upper := strings.ToUpper(strings.TrimSpace(stmt))
+			for _, w := range []string{"CREATE ", "UPSERT", "UPDATE ", "DEFINE ", "REMOVE ", "DELETE ", "SEQUENCE::NEXTVAL", "LET $BATCH"} {
+				if strings.Contains(upper, w) {
+					t.Errorf("detailed=%v: the plan wrote: %s", detailed, stmt)
+				}
+			}
+		}
+	}
+}

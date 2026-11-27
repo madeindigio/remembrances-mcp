@@ -82,8 +82,9 @@ func (r *V13RepairReport) NeedsRepair() bool {
 // with org_id, scope and version at NONE, which every tenancy filter hides. On
 // the embedded engine the UNIQUE content hash indexes may also be missing.
 //
-// It runs at every startup once the schema is at v13 or later, and is not a
-// migration: it converges the data to what v13 should have produced. Its
+// The operator runs it with `remembrances-mcp repair-v13`; startup only runs
+// the read-only PlanV13Repair and reports. It is not a migration: it
+// converges the data to what v13 should have produced. Its
 // progress lives on schema_version:repair_v13 (the cutoff, the recovery mark
 // and the pending steps), so a start that dies after recovering rows is
 // finished by the next one, which resumes the stale-fact and dedup passes
@@ -504,27 +505,7 @@ var repairStateFields = []string{
 // loadRepairState reads the repair state, creating it on the first start. In
 // steady state it is a single point read.
 func loadRepairState(ctx context.Context, exec Executor) (repairState, error) {
-	read := func() (repairState, bool, error) {
-		rows, err := exec.Query(ctx, fmt.Sprintf(`
-SELECT <string> (cutoff ?? '') AS cutoff, <string> applied_at AS at, recovery_mark ?? 0 AS mark,
-	supersede_pending ?? false AS supersede, kb_pending ?? false AS kb, dedup_pending ?? false AS dedup
-FROM %s;`, RepairStateRecord), nil)
-		if err != nil {
-			return repairState{}, false, fmt.Errorf("failed to read the v13 repair state: %w", err)
-		}
-		if len(rows) == 0 {
-			return repairState{}, false, nil
-		}
-		var st repairState
-		st.cutoff, _ = rows[0]["cutoff"].(string)
-		if st.mark, err = toInt(rows[0]["mark"]); err != nil {
-			return repairState{}, true, fmt.Errorf("failed to decode the v13 repair mark: %w", err)
-		}
-		st.supersedePending, _ = rows[0]["supersede"].(bool)
-		st.kbPending, _ = rows[0]["kb"].(bool)
-		st.dedupPending, _ = rows[0]["dedup"].(bool)
-		return st, true, nil
-	}
+	read := func() (repairState, bool, error) { return readRepairState(ctx, exec) }
 
 	st, exists, err := read()
 	if err != nil || st.cutoff != "" {
@@ -549,6 +530,29 @@ FROM %s;`, RepairStateRecord), nil)
 		err = fmt.Errorf("the v13 repair cutoff was recorded but reads back empty")
 	}
 	return st, err
+}
+
+// readRepairState reads the repair state without creating it. exists is
+// false when no repair has run yet.
+func readRepairState(ctx context.Context, exec Executor) (st repairState, exists bool, err error) {
+	rows, err := exec.Query(ctx, fmt.Sprintf(`
+SELECT <string> (cutoff ?? '') AS cutoff, <string> applied_at AS at, recovery_mark ?? 0 AS mark,
+	supersede_pending ?? false AS supersede, kb_pending ?? false AS kb, dedup_pending ?? false AS dedup
+FROM %s;`, RepairStateRecord), nil)
+	if err != nil {
+		return repairState{}, false, fmt.Errorf("failed to read the v13 repair state: %w", err)
+	}
+	if len(rows) == 0 {
+		return repairState{}, false, nil
+	}
+	st.cutoff, _ = rows[0]["cutoff"].(string)
+	if st.mark, err = toInt(rows[0]["mark"]); err != nil {
+		return repairState{}, true, fmt.Errorf("failed to decode the v13 repair mark: %w", err)
+	}
+	st.supersedePending, _ = rows[0]["supersede"].(bool)
+	st.kbPending, _ = rows[0]["kb"].(bool)
+	st.dedupPending, _ = rows[0]["dedup"].(bool)
+	return st, true, nil
 }
 
 // saveRepairState records the mark and the pending steps.
