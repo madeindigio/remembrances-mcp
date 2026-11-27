@@ -67,6 +67,13 @@ func (f *fakeExecutor) Query(ctx context.Context, query string, params map[strin
 		}
 		return out, nil
 
+	case strings.HasPrefix(query, "CREATE "):
+		id := strings.Fields(query)[1]
+		if _, ok := f.records[id]; ok {
+			return nil, fmt.Errorf("Database record `%s` already exists", id)
+		}
+		return nil, nil
+
 	case strings.HasPrefix(query, "SELECT <string> (org ?? '')"):
 		if rec, ok := f.records[strings.TrimSuffix(tableFromQuery(query, "FROM "), ";")]; ok {
 			return []map[string]interface{}{rec}, nil
@@ -638,42 +645,90 @@ func TestRepairV13FailureLeavesTheIndexAlone(t *testing.T) {
 	}
 }
 
-// TestRepairV13RefusesForeignPrincipals asserts a principal or scope id that
-// exists but is not what v13 would have written is not reused: the repair
-// refuses before it drops an index or touches a row.
-func TestRepairV13RefusesForeignPrincipals(t *testing.T) {
+// TestRepairV13QuarantinesForeignPrincipals asserts a label whose principal
+// or scope id exists but is not what v13 would have written is quarantined:
+// its rows get no pass, everyone else is repaired, and the repair succeeds.
+func TestRepairV13QuarantinesForeignPrincipals(t *testing.T) {
 	cases := []struct {
 		name, id string
 		rec      map[string]interface{}
 		want     string
 	}{
 		{"user in another org", "app_user:legacy_alice",
-			map[string]interface{}{"org": "org:a", "owner": "", "subject": "alice"}, "org:a"},
+			map[string]interface{}{"org": "org:a", "subject": "alice"}, "org:a"},
 		{"user with another subject", "app_user:legacy_alice",
-			map[string]interface{}{"org": LegacyOrgID, "owner": "", "subject": "Alice"}, "Alice"},
+			map[string]interface{}{"org": LegacyOrgID, "subject": "Alice"}, "Alice"},
 		{"scope owned by someone else", "mem_scope:legacy_personal_alice",
-			map[string]interface{}{"org": LegacyOrgID, "owner": "app_user:mallory", "subject": ""}, "app_user:mallory"},
-		{"unassigned scope in another org", LegacyUnassignedScopeID,
-			map[string]interface{}{"org": "org:b", "owner": "", "subject": ""}, "org:b"},
+			map[string]interface{}{"org": LegacyOrgID, "owner": "app_user:mallory"}, "app_user:mallory"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFakeExecutor()
 			healthyIndexes(f)
-			f.userIDs = []string{"alice"}
+			f.userIDs = []string{"alice", "bob"}
 			f.pending["kv_memories"] = 2
 			f.records[c.id] = c.rec
 
-			_, err := RepairV13(context.Background(), f, V13Options{})
-			if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), c.id) {
-				t.Fatalf("expected a refusal naming %s and %s, got %v", c.id, c.want, err)
+			report, err := RepairV13(context.Background(), f, V13Options{})
+			if err != nil {
+				t.Fatalf("a foreign principal must not abort the repair: %v", err)
+			}
+			if _, ok := report.Quarantined["alice"]; !ok || len(report.Quarantined) != 1 {
+				t.Errorf("expected alice and only alice quarantined, got %+v", report.Quarantined)
+			}
+			joined := strings.Join(f.statements, "\n")
+			if !strings.Contains(joined, "legacy_personal_bob") {
+				t.Error("bob was not repaired")
 			}
 			for _, stmt := range f.statements {
-				if strings.Contains(stmt, "LET $batch") || strings.Contains(stmt, "REMOVE INDEX") || strings.Contains(stmt, "UPSERT "+c.id) {
-					t.Errorf("the repair wrote after refusing: %s", stmt)
+				if strings.Contains(stmt, "LET $batch") && strings.Contains(stmt, "legacy_personal_alice") {
+					t.Errorf("a quarantined label got a pass: %s", stmt)
+				}
+				if strings.Contains(stmt, "LET $batch") && strings.Contains(stmt, "legacy_unassigned") &&
+					!strings.Contains(stmt, "!(user_id IN $__quarantine)") {
+					t.Errorf("the unassigned pass would sweep the quarantined rows: %s", stmt)
 				}
 			}
+			_ = c.want
 		})
+	}
+}
+
+// TestRepairV13QuarantinesCollidingSlugs asserts two labels that slug alike
+// are both quarantined and the rest repaired.
+func TestRepairV13QuarantinesCollidingSlugs(t *testing.T) {
+	f := newFakeExecutor()
+	healthyIndexes(f)
+	f.userIDs = []string{"Alice", "alice", "bob"}
+	f.pending["kv_memories"] = 3
+
+	report, err := RepairV13(context.Background(), f, V13Options{})
+	if err != nil {
+		t.Fatalf("a slug collision must not abort the repair: %v", err)
+	}
+	if len(report.Quarantined) != 2 {
+		t.Errorf("expected Alice and alice quarantined, got %+v", report.Quarantined)
+	}
+	if !strings.Contains(strings.Join(f.statements, "\n"), "legacy_personal_bob") {
+		t.Error("bob was not repaired")
+	}
+}
+
+// TestRepairV13RefusesAForeignUnassignedScope asserts the one foreign record
+// that still aborts: the scope every unlabelled row would land in.
+func TestRepairV13RefusesAForeignUnassignedScope(t *testing.T) {
+	f := newFakeExecutor()
+	healthyIndexes(f)
+	f.pending["kv_memories"] = 2
+	f.records[LegacyUnassignedScopeID] = map[string]interface{}{"org": "org:b"}
+
+	if _, err := RepairV13(context.Background(), f, V13Options{}); err == nil || !strings.Contains(err.Error(), "org:b") {
+		t.Fatalf("expected a refusal naming org:b, got %v", err)
+	}
+	for _, stmt := range f.statements {
+		if strings.Contains(stmt, "LET $batch") {
+			t.Errorf("the repair wrote after refusing: %s", stmt)
+		}
 	}
 }
 
@@ -684,7 +739,7 @@ func TestRepairV13ReusesItsOwnPrincipals(t *testing.T) {
 	healthyIndexes(f)
 	f.userIDs = []string{"alice"}
 	f.pending["kv_memories"] = 2
-	f.records[LegacyOrgID] = map[string]interface{}{"org": "", "owner": "", "subject": ""}
+	f.records[LegacyOrgID] = map[string]interface{}{"name": "legacy", "status": "active"}
 	f.records[LegacyUnassignedScopeID] = map[string]interface{}{"org": LegacyOrgID, "owner": "", "subject": ""}
 	f.records["app_user:legacy_alice"] = map[string]interface{}{"org": LegacyOrgID, "owner": "", "subject": "alice"}
 	f.records["mem_scope:legacy_personal_alice"] = map[string]interface{}{"org": LegacyOrgID, "owner": "app_user:legacy_alice", "subject": ""}
@@ -696,8 +751,11 @@ func TestRepairV13ReusesItsOwnPrincipals(t *testing.T) {
 	if report.PrincipalsCreated != 0 {
 		t.Errorf("existing legacy principals must be reused, %d were created", report.PrincipalsCreated)
 	}
+	if len(report.Quarantined) != 0 {
+		t.Errorf("v13's own records must not quarantine anyone: %+v", report.Quarantined)
+	}
 	for _, stmt := range f.statements {
-		if strings.Contains(stmt, "UPSERT") {
+		if strings.Contains(stmt, "UPSERT") || strings.Contains(stmt, "UPDATE app_user") || strings.Contains(stmt, "UPDATE mem_scope") || strings.Contains(stmt, "UPDATE org") {
 			t.Errorf("an existing principal was rewritten: %s", stmt)
 		}
 	}

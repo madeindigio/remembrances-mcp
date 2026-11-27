@@ -219,7 +219,7 @@ func ApplyV13Data(ctx context.Context, exec Executor, opts V13Options) (*V13Repo
 		if report.RowsPerTable[table] == 0 {
 			continue
 		}
-		if err := backfillTable(ctx, exec, table, userIDs, batch, v13VersionExpr); err != nil {
+		if err := backfillTable(ctx, exec, table, userIDs, batch, v13VersionExpr, sweepFilter{}); err != nil {
 			return nil, fmt.Errorf("failed to backfill %s: %w", table, err)
 		}
 	}
@@ -228,7 +228,7 @@ func ApplyV13Data(ctx context.Context, exec Executor, opts V13Options) (*V13Repo
 	// invisible to every tenancy filter. Refusing here, before the version
 	// bumps, turns a silent loss of visibility into a failed migration that a
 	// re-run finishes.
-	if err := verifyNoStrandedRows(ctx, exec); err != nil {
+	if err := verifyNoStrandedRows(ctx, exec, sweepFilter{}); err != nil {
 		return nil, err
 	}
 
@@ -362,22 +362,14 @@ COMMIT TRANSACTION;`,
 // versionExpr is the SurrealQL the row's version is set to: v13VersionExpr
 // during the migration, sequenceVersionExpr once the change feed sequence
 // exists.
-func backfillTable(ctx context.Context, exec Executor, table string, userIDs []string, batch int, versionExpr string) error {
-	hasUserID := false
-	for _, t := range userIDTables {
-		if t == table {
-			hasUserID = true
-			break
-		}
-	}
-
-	if hasUserID {
+func backfillTable(ctx context.Context, exec Executor, table string, userIDs []string, batch int, versionExpr string, f sweepFilter) error {
+	if isUserIDTable(table) {
 		for _, uid := range userIDs {
 			slug := Slug(uid)
 			assignments := scopeAssignments(table, legacyScopePrefix+slug, legacyUserPrefix+slug, "private", versionExpr)
-			where := "org_id = NONE AND user_id = $uid"
+			where := "org_id = NONE AND user_id = $uid" + f.where(table)
 			if err := runBatches(ctx, exec, table, where, assignments,
-				map[string]interface{}{"uid": uid}, batch); err != nil {
+				f.params(map[string]interface{}{"uid": uid}), batch); err != nil {
 				return err
 			}
 		}
@@ -387,10 +379,48 @@ func backfillTable(ctx context.Context, exec Executor, table string, userIDs []s
 	// exactly the access the legacy instance already gave: these tables either
 	// never had a user filter, or the row never carried a label.
 	assignments := scopeAssignments(table, LegacyUnassignedScopeID, "NONE", "org", versionExpr)
-	if err := runBatches(ctx, exec, table, "org_id = NONE", assignments, nil, batch); err != nil {
+	if err := runBatches(ctx, exec, table, "org_id = NONE"+f.where(table), assignments, f.params(nil), batch); err != nil {
 		return err
 	}
 	return nil
+}
+
+func isUserIDTable(table string) bool {
+	for _, t := range userIDTables {
+		if t == table {
+			return true
+		}
+	}
+	return false
+}
+
+// sweepFilter narrows which rows without org_id a backfill pass may touch.
+// The migration uses the zero value, which touches them all; the startup
+// repair uses it to leave quarantined labels alone.
+type sweepFilter struct {
+	// quarantine lists legacy user_id labels whose rows stay untouched.
+	quarantine []string
+}
+
+// where renders the filter as extra guard terms, each with a leading AND.
+func (f sweepFilter) where(table string) string {
+	var out string
+	if len(f.quarantine) > 0 && isUserIDTable(table) {
+		out += " AND !(user_id IN $__quarantine)"
+	}
+	return out
+}
+
+// params merges the filter's parameters into p.
+func (f sweepFilter) params(p map[string]interface{}) map[string]interface{} {
+	if len(f.quarantine) == 0 {
+		return p
+	}
+	out := map[string]interface{}{"__quarantine": f.quarantine}
+	for k, v := range p {
+		out[k] = v
+	}
+	return out
 }
 
 // v13VersionExpr is the version the migration gives a backfilled row. The
@@ -488,11 +518,11 @@ func countWhere(ctx context.Context, exec Executor, table, where string, params 
 // verifyNoStrandedRows fails when any memory table still holds a row without an
 // org_id. It uses its own alias so a test double can tell it apart from the
 // per-batch progress count.
-func verifyNoStrandedRows(ctx context.Context, exec Executor) error {
+func verifyNoStrandedRows(ctx context.Context, exec Executor, f sweepFilter) error {
 	var stranded []string
 	for _, table := range MemoryTables {
 		rows, err := exec.Query(ctx, fmt.Sprintf(
-			"SELECT count() AS stranded FROM %s WHERE org_id = NONE GROUP ALL;", table), nil)
+			"SELECT count() AS stranded FROM %s WHERE org_id = NONE%s GROUP ALL;", table, f.where(table)), f.params(nil))
 		if err != nil {
 			if isMissingTableError(err) {
 				continue

@@ -2,7 +2,9 @@ package migrations
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strings"
 )
@@ -21,6 +23,9 @@ type V13RepairReport struct {
 	// MissingIndexes names the UNIQUE content hash indexes found missing
 	// before the repair ran.
 	MissingIndexes []string
+	// Quarantined counts, per legacy user_id label, the rows left untouched
+	// because the label collides with another or its principal id is taken.
+	Quarantined map[string]int
 }
 
 // MissingConstraints names, with their definition, the content hash indexes
@@ -65,6 +70,7 @@ func RepairV13(ctx context.Context, exec Executor, opts V13Options) (report *V13
 	report = &V13RepairReport{
 		StrandedRows:      map[string]int{},
 		DuplicateClusters: map[string]int{},
+		Quarantined:       map[string]int{},
 	}
 
 	// Detection: cheap probes only.
@@ -94,22 +100,40 @@ func RepairV13(ctx context.Context, exec Executor, opts V13Options) (report *V13
 	}
 
 	if len(strandedTables) > 0 {
-		for _, table := range strandedTables {
-			n, err := countPending(ctx, exec, table)
-			if err != nil {
-				return report, fmt.Errorf("failed to count the rows without org_id on %s: %w", table, err)
-			}
-			report.StrandedRows[table] = n
-		}
-
 		userIDs, err := collectStrandedUserIDs(ctx, exec)
 		if err != nil {
 			return report, fmt.Errorf("failed to collect the legacy user ids of the stranded rows: %w", err)
 		}
-		created, err := ensureLegacyPrincipals(ctx, exec, userIDs)
+		attributable, quarantine, created, err := ensureLegacyPrincipals(ctx, exec, userIDs)
 		report.PrincipalsCreated = created
 		if err != nil {
 			return report, err
+		}
+		filter := sweepFilter{quarantine: sortedKeys(quarantine)}
+
+		// A quarantined label's rows are left exactly as they are: no
+		// principal, no scope, not even the org-wide fallback. Everyone else
+		// is repaired.
+		for _, uid := range filter.quarantine {
+			n, err := countQuarantined(ctx, exec, uid)
+			if err != nil {
+				return report, err
+			}
+			report.Quarantined[uid] = n
+			slog.Warn("v13 repair left a legacy user's rows untouched",
+				"user_id", uid, "rows", n, "reason", quarantine[uid])
+		}
+
+		for _, table := range strandedTables {
+			n, err := countWhere(ctx, exec, table, "org_id = NONE"+filter.where(table), filter.params(nil))
+			if err != nil {
+				if !isMissingTableError(err) {
+					return report, fmt.Errorf("failed to count the rows without org_id on %s: %w", table, err)
+				}
+			}
+			if n > 0 {
+				report.StrandedRows[table] = n
+			}
 		}
 
 		// The hash index stays in place while the rows are recovered. On 3.2
@@ -117,11 +141,11 @@ func RepairV13(ctx context.Context, exec Executor, opts V13Options) (report *V13
 		// NONE, and a recovered row is live, so valid_to NONE, so neither can
 		// collide with a live row that shares its hash.
 		for _, table := range strandedTables {
-			if err := backfillTable(ctx, exec, table, userIDs, batch, sequenceVersionExpr); err != nil {
+			if err := backfillTable(ctx, exec, table, attributable, batch, sequenceVersionExpr, filter); err != nil {
 				return report, fmt.Errorf("failed to repair %s: %w", table, err)
 			}
 		}
-		if err := verifyNoStrandedRows(ctx, exec); err != nil {
+		if err := verifyNoStrandedRows(ctx, exec, filter); err != nil {
 			return report, err
 		}
 	}
@@ -266,65 +290,76 @@ func collectStrandedUserIDs(ctx context.Context, exec Executor) ([]string, error
 // legacyRecord is what ensureLegacyPrincipals reads of an existing principal
 // or scope record.
 type legacyRecord struct {
-	exists              bool
-	org, owner, subject string
+	org, owner, subject, name, status string
 }
 
 func readLegacyRecord(ctx context.Context, exec Executor, id string) (legacyRecord, error) {
 	rows, err := exec.Query(ctx, fmt.Sprintf(
-		"SELECT <string> (org ?? '') AS org, <string> (owner_user ?? '') AS owner, subject FROM %s;", id), nil)
+		"SELECT <string> (org ?? '') AS org, <string> (owner_user ?? '') AS owner, subject, name, status FROM %s;", id), nil)
 	if err != nil {
 		return legacyRecord{}, fmt.Errorf("failed to read %s: %w", id, err)
 	}
-	if len(rows) == 0 {
-		return legacyRecord{}, nil
+	var rec legacyRecord
+	if len(rows) > 0 {
+		rec.org, _ = rows[0]["org"].(string)
+		rec.owner, _ = rows[0]["owner"].(string)
+		rec.subject, _ = rows[0]["subject"].(string)
+		rec.name, _ = rows[0]["name"].(string)
+		rec.status, _ = rows[0]["status"].(string)
 	}
-	rec := legacyRecord{exists: true}
-	rec.org, _ = rows[0]["org"].(string)
-	rec.owner, _ = rows[0]["owner"].(string)
-	rec.subject, _ = rows[0]["subject"].(string)
 	return rec, nil
 }
 
-// ensureLegacyPrincipals creates the legacy org, the unassigned scope and the
-// per-user principal and personal scope for the given labels, but only the
-// records that do not exist yet. Unlike the migration it never overwrites an
-// existing record: by now an operator may have suspended the legacy org or
-// deactivated a legacy user, and a repair must not undo that.
+// errForeignRecord marks a principal or scope id that exists but is not what
+// v13 would have written.
+type errForeignRecord struct{ msg string }
+
+func (e errForeignRecord) Error() string { return e.msg }
+
+// ensureLegacyPrincipals makes sure the legacy org, the unassigned scope and,
+// per label, the legacy user and personal scope exist, and reports which
+// labels can be repaired.
 //
-// An existing record is reused only if it is what v13 would have written: in
-// the legacy org, and for a user the same subject, for a personal scope the
-// same owner. Anything else means the id was taken by something the repair
-// does not understand, and attributing rows to it could hand them to the
-// wrong principal, so the repair refuses and leaves those rows alone.
-func ensureLegacyPrincipals(ctx context.Context, exec Executor, userIDs []string) (int, error) {
-	if collisions := PreflightSlugCollisions(userIDs); len(collisions) > 0 {
-		var msg []string
-		for _, c := range collisions {
-			msg = append(msg, fmt.Sprintf("%q <- %s", c.Slug, strings.Join(c.UserIDs, ", ")))
+// Each record is created with a single CREATE, which the engine refuses when
+// the id exists, so an existing record is never overwritten: an operator may
+// have suspended the legacy org or deactivated a legacy user, and a repair
+// must not undo that. An existing record is reused only if it is what v13
+// would have written: in the legacy org, and for a user the same subject, for
+// a personal scope the owner app_user:legacy_<slug>. org:legacy is reused
+// whatever its name and status, with a warning when they are not v13's.
+//
+// A label whose slug collides with another label, or whose user or scope id
+// is taken by something else, is quarantined: it is returned with the reason
+// and its rows are left alone, while every other label is repaired. Only a
+// foreign unassigned scope, which every unlabelled row would land in, or a
+// database error, aborts the repair.
+func ensureLegacyPrincipals(ctx context.Context, exec Executor, userIDs []string) (
+	attributable []string, quarantine map[string]string, created int, err error) {
+	quarantine = map[string]string{}
+	for _, c := range PreflightSlugCollisions(userIDs) {
+		for _, uid := range c.UserIDs {
+			quarantine[uid] = fmt.Sprintf("its slug %q collides with %s", c.Slug, strings.Join(c.UserIDs, ", "))
 		}
-		return 0, fmt.Errorf("v13 repair refuses to run: legacy user_id values collide on their derived slug: %s",
-			strings.Join(msg, "; "))
 	}
 
-	created := 0
 	ensure := func(id, set string, params map[string]interface{}, check func(legacyRecord) error) error {
+		_, err := exec.Query(ctx, fmt.Sprintf("CREATE %s SET %s;", id, set), params)
+		if err == nil {
+			created++
+			return nil
+		}
+		if !strings.Contains(strings.ToLower(err.Error()), "already exists") {
+			return fmt.Errorf("failed to create %s: %w", id, err)
+		}
 		rec, err := readLegacyRecord(ctx, exec, id)
 		if err != nil {
 			return err
 		}
-		if rec.exists {
-			if check != nil {
-				if err := check(rec); err != nil {
-					return fmt.Errorf("v13 repair refuses to reuse %s: %w", id, err)
-				}
+		if check != nil {
+			if cerr := check(rec); cerr != nil {
+				return errForeignRecord{fmt.Sprintf("%s exists and is not the legacy record: %v", id, cerr)}
 			}
-			return nil
 		}
-		if _, err := exec.Query(ctx, fmt.Sprintf("UPSERT %s SET %s;", id, set), params); err != nil {
-			return fmt.Errorf("failed to create %s: %w", id, err)
-		}
-		created++
 		return nil
 	}
 	inLegacyOrg := func(rec legacyRecord) error {
@@ -334,45 +369,86 @@ func ensureLegacyPrincipals(ctx context.Context, exec Executor, userIDs []string
 		return nil
 	}
 
-	if err := ensure(LegacyOrgID, "name = 'legacy', status = 'active'", nil, nil); err != nil {
-		return created, err
+	if err := ensure(LegacyOrgID, "name = 'legacy', status = 'active'", nil, func(rec legacyRecord) error {
+		if rec.name != "legacy" || rec.status != "active" {
+			slog.Warn("v13 repair reuses org:legacy, which no longer has the name and status v13 gave it",
+				"name", rec.name, "status", rec.status)
+		}
+		return nil
+	}); err != nil {
+		return nil, quarantine, created, err
 	}
 	if err := ensure(LegacyUnassignedScopeID,
 		fmt.Sprintf("org = %s, kind = 'org', label = 'legacy/unassigned'", LegacyOrgID), nil, inLegacyOrg); err != nil {
-		return created, err
+		return nil, quarantine, created, fmt.Errorf("v13 repair refuses to run: %w", err)
 	}
 
 	for _, uid := range userIDs {
+		if _, q := quarantine[uid]; q {
+			continue
+		}
 		slug := Slug(uid)
 		userRec := legacyUserPrefix + slug
 		params := map[string]interface{}{"uid": uid}
 
-		if err := ensure(userRec, fmt.Sprintf(
+		err := ensure(userRec, fmt.Sprintf(
 			"org = %s, subject = $uid, display_name = $uid, active = true, is_org_admin = false", LegacyOrgID),
 			params, func(rec legacyRecord) error {
 				if err := inLegacyOrg(rec); err != nil {
 					return err
 				}
 				if rec.subject != uid {
-					return fmt.Errorf("legacy user_id %q slugs to %q, which already belongs to subject %q", uid, slug, rec.subject)
+					return fmt.Errorf("its subject is %q, not %q", rec.subject, uid)
 				}
 				return nil
-			}); err != nil {
-			return created, err
+			})
+		if err == nil {
+			err = ensure(legacyScopePrefix+slug, fmt.Sprintf(
+				"org = %s, kind = 'personal', owner_user = %s, label = 'legacy/personal/' + $uid", LegacyOrgID, userRec),
+				params, func(rec legacyRecord) error {
+					if err := inLegacyOrg(rec); err != nil {
+						return err
+					}
+					if rec.owner != userRec {
+						return fmt.Errorf("it is owned by %q, not %s", rec.owner, userRec)
+					}
+					return nil
+				})
 		}
-		if err := ensure(legacyScopePrefix+slug, fmt.Sprintf(
-			"org = %s, kind = 'personal', owner_user = %s, label = 'legacy/personal/' + $uid", LegacyOrgID, userRec),
-			params, func(rec legacyRecord) error {
-				if err := inLegacyOrg(rec); err != nil {
-					return err
-				}
-				if rec.owner != userRec {
-					return fmt.Errorf("it is owned by %q, not %s", rec.owner, userRec)
-				}
-				return nil
-			}); err != nil {
-			return created, err
+		var foreign errForeignRecord
+		switch {
+		case err == nil:
+			attributable = append(attributable, uid)
+		case errors.As(err, &foreign):
+			quarantine[uid] = foreign.Error()
+		default:
+			return nil, quarantine, created, err
 		}
 	}
-	return created, nil
+	return attributable, quarantine, created, nil
+}
+
+// countQuarantined counts the rows without org_id a quarantined label holds.
+func countQuarantined(ctx context.Context, exec Executor, uid string) (int, error) {
+	total := 0
+	for _, table := range userIDTables {
+		n, err := countWhere(ctx, exec, table, "org_id = NONE AND user_id = $uid", map[string]interface{}{"uid": uid})
+		if err != nil {
+			if isMissingTableError(err) {
+				continue
+			}
+			return 0, fmt.Errorf("failed to count the quarantined rows of %q on %s: %w", uid, table, err)
+		}
+		total += n
+	}
+	return total, nil
+}
+
+func sortedKeys(m map[string]string) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }

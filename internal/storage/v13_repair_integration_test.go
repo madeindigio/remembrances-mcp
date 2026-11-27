@@ -56,8 +56,21 @@ func legacyRows() []legacyKV {
 }
 
 // assertLegacyKVScoped asserts every seeded row carries the scope, visibility
-// and version the v13 mapping specifies.
+// and version the v13 mapping specifies, and that no row lacks an org.
 func assertLegacyKVScoped(t *testing.T, st *SurrealDBStorage, want []legacyKV) {
+	t.Helper()
+	assertLegacyKVScopedOnly(t, st, want)
+	n, err := st.Query(context.Background(), "SELECT count() AS n FROM kv_memories WHERE org_id = NONE GROUP ALL;", nil)
+	if err != nil {
+		t.Fatalf("failed to count stranded rows: %v", err)
+	}
+	if len(n) > 0 && toIntValue(n[0]["n"]) != 0 {
+		t.Errorf("%v rows are still without org_id", n[0]["n"])
+	}
+}
+
+// assertLegacyKVScopedOnly asserts the given rows carry the v13 mapping.
+func assertLegacyKVScopedOnly(t *testing.T, st *SurrealDBStorage, want []legacyKV) {
 	t.Helper()
 	rows, err := st.Query(context.Background(),
 		"SELECT key, <string> scope AS scope, <string> org_id AS org, visibility, version FROM kv_memories WHERE valid_to = NONE;", nil)
@@ -90,13 +103,6 @@ func assertLegacyKVScoped(t *testing.T, st *SurrealDBStorage, want []legacyKV) {
 		if toIntValue(r["version"]) < 1 {
 			t.Errorf("row %s has version %v", w.key, r["version"])
 		}
-	}
-	n, err := st.Query(context.Background(), "SELECT count() AS n FROM kv_memories WHERE org_id = NONE GROUP ALL;", nil)
-	if err != nil {
-		t.Fatalf("failed to count stranded rows: %v", err)
-	}
-	if len(n) > 0 && toIntValue(n[0]["n"]) != 0 {
-		t.Errorf("%v rows are still without org_id", n[0]["n"])
 	}
 }
 
@@ -424,13 +430,14 @@ func TestV13RepairedRowsReachTheChangeFeed(t *testing.T) {
 	}
 }
 
-// TestV13RepairRefusesAForeignPrincipal asserts the startup path neither
-// fails nor reattributes rows when the legacy principal id now belongs to
-// another org, and leaves the hash index in place.
-func TestV13RepairRefusesAForeignPrincipal(t *testing.T) {
+// TestV13RepairQuarantinesAForeignPrincipal asserts the startup repair
+// leaves a label alone, rows and all, when its legacy principal id now belongs
+// to another org, repairs every other label, and keeps the indexes in place.
+func TestV13RepairQuarantinesAForeignPrincipal(t *testing.T) {
 	ctx := context.Background()
 	st := newIntegrationStorage(t)
-	seedLegacyKV(t, st, legacyRows())
+	rows := legacyRows()
+	seedLegacyKV(t, st, rows)
 	if err := st.InitializeSchema(ctx); err != nil {
 		t.Fatalf("migration failed: %v", err)
 	}
@@ -442,20 +449,37 @@ func TestV13RepairRefusesAForeignPrincipal(t *testing.T) {
 			t.Fatalf("fixture failed: %v", err)
 		}
 	}
-	strandKV(t, st, []string{"alice-0", "alice-1"})
+	strandKV(t, st, []string{"alice-0", "alice-1", "bob-0", "bob-3", "orphan-1"})
 
-	if _, err := st.RepairV13(ctx); err == nil || !strings.Contains(err.Error(), "org:a") {
-		t.Fatalf("expected a refusal naming org:a, got %v", err)
+	report, err := st.RepairV13(ctx)
+	if err != nil {
+		t.Fatalf("a foreign principal must not abort the repair: %v", err)
 	}
-	if err := st.InitializeSchema(ctx); err != nil {
-		t.Fatalf("a refused repair must not stop startup: %v", err)
+	if report.Quarantined["alice"] != 2 || len(report.Quarantined) != 1 {
+		t.Errorf("expected alice quarantined with 2 rows, got %+v", report.Quarantined)
+	}
+	left := kvField(t, st, "org_id", []string{"alice-0", "alice-1", "bob-0", "bob-3", "orphan-1"})
+	for _, key := range []string{"alice-0", "alice-1"} {
+		if _, ok := left[key]; ok && left[key] != "NONE" {
+			t.Errorf("quarantined row %s was touched: org_id %s", key, left[key])
+		}
 	}
 	n, _ := st.Query(ctx, "SELECT count() AS n FROM kv_memories WHERE org_id = NONE GROUP ALL;", nil)
 	if len(n) == 0 || toIntValue(n[0]["n"]) != 2 {
-		t.Errorf("the refused rows must be left as they were, got %v", n)
+		t.Errorf("exactly the two quarantined rows must stay without org_id, got %v", n)
 	}
+	var rest []legacyKV
+	for _, r := range rows {
+		if r.uid != "alice" {
+			rest = append(rest, r)
+		}
+	}
+	assertLegacyKVScopedOnly(t, st, rest)
 	if !hasIndexNamed(t, st, "kv_memories", "idx_kv_hash") {
-		t.Error("a refused repair left idx_kv_hash dropped")
+		t.Error("the repair left idx_kv_hash missing")
+	}
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("startup must still succeed: %v", err)
 	}
 }
 
