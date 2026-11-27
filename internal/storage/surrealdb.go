@@ -13,6 +13,7 @@ import (
 	"time"
 
 	embeddedlibs "github.com/madeindigio/remembrances-mcp/v2/internal/embedded"
+	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/storedetect"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/surrealembedded"
 	"github.com/surrealdb/surrealdb.go/v2"
 	"github.com/surrealdb/surrealdb.go/v2/pkg/connection"
@@ -102,6 +103,11 @@ func (s *SurrealDBStorage) Connect(ctx context.Context) error {
 	if s.config.DBPath != "" && s.config.URL == "" {
 		// Use embedded SurrealDB with configurable backend (memory, rocksdb, surrealkv)
 		slog.Info("Connecting to embedded SurrealDB", "url", s.config.DBPath)
+		// A 4.x engine must never open a 3.x or RocksDB store, even to refuse
+		// it: SurrealKV rewrites such a store on open. Classify it first.
+		if err := refuseStoreFor4x(ctx, s.config.DBPath); err != nil {
+			return fmt.Errorf("failed to connect to embedded SurrealDB: %w", err)
+		}
 		s.embeddedDB, err = surrealembedded.NewFromURL(ctx, s.config.DBPath)
 		if err != nil {
 			s.embeddedDB = nil
@@ -235,4 +241,55 @@ func (s *SurrealDBStorage) Ping(ctx context.Context) error {
 		_, err := surrealdb.Query[[]map[string]interface{}](ctx, s.db, "SELECT 1", nil)
 		return err
 	}
+}
+
+// refuseStoreFor4x returns ErrRocksDBStore or ErrOutdated3xStore when the
+// loaded embedded engine is SurrealDB 4.x and url names a store 4.x must not
+// open, without opening it. With the 3.x library (no surreal_engine_version)
+// it returns nil: 3.x opens both kinds.
+func refuseStoreFor4x(ctx context.Context, url string) error {
+	path, ok := storedetect.PathOf(url)
+	if !ok {
+		return nil
+	}
+	version, known, err := surrealembedded.EngineVersion(ctx)
+	if err != nil || !known || engineMajor(version) < 4 {
+		return nil
+	}
+	kind, err := storedetect.Detect(expandHome(path))
+	if err != nil {
+		return nil
+	}
+	switch kind {
+	case storedetect.RocksDB:
+		return fmt.Errorf("%w (path %s, engine %s)", ErrRocksDBStore, path, version)
+	case storedetect.SurrealKV3:
+		return fmt.Errorf("%w (path %s, engine %s)", ErrOutdated3xStore, path, version)
+	}
+	return nil
+}
+
+// engineMajor returns the major of a SurrealDB version string such as
+// "4.0.1" or "surrealdb-3.3.5", or 0 when it has none.
+func engineMajor(version string) int {
+	v := strings.TrimPrefix(strings.TrimSpace(version), "surrealdb-")
+	v = strings.TrimPrefix(v, "v")
+	major, _, _ := strings.Cut(v, ".")
+	n := 0
+	for _, r := range major {
+		if r < '0' || r > '9' {
+			return 0
+		}
+		n = n*10 + int(r-'0')
+	}
+	return n
+}
+
+func expandHome(p string) string {
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			return home + strings.TrimPrefix(p, "~")
+		}
+	}
+	return p
 }

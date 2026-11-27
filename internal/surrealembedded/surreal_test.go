@@ -1,6 +1,10 @@
 package surrealembedded
 
-import "testing"
+import (
+	"errors"
+	"strings"
+	"testing"
+)
 
 func TestParseEmbeddedURL(t *testing.T) {
 	cases := []struct {
@@ -38,5 +42,29 @@ func TestParseEmbeddedURL(t *testing.T) {
 				t.Fatalf("path=%q, want %q", gotPath, tc.wantPath)
 			}
 		})
+	}
+}
+
+func TestInitErrorRecognisesThe4xContract(t *testing.T) {
+	cases := []struct {
+		code int
+		msg  string
+		want error
+	}{
+		{CodeUnsupportedRocksDB, "UNSUPPORTED_STORAGE_ROCKSDB: /db holds a RocksDB store", ErrUnsupportedRocksDB},
+		{-3, "UNSUPPORTED_STORAGE_ROCKSDB: matched by prefix", ErrUnsupportedRocksDB},
+		{CodeOutdated3x, "", ErrOutdated3x},
+		{-3, "OUTDATED_STORAGE_3X: matched by prefix", ErrOutdated3x},
+		{-3, "", ErrInitFailed},
+		{-3, "disk full", ErrInitFailed},
+	}
+	for _, c := range cases {
+		err := initError(c.code, c.msg)
+		if !errors.Is(err, c.want) {
+			t.Errorf("initError(%d, %q) = %v, want %v", c.code, c.msg, err, c.want)
+		}
+		if c.msg != "" && !strings.Contains(err.Error(), c.msg) {
+			t.Errorf("initError dropped the wrapper message: %v", err)
+		}
 	}
 }

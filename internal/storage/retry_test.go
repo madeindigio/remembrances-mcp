@@ -3,7 +3,10 @@ package storage
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
+
+	"github.com/madeindigio/remembrances-mcp/v2/internal/surrealembedded"
 )
 
 func TestIsWriteConflictError(t *testing.T) {
@@ -122,4 +125,36 @@ func indexOf(haystack, needle string) int {
 		}
 	}
 	return -1
+}
+
+// TestThe4xWrapperRefusalsPointAtMigrateV4 covers the 4.x wrapper's init
+// contract with fake errors: code -10 / UNSUPPORTED_STORAGE_ROCKSDB: and code
+// -11 / OUTDATED_STORAGE_3X:, matched by sentinel or by prefix alone.
+func TestThe4xWrapperRefusalsPointAtMigrateV4(t *testing.T) {
+	cases := []struct {
+		raw  error
+		want error
+	}{
+		{fmt.Errorf("%w: UNSUPPORTED_STORAGE_ROCKSDB: /db holds a RocksDB store", surrealembedded.ErrUnsupportedRocksDB), ErrRocksDBStore},
+		{errors.New("init failed: UNSUPPORTED_STORAGE_ROCKSDB: /db holds a RocksDB store"), ErrRocksDBStore},
+		{fmt.Errorf("%w: OUTDATED_STORAGE_3X: /db", surrealembedded.ErrOutdated3x), ErrOutdated3xStore},
+		{errors.New("OUTDATED_STORAGE_3X: /db: set SURREAL_EXPERIMENTAL_UPGRADE_FROM_3X"), ErrOutdated3xStore},
+	}
+	for _, c := range cases {
+		got := wrapOutdatedStorageError(c.raw)
+		if !errors.Is(got, c.want) {
+			t.Errorf("%v: got %v, want %v", c.raw, got, c.want)
+		}
+		if !contains(got.Error(), "migrate-v4") {
+			t.Errorf("the error must name migrate-v4: %v", got)
+		}
+	}
+}
+
+func TestEngineMajor(t *testing.T) {
+	for in, want := range map[string]int{"4.0.1": 4, "surrealdb-3.3.5": 3, "v4.1.0": 4, "": 0, "x": 0} {
+		if got := engineMajor(in); got != want {
+			t.Errorf("engineMajor(%q) = %d, want %d", in, got, want)
+		}
+	}
 }

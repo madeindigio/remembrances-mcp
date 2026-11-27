@@ -21,7 +21,30 @@ var (
 	ErrInitFailed    = errors.New("database initialization failed")
 	ErrQueryFailed   = errors.New("query execution failed")
 	ErrUseFailed     = errors.New("use namespace/database failed")
+
+	// ErrUnsupportedRocksDB is the 4.x wrapper refusing a RocksDB store
+	// (code -10, message prefix UNSUPPORTED_STORAGE_ROCKSDB:). SurrealDB 4 has
+	// no RocksDB engine; the files are untouched.
+	ErrUnsupportedRocksDB = errors.New("unsupported storage: RocksDB store")
+	// ErrOutdated3x is the 4.x wrapper refusing a store last written by
+	// SurrealDB 3.x (code -11, message prefix OUTDATED_STORAGE_3X:).
+	ErrOutdated3x = errors.New("outdated storage: SurrealDB 3.x store")
 )
+
+// The 4.x wrapper's init error contract.
+const (
+	CodeUnsupportedRocksDB   = -10
+	CodeOutdated3x           = -11
+	PrefixUnsupportedRocksDB = "UNSUPPORTED_STORAGE_ROCKSDB:"
+	PrefixOutdated3x         = "OUTDATED_STORAGE_3X:"
+)
+
+// InitOptions are the datastore options of surreal_init_with_options.
+type InitOptions struct {
+	// ExperimentalUpgradeFrom3x upgrades a SurrealKV store last written by
+	// 3.x in place. One way and experimental: take a verified backup first.
+	ExperimentalUpgradeFrom3x bool `json:"experimental_upgrade_from_3x,omitempty"`
+}
 
 type api struct {
 	init        func(url string) int32
@@ -36,7 +59,18 @@ type api struct {
 	deleteResource  func(handle int32, resource string) unsafe.Pointer
 	freeString      func(p unsafe.Pointer)
 	closeHandle     func(handle int32) int32
+
+	// Optional symbols of the 4.x wrapper; nil when the loaded library is
+	// the 3.x one.
+	initWithOptions func(url string, options string) int32
+	lastError       func() unsafe.Pointer
+	engineVersion   func() unsafe.Pointer
 }
+
+// initMu serialises init calls with the surreal_last_error read that follows
+// them: the wrapper keeps the last error process wide, so a concurrent init
+// could otherwise overwrite the message between the two calls.
+var initMu sync.Mutex
 
 var (
 	apiOnce sync.Once
@@ -64,6 +98,15 @@ func ensureAPI(ctx context.Context) (*api, error) {
 		purego.RegisterLibFunc(&a.deleteResource, lib.handle, "surreal_delete")
 		purego.RegisterLibFunc(&a.freeString, lib.handle, "surreal_free_string")
 		purego.RegisterLibFunc(&a.closeHandle, lib.handle, "surreal_close")
+		if _, err := purego.Dlsym(lib.handle, "surreal_init_with_options"); err == nil {
+			purego.RegisterLibFunc(&a.initWithOptions, lib.handle, "surreal_init_with_options")
+		}
+		if _, err := purego.Dlsym(lib.handle, "surreal_last_error"); err == nil {
+			purego.RegisterLibFunc(&a.lastError, lib.handle, "surreal_last_error")
+		}
+		if _, err := purego.Dlsym(lib.handle, "surreal_engine_version"); err == nil {
+			purego.RegisterLibFunc(&a.engineVersion, lib.handle, "surreal_engine_version")
+		}
 
 		apiInst = &a
 	})
@@ -116,50 +159,114 @@ func parseEmbeddedURL(url string) (backendKind, string, error) {
 //   - "file://<path>" (deprecated alias for rocksdb)
 //   - "<path>" (no scheme) treated as RocksDB path for compatibility
 func NewFromURL(ctx context.Context, url string) (*DB, error) {
+	return NewFromURLWithOptions(ctx, url, InitOptions{})
+}
+
+// NewFromURLWithOptions is NewFromURL with datastore options. Options need
+// the 4.x wrapper (surreal_init_with_options); with the 3.x library a
+// non-zero InitOptions is an error rather than silently ignored.
+func NewFromURLWithOptions(ctx context.Context, url string, opts InitOptions) (*DB, error) {
 	a, err := ensureAPI(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	normalized := strings.TrimSpace(url)
-	switch {
-	case normalized == "":
+	if normalized == "" {
 		return nil, fmt.Errorf("embedded SurrealDB URL/path is empty")
-	case normalized == "memory" || normalized == "memory://":
-		h := a.initMem()
-		if h <= 0 {
-			if h < 0 {
-				return nil, handleError(int(h))
-			}
-			return nil, fmt.Errorf("database initialization returned invalid handle: %d", h)
-		}
-		return &DB{a: a, handle: h}, nil
-	case strings.Contains(normalized, "://"):
-		// Let the embedded library parse backend URLs such as:
-		// - surrealkv:///path
-		// - rocksdb:///path
-		// - file:///path
-		// This keeps behavior aligned with the Rust embedded implementation.
-		h := a.init(normalized)
-		if h <= 0 {
-			if h < 0 {
-				return nil, handleError(int(h))
-			}
-			return nil, fmt.Errorf("database initialization returned invalid handle: %d", h)
-		}
-		return &DB{a: a, handle: h}, nil
-	default:
-		// Backward compatibility: a plain path is treated as RocksDB.
-		path := expandUser(normalized)
-		h := a.initRocksDB(path)
-		if h <= 0 {
-			if h < 0 {
-				return nil, handleError(int(h))
-			}
-			return nil, fmt.Errorf("database initialization returned invalid handle: %d", h)
-		}
-		return &DB{a: a, handle: h}, nil
 	}
+	if opts != (InitOptions{}) && a.initWithOptions == nil {
+		return nil, fmt.Errorf("the loaded embedded library does not support init options (needs the SurrealDB 4 wrapper)")
+	}
+
+	initMu.Lock()
+	defer initMu.Unlock()
+
+	var h int32
+	switch {
+	case opts != (InitOptions{}):
+		target := normalized
+		if !strings.Contains(target, "://") && target != "memory" {
+			target = "surrealkv://" + expandUser(target)
+		}
+		payload, _ := json.Marshal(opts)
+		h = a.initWithOptions(target, string(payload))
+	case normalized == "memory" || normalized == "memory://":
+		h = a.initMem()
+	case strings.Contains(normalized, "://"):
+		// Let the embedded library parse backend URLs such as
+		// surrealkv:///path, rocksdb:///path and file:///path.
+		h = a.init(normalized)
+	case a.engineVersion != nil:
+		// The 4.x wrapper opens a plain path as SurrealKV; say so rather than
+		// going through its deprecated RocksDB entry point.
+		h = a.init("surrealkv://" + expandUser(normalized))
+	default:
+		// Backward compatibility: the 3.x library opens a plain path as RocksDB.
+		h = a.initRocksDB(expandUser(normalized))
+	}
+	if h <= 0 {
+		if h < 0 {
+			return nil, initError(int(h), a.lastErrorMessage())
+		}
+		return nil, fmt.Errorf("database initialization returned invalid handle: %d", h)
+	}
+	return &DB{a: a, handle: h}, nil
+}
+
+// lastErrorMessage reads surreal_last_error, or "" with the 3.x library.
+// Callers hold initMu.
+func (a *api) lastErrorMessage() string {
+	if a.lastError == nil {
+		return ""
+	}
+	p := a.lastError()
+	if p == nil {
+		return ""
+	}
+	defer a.freeString(p)
+	return cStringToGo(p)
+}
+
+// initError maps an init failure to an error, recognising the 4.x wrapper's
+// refusals by code or by message prefix so a caller can errors.Is them.
+func initError(code int, message string) error {
+	switch {
+	case code == CodeUnsupportedRocksDB || strings.HasPrefix(message, PrefixUnsupportedRocksDB):
+		return fmt.Errorf("%w: %s", ErrUnsupportedRocksDB, message)
+	case code == CodeOutdated3x || strings.HasPrefix(message, PrefixOutdated3x):
+		return fmt.Errorf("%w: %s", ErrOutdated3x, message)
+	}
+	base := handleError(code)
+	if message != "" {
+		return fmt.Errorf("%w: %s", base, message)
+	}
+	return base
+}
+
+// EngineVersion returns the version of the SurrealDB engine inside the loaded
+// library ("4.0.1"), without opening a database. ok is false with the 3.x
+// library, which does not export surreal_engine_version.
+func EngineVersion(ctx context.Context) (version string, ok bool, err error) {
+	a, err := ensureAPI(ctx)
+	if err != nil {
+		return "", false, err
+	}
+	if a.engineVersion == nil {
+		return "", false, nil
+	}
+	p := a.engineVersion()
+	if p == nil {
+		return "", false, nil
+	}
+	defer a.freeString(p)
+	var v struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal([]byte(cStringToGo(p)), &v); err != nil {
+		return "", false, fmt.Errorf("unreadable engine version: %w", err)
+	}
+	return v.Version, v.Version != "", nil
 }
 
 func expandUser(path string) string {

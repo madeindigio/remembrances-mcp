@@ -12,6 +12,10 @@ import (
 	"github.com/madeindigio/remembrances-mcp/v2/internal/embedded"
 )
 
+// LibraryPathEnv names an absolute path to libsurrealdb_embedded_rs to load
+// instead of searching for it.
+const LibraryPathEnv = "REMEMBRANCES_SURREALDB_EMBEDDED_LIB"
+
 type loadedLib struct {
 	dir    string
 	handle uintptr
@@ -34,6 +38,16 @@ func loadLibrary(ctx context.Context, destDir string) (*loadedLib, error) {
 	ext := libExt()
 	name := "libsurrealdb_embedded_rs" + ext
 	flags := purego.RTLD_NOW | purego.RTLD_GLOBAL
+
+	// An explicit path wins. It exists so one checkout can run the same
+	// suite against the 3.x and the 4.x wrapper, which share a file name.
+	if p := os.Getenv(LibraryPathEnv); p != "" {
+		h, err := purego.Dlopen(p, flags)
+		if err != nil {
+			return nil, fmt.Errorf("dlopen %s (from %s): %w", p, LibraryPathEnv, err)
+		}
+		return &loadedLib{dir: filepath.Dir(p), handle: h}, nil
+	}
 
 	// 0) If another subsystem already loaded the library (e.g., via the embedded
 	// manager that extracts and preloads all shared objects), reuse that exact
