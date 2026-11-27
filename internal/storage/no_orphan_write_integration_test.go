@@ -58,3 +58,44 @@ func TestNoWriteCanLeaveAMemoryRowWithoutOrg(t *testing.T) {
 		}
 	}
 }
+
+// TestV13TightenRefusesWritesWithoutOrg answers the cutoff question at the
+// point v13 itself leaves the store, before v14: once tightenColumns has run,
+// a write that omits org_id, sets it to NONE, or unsets it on an existing row
+// is refused. That is the state a v2.4.0 binary leaves too (its v13 ran
+// tightenColumns), so neither it nor this release can write an org-less
+// memory row; nor can an older binary, whose writes carry no org_id and are
+// refused the same way.
+func TestV13TightenRefusesWritesWithoutOrg(t *testing.T) {
+	ctx := context.Background()
+	st := newIntegrationStorage(t)
+	for version := 1; version <= 13; version++ {
+		if err := st.applyMigrationWithData(ctx, version, migrations.V13Options{}); err != nil {
+			t.Fatalf("v%d failed: %v", version, err)
+		}
+	}
+	if _, err := st.query(ctx, `
+CREATE kv_memories:ok SET user_id = 'u', key = 'k', value = 'v', org_id = org:legacy,
+	scope = mem_scope:legacy_unassigned, content_hash = 'h';`, nil); err != nil {
+		t.Fatalf("a write with an org was refused: %v", err)
+	}
+
+	for name, stmt := range map[string]string{
+		"pre-v13 style write, no org_id": "CREATE kv_memories SET user_id = 'u', key = 'old', value = 'v', content_hash = 'h';",
+		"explicit org_id NONE":           "CREATE kv_memories SET user_id = 'u', key = 'none', value = 'v', org_id = NONE, scope = mem_scope:legacy_unassigned, content_hash = 'h';",
+		"update to NONE":                 "UPDATE kv_memories:ok SET org_id = NONE;",
+		"unset":                          "UPDATE kv_memories:ok UNSET org_id;",
+	} {
+		_, err := st.query(ctx, stmt, nil)
+		if err == nil || !strings.Contains(err.Error(), "org_id") {
+			t.Errorf("%s: expected a refusal naming org_id, got %v", name, err)
+		}
+	}
+	rows, err := st.Query(ctx, "SELECT count() AS n FROM kv_memories WHERE org_id = NONE GROUP ALL;", nil)
+	if err != nil {
+		t.Fatalf("count failed: %v", err)
+	}
+	if len(rows) > 0 && toIntValue(rows[0]["n"]) != 0 {
+		t.Errorf("a row without org_id was stored: %v", rows)
+	}
+}

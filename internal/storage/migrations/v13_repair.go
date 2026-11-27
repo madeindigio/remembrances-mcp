@@ -187,6 +187,11 @@ func RepairV13(ctx context.Context, exec Executor, opts V13Options) (report *V13
 		}
 	}
 	for _, table := range HashUniqueTables {
+		// Vectors are deduplicated after a recovery or when the index was
+		// missing. Follow-up, deliberately not done: live duplicate clusters
+		// that predate any recovery, on a store whose hash index is present,
+		// are left alone. No recovery means no new duplicates, and the index
+		// cannot refuse live duplicates anyway (see the v14 note).
 		dedupDue := isDedupTable(table) && (missingIndex[table] || state.dedupPending)
 		if dedupDue || missingIndex[table] {
 			if err := lock.step(ctx, nil, report); err != nil || report.Busy {
@@ -891,7 +896,10 @@ func ensureLegacyPrincipals(ctx context.Context, exec Executor, userIDs []string
 
 	if err := ensure(LegacyOrgID, "name = 'legacy', status = 'active'", nil, func(rec legacyRecord) error {
 		if rec.name != "legacy" || rec.status != "active" {
-			slog.Warn("v13 repair reuses org:legacy, which no longer has the name and status v13 gave it",
+			// The core does not gate reads on org status, so this changes
+			// nothing about who can see the recovered rows; it is reported
+			// so an operator who suspended the org knows rows were added.
+			slog.Warn("v13 repair reuses org:legacy whose name or status differs from v13's; the core does not gate reads on org status, so recovered rows are visible as they were before v2.4.0 hid them",
 				"name", rec.name, "status", rec.status)
 		}
 		return nil

@@ -101,13 +101,26 @@
 ### Known issues
 
 * **storage:** The startup repair never recovers a row without an org that was
-  created after its cutoff (the first start of this release). No current
-  write path can create such a row; only a rollback to an older binary, or an
-  older binary writing to the same store, could. Such rows are counted and
-  logged at WARN and left alone
-* **storage:** Recovered rows always land in `org:legacy`, whatever its status:
-  a suspended legacy org is reused as it is (with a WARN), not reactivated,
-  so its recovered memories stay as inaccessible as the org
+  created after its cutoff (the first start of this release). No binary can
+  write one to a migrated store: from v13 on, `org_id` is a required
+  `record<org>` and the engine refuses a write that omits it, sets it to NONE
+  or unsets it, whatever binary sends it. Only restoring a pre-v13 backup over
+  the store, or changing its schema by hand, could produce one. Such rows are
+  counted, logged at WARN and left alone. Do not run a binary older than
+  v2.4.0 against a migrated store: it does not know the tenant columns, so
+  every write it makes is refused
+* **storage:** Recovered rows always land in `org:legacy`, whatever its name or
+  status. The core does not gate reads on org status, so a suspended legacy
+  org does not hide them; the repair logs a WARN when it reuses an
+  `org:legacy` whose name or status is not v13's
+* **storage:** A fact saved again under the same key in a different scope is a
+  different fact by design, so the repair does not reconcile facts across
+  scopes
+* **storage:** Live duplicate vectors that predate the repair, on a store whose
+  content hash index is present, are not deduplicated (follow-up; no recovery
+  means no new duplicates)
+* **cmd:** `migrate --backup` only prints guidance to take a backup with
+  `surreal export`; it does not take one (pre-existing, follow-up after v1)
 
 * **storage:** UNIQUE indexes that include `valid_to` (`idx_kv_hash`,
   `idx_vector_hash`, `idx_kv_scope_user_key`, `idx_kb_scope_path`) never
