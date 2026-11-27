@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ThinkInAIXYZ/go-mcp/protocol"
+	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
 )
 
 // Remember tool definitions
@@ -95,7 +96,7 @@ func (tm *ToolManager) lastToRememberHandler(ctx context.Context, request *proto
 	}
 
 	// 5. Get the 5 most recent documents from knowledge base
-	recentDocs, err := tm.getRecentDocuments(ctx, 5)
+	recentDocs, err := tm.getRecentDocuments(ctx, recentDocumentLimit)
 	if err == nil && len(recentDocs) > 0 {
 		result["recent_documents"] = recentDocs
 	}
@@ -113,95 +114,47 @@ func (tm *ToolManager) lastToRememberHandler(ctx context.Context, request *proto
 	}, false), nil
 }
 
-// Helper function to get recent graph entities
+// recentEntityLimit and recentDocumentLimit are the sizes of the two recent
+// lists last_to_remember returns.
+const (
+	recentEntityLimit   = 10
+	recentDocumentLimit = 5
+)
+
+// getRecentGraphEntities returns the most recently updated entities the caller
+// can see. userID is the legacy label the tool still accepts: the storage
+// consults it only when the call carries no principal, so it can narrow the
+// legacy path to that label's scopes but never widen what a principal reads.
 func (tm *ToolManager) getRecentGraphEntities(ctx context.Context, userID string) ([]map[string]interface{}, error) {
-	// Query recent entities from the graph
-	query := `SELECT id, type, name, properties, created_at, updated_at
-	          FROM entities
-	          WHERE user_id = $user_id
-	          ORDER BY updated_at DESC
-	          LIMIT 10`
-
-	params := map[string]interface{}{
-		"user_id": userID,
+	lister, ok := tm.storage.(storage.RecentActivityLister)
+	if !ok {
+		return nil, fmt.Errorf("storage does not support listing recent activity")
 	}
-
-	// We need to access the underlying SurrealDB storage to execute custom queries
-	// This is a simplified approach - in production you might want to add a method to the Storage interface
-	result, err := tm.executeCustomQuery(ctx, query, params)
+	entities, err := lister.ListRecentEntities(ctx, userID, recentEntityLimit)
 	if err != nil {
 		return nil, err
 	}
 
-	return result, nil
+	out := make([]map[string]interface{}, 0, len(entities))
+	for _, e := range entities {
+		out = append(out, map[string]interface{}{
+			"id":         e.ID,
+			"type":       e.Type,
+			"name":       e.Name,
+			"properties": e.Properties,
+			"created_at": e.CreatedAt.Format(time.RFC3339),
+			"updated_at": e.UpdatedAt.Format(time.RFC3339),
+		})
+	}
+	return out, nil
 }
 
-// Helper function to get recent documents
+// getRecentDocuments returns the file paths of the most recently updated live
+// knowledge base rows the caller can see.
 func (tm *ToolManager) getRecentDocuments(ctx context.Context, limit int) ([]string, error) {
-	// Query recent documents from the knowledge base
-	query := fmt.Sprintf(`SELECT file_path, created_at, updated_at
-	                      FROM knowledge_base
-	                      ORDER BY updated_at DESC
-	                      LIMIT %d`, limit)
-
-	result, err := tm.executeCustomQuery(ctx, query, nil)
-	if err != nil {
-		return nil, err
+	lister, ok := tm.storage.(storage.RecentActivityLister)
+	if !ok {
+		return nil, fmt.Errorf("storage does not support listing recent activity")
 	}
-
-	// Extract just the file paths
-	filePaths := make([]string, 0, len(result))
-	for _, doc := range result {
-		if filePath, ok := doc["file_path"].(string); ok {
-			filePaths = append(filePaths, filePath)
-		}
-	}
-
-	return filePaths, nil
-}
-
-// Helper function to execute custom queries
-// This is a workaround since we don't have direct access to query methods
-// In a production environment, you'd want to add these methods to the Storage interface
-func (tm *ToolManager) executeCustomQuery(ctx context.Context, query string, params map[string]interface{}) ([]map[string]interface{}, error) {
-	// This is a placeholder - we'll need to check if the storage implementation
-	// exposes a query method or if we need to add one to the interface
-
-	// For now, return an empty result to avoid compilation errors
-	// The actual implementation would depend on accessing the underlying storage
-
-	// Try to do a type assertion to see if we can access the query method
-	type querier interface {
-		Query(ctx context.Context, query string, params map[string]interface{}) ([]map[string]interface{}, error)
-	}
-
-	if q, ok := tm.storage.(querier); ok {
-		return q.Query(ctx, query, params)
-	}
-
-	// Return empty result if we can't query
-	return []map[string]interface{}{}, nil
-}
-
-// Additional helper to format entity info for YAML output
-func formatEntityInfo(entities []map[string]interface{}) []map[string]interface{} {
-	formatted := make([]map[string]interface{}, 0, len(entities))
-	for _, entity := range entities {
-		info := make(map[string]interface{})
-		if id, ok := entity["id"]; ok {
-			info["id"] = id
-		}
-		if entityType, ok := entity["type"]; ok {
-			info["type"] = entityType
-		}
-		if name, ok := entity["name"]; ok {
-			info["name"] = name
-		}
-		// Only include non-empty properties
-		if props, ok := entity["properties"].(map[string]interface{}); ok && len(props) > 0 {
-			info["properties"] = props
-		}
-		formatted = append(formatted, info)
-	}
-	return formatted
+	return lister.ListRecentDocumentPaths(ctx, limit)
 }

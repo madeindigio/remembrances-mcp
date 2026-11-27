@@ -112,6 +112,21 @@
     `(org_id, scope, user_id, key, valid_to)`: one live row per key in a scope,
     any number of invalidated ones. Fresh stores get it from v14, existing ones
     at startup
+* **mcp:** The code tools and `last_to_remember` no longer read or edit other
+  orgs' data (ALCH-T-0104)
+  - `code_replace_symbol`, `code_insert_after_symbol`,
+    `code_insert_before_symbol` and `code_delete_symbol` resolve the symbol and
+    its project under the caller's tenancy before touching a file; another
+    org's symbol id answers exactly like one that does not exist
+  - `code_find_symbol`, `code_search_pattern`, `code_find_references` and
+    `code_list_projects` return only the caller's org and readable scopes;
+    `code_list_projects` no longer exposes the tenancy columns
+  - `last_to_remember` lists recent entities and documents of the caller's
+    scopes only, live rows only; `user_id` is a legacy label and never widens
+    what a principal reads, and entity `type` now carries the entity type
+  - the tools use the new scoped `storage.CodeSymbolLookup` and
+    `storage.RecentActivityLister` interfaces; a test fails the build on any
+    new call to the raw `Storage.Query` from `pkg/mcp_tools` or `modules/`
 * **transport:** `/health` answered 200 to every method, including POST and
   DELETE. It answers GET and replies 405 with an `Allow` header otherwise.
 

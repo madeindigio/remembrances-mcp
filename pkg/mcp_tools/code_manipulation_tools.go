@@ -121,49 +121,57 @@ type symbolInfo struct {
 	AbsolutePath string
 }
 
-// resolveSymbol finds a symbol by ID or name_path
+// errSymbolNotFound is the one answer for a symbol the caller cannot edit,
+// whether it does not exist or belongs to another tenant: the two must be
+// indistinguishable.
+var errSymbolNotFound = fmt.Errorf("symbol not found")
+
+// resolveSymbol finds a symbol by ID or name_path, under the caller's tenancy.
+//
+// Both the symbol and its project are resolved through the scoped storage
+// methods, and the symbol must belong to the project the caller named, so a
+// file is only ever edited when the caller can see the symbol, the project and
+// the project root the path is joined to. A symbol of another org answers
+// exactly like one that does not exist.
 func (cmtm *CodeManipulationToolManager) resolveSymbol(ctx context.Context, projectID, symbolID, namePath, relativePath string) (*symbolInfo, error) {
-	codeStorage, ok := cmtm.storage.(interface {
-		Query(ctx context.Context, query string, params map[string]interface{}) ([]map[string]interface{}, error)
+	lookup, ok := cmtm.storage.(storage.CodeSymbolLookup)
+	if !ok {
+		return nil, fmt.Errorf("storage does not support code operations")
+	}
+	projects, ok := cmtm.storage.(interface {
 		GetCodeProject(ctx context.Context, projectID string) (*storage.CodeProject, error)
 	})
 	if !ok {
 		return nil, fmt.Errorf("storage does not support code operations")
 	}
 
-	var query string
-	params := map[string]interface{}{"project_id": projectID}
-
-	if symbolID != "" {
-		// Query by ID
-		query = `SELECT * FROM $symbol_id;`
-		params["symbol_id"] = symbolID
-	} else if namePath != "" && relativePath != "" {
-		// Query by name_path and file_path
-		query = `SELECT * FROM code_symbols WHERE project_id = $project_id AND name_path = $name_path AND file_path = $file_path LIMIT 1;`
-		params["name_path"] = namePath
-		params["file_path"] = relativePath
-	} else if namePath != "" {
-		// Query by name_path only (may return multiple)
-		query = `SELECT * FROM code_symbols WHERE project_id = $project_id AND name_path = $name_path LIMIT 1;`
-		params["name_path"] = namePath
-	} else {
+	var sym *storage.CodeSymbol
+	switch {
+	case symbolID != "":
+		found, err := lookup.GetCodeSymbolByID(ctx, projectID, symbolID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to query symbol: %w", err)
+		}
+		sym = found
+	case namePath != "":
+		q := storage.CodeSymbolQuery{ProjectID: projectID, NamePath: namePath, FilePath: relativePath, Limit: 1}
+		found, err := lookup.FindCodeSymbols(ctx, q)
+		if err != nil {
+			return nil, fmt.Errorf("failed to query symbol: %w", err)
+		}
+		if len(found) > 0 {
+			sym = &found[0]
+		}
+	default:
 		return nil, fmt.Errorf("either symbol_id or name_path is required")
 	}
 
-	results, err := codeStorage.Query(ctx, query, params)
-	if err != nil {
-		return nil, fmt.Errorf("failed to query symbol: %w", err)
+	if sym == nil || sym.ProjectID != projectID {
+		return nil, errSymbolNotFound
 	}
-
-	if len(results) == 0 {
-		return nil, fmt.Errorf("symbol not found")
-	}
-
-	r := results[0]
 
 	// Get project to find root path
-	project, err := codeStorage.GetCodeProject(ctx, projectID)
+	project, err := projects.GetCodeProject(ctx, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get project: %w", err)
 	}
@@ -171,37 +179,17 @@ func (cmtm *CodeManipulationToolManager) resolveSymbol(ctx context.Context, proj
 		return nil, fmt.Errorf("project not found: %s", projectID)
 	}
 
-	filePath, _ := r["file_path"].(string)
-	absPath := filepath.Join(project.RootPath, filePath)
-
-	// Extract byte positions. They are float64 on the embedded path and
-	// int64 on the remote one; a position that does not decode must fail
-	// here, because a silent 0 would make the edit rewrite the file from
-	// its first byte.
-	var pos [4]int
-	for i, field := range []string{"start_byte", "end_byte", "start_line", "end_line"} {
-		n, err := storage.ToInt(r[field])
-		if err != nil {
-			return nil, fmt.Errorf("symbol %v: %s: %w", r["id"], field, err)
-		}
-		pos[i] = n
-	}
-	startByte, endByte, startLine, endLine := pos[0], pos[1], pos[2], pos[3]
-	id, _ := r["id"].(string)
-	namePathVal, _ := r["name_path"].(string)
-	lang, _ := r["language"].(string)
-
 	return &symbolInfo{
-		ID:           id,
+		ID:           sym.ID,
 		ProjectID:    projectID,
-		FilePath:     filePath,
-		NamePath:     namePathVal,
-		StartByte:    startByte,
-		EndByte:      endByte,
-		StartLine:    startLine,
-		EndLine:      endLine,
-		Language:     treesitter.Language(lang),
-		AbsolutePath: absPath,
+		FilePath:     sym.FilePath,
+		NamePath:     sym.NamePath,
+		StartByte:    sym.StartByte,
+		EndByte:      sym.EndByte,
+		StartLine:    sym.StartLine,
+		EndLine:      sym.EndLine,
+		Language:     sym.Language,
+		AbsolutePath: filepath.Join(project.RootPath, sym.FilePath),
 	}, nil
 }
 

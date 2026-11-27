@@ -234,8 +234,19 @@ func (ctm *CodeToolManager) codeIndexStatusHandler(ctx context.Context, req *pro
 }
 
 func (ctm *CodeToolManager) codeListProjectsHandler(ctx context.Context, req *protocol.CallToolRequest) (*protocol.CallToolResult, error) {
-	// Query code projects directly from storage
-	results, err := ctm.storage.Query(ctx, "SELECT * FROM code_projects ORDER BY name ASC;", nil)
+	// List the projects the caller can see. The raw query this replaces had
+	// no tenant predicate and listed every org's projects.
+	lister, ok := ctm.storage.(interface {
+		ListCodeProjects(ctx context.Context) ([]storage.CodeProject, error)
+	})
+	if !ok {
+		return nil, fmt.Errorf("storage does not support code operations")
+	}
+	projects, err := lister.ListCodeProjects(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list projects: %w", err)
+	}
+	results, err := codeProjectRecords(projects)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list projects: %w", err)
 	}
@@ -448,4 +459,19 @@ func (ctm *CodeToolManager) codeGetFileSymbolsHandler(ctx context.Context, req *
 	return protocol.NewCallToolResult([]protocol.Content{
 		&protocol.TextContent{Type: "text", Text: MarshalTOON(result)},
 	}, false), nil
+}
+
+// codeProjectRecords renders projects as the generic records the listing has
+// always returned, through their JSON form so the field names stay the
+// storage's own.
+func codeProjectRecords(projects []storage.CodeProject) ([]map[string]interface{}, error) {
+	raw, err := json.Marshal(projects)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]map[string]interface{}, 0, len(projects))
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
