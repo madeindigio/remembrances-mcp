@@ -83,3 +83,48 @@ func TestABusySlotIsReportedOnlyForTheCallersOwnProject(t *testing.T) {
 		t.Errorf("org a's watch was disturbed: %q", got)
 	}
 }
+
+// TestActivatingByNameThenByIDLeavesOneWatcher: the comparison with the
+// active watch uses the resolved id, so naming a project one way and then
+// the other never starts a second watcher, and switching projects stops the
+// previous one with its fsnotify handles closed.
+func TestActivatingByNameThenByIDLeavesOneWatcher(t *testing.T) {
+	requirePrincipalOn(t)
+	st := newByIDStorage()
+	st.add("org:acme", watchedProject(t, "proj_1", "projname"))
+	st.add("org:acme", watchedProject(t, "proj_2", "zzzzzzzzzz"))
+	wm := NewWatcherManager(NewIndexer(st, nil, DefaultIndexerConfig()), st)
+	t.Cleanup(func() { _ = wm.Stop() })
+	alice := principal.NewContext(context.Background(), testPrincipal())
+
+	if _, _, err := wm.ActivateProject(alice, "projname"); err != nil {
+		t.Fatalf("activate by name: %v", err)
+	}
+	first := wm.activeWatcher
+	if first == nil || wm.activeProject != "proj_1" {
+		t.Fatalf("activation by name did not resolve to proj_1: %q", wm.activeProject)
+	}
+	if _, prev, err := wm.ActivateProject(alice, "proj_1"); err != nil || prev != "" {
+		t.Fatalf("activate by id: prev=%q err=%v", prev, err)
+	}
+	if wm.activeWatcher != first || first.Stopped() {
+		t.Fatal("activating the same project by id started a second watcher")
+	}
+	// And the other way round: by id first, then by name.
+	if _, _, err := wm.ActivateProject(alice, "projname"); err != nil {
+		t.Fatalf("activate by name again: %v", err)
+	}
+	if wm.activeWatcher != first || first.Stopped() {
+		t.Fatal("activating the same project by name started a second watcher")
+	}
+
+	if _, prev, err := wm.ActivateProject(alice, "proj_2"); err != nil || prev != "proj_1" {
+		t.Fatalf("switch: prev=%q err=%v", prev, err)
+	}
+	if !first.Stopped() || len(first.watcher.WatchList()) != 0 {
+		t.Errorf("the previous watcher is still running: stopped=%v watching=%v", first.Stopped(), first.watcher.WatchList())
+	}
+	if wm.activeWatcher == nil || wm.activeWatcher == first || wm.activeWatcher.Stopped() {
+		t.Error("the switch did not leave exactly one running watcher")
+	}
+}

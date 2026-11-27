@@ -215,8 +215,10 @@ func (wm *WatcherManager) takeSlot(ctx context.Context, requested string) (*Code
 		return nil, projectID, "", nil // Already active
 	}
 
-	// Deactivate current watcher if different project
-	if wm.activeWatcher != nil && wm.activeProject != projectID {
+	// Stop the caller's current watcher before a new one replaces it. The
+	// same project was answered above, so this is always a switch; the
+	// condition is unconditional so that no path can leave two watchers.
+	if wm.activeWatcher != nil {
 		previousProject = wm.activeProject
 		wm.activeWatcher.Stop()
 		// Update the previous project's watcher status
