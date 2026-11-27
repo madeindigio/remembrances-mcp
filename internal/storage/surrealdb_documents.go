@@ -289,3 +289,37 @@ func (s *SurrealDBStorage) SaveDocumentChunks(ctx context.Context, filePath stri
 
 	return nil
 }
+
+// ListRecentDocumentPaths returns the file paths of the most recently updated
+// live knowledge base rows the caller can see, newest first. A chunked
+// document contributes one path per chunk, exactly as the rows are stored.
+func (s *SurrealDBStorage) ListRecentDocumentPaths(ctx context.Context, limit int) ([]string, error) {
+	t, err := s.scope(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	if limit <= 0 {
+		limit = 5
+	}
+
+	query := fmt.Sprintf("SELECT file_path, updated_at FROM knowledge_base %s ORDER BY updated_at DESC LIMIT %d",
+		t.where(), limit)
+	result, err := s.query(ctx, query, t.params(nil))
+	if err != nil {
+		return nil, fmt.Errorf("failed to list recent documents: %w", err)
+	}
+	if result == nil || len(*result) == 0 {
+		return nil, nil
+	}
+	queryResult := (*result)[0]
+	if queryResult.Status != "OK" {
+		return nil, nil
+	}
+	paths := make([]string, 0, len(queryResult.Result))
+	for _, row := range queryResult.Result {
+		if p := getString(row, "file_path"); p != "" {
+			paths = append(paths, p)
+		}
+	}
+	return paths, nil
+}

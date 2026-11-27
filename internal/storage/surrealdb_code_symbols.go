@@ -324,3 +324,155 @@ func (s *SurrealDBStorage) DeleteSymbolsByFile(ctx context.Context, projectID, f
 	_, err = s.query(ctx, query, params)
 	return err
 }
+
+// codeSymbolIDPrefix is the table part every code symbol record id carries.
+// A caller-supplied id naming any other table cannot be a code symbol, and is
+// answered as not found before it reaches type::record().
+const codeSymbolIDPrefix = "code_symbols:"
+
+// maxCodeSymbolQueryLimit bounds FindCodeSymbols. The MCP tools ask for at
+// most a few hundred rows; the bound keeps a caller-supplied limit from
+// turning one tool call into a dump of the table.
+const maxCodeSymbolQueryLimit = 1000
+
+// GetCodeSymbolByID returns the symbol with the given record id, provided it
+// belongs to projectID and lives in a scope of the caller's org that the
+// caller may read. A symbol of another org, of another scope, of another
+// project or one that does not exist are all the same answer: nil, nil. The
+// caller cannot tell them apart, which is the point.
+func (s *SurrealDBStorage) GetCodeSymbolByID(ctx context.Context, projectID, symbolID string) (*CodeSymbol, error) {
+	t, err := s.scope(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	if !strings.HasPrefix(symbolID, codeSymbolIDPrefix) || len(symbolID) == len(codeSymbolIDPrefix) {
+		return nil, nil
+	}
+
+	query := fmt.Sprintf("SELECT * FROM code_symbols %s LIMIT 1;",
+		t.where("id = type::record($symbol_id)", "project_id = $project_id"))
+	params := t.params(map[string]interface{}{
+		"symbol_id":  symbolID,
+		"project_id": projectID,
+	})
+
+	result, err := s.query(ctx, query, params)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get symbol: %w", err)
+	}
+
+	symbols, err := decodeResult[CodeSymbol](result)
+	if err != nil {
+		return nil, fmt.Errorf("failed to decode symbol: %w", err)
+	}
+	if len(symbols) == 0 {
+		return nil, nil
+	}
+	return &symbols[0], nil
+}
+
+// CodeSymbolQuery selects symbols of one project. Every non-zero field adds a
+// condition; they are ANDed after the tenant predicate. ProjectID is required.
+type CodeSymbolQuery struct {
+	ProjectID string
+
+	// Name matches the symbol name exactly; NameContains as a substring.
+	// ExcludeName drops symbols with exactly this name.
+	Name         string
+	NameContains string
+	ExcludeName  string
+
+	// NamePath matches the name path exactly; NamePathContains as a
+	// substring.
+	NamePath         string
+	NamePathContains string
+
+	// FilePath matches the file path exactly; FilePathContains as a
+	// substring.
+	FilePath         string
+	FilePathContains string
+
+	// SourceContains requires the source code to contain this text.
+	// RequireSource requires the symbol to carry source code at all.
+	SourceContains string
+	RequireSource  bool
+
+	// Languages and IncludeKinds restrict to these values; ExcludeKinds
+	// drops these symbol types.
+	Languages    []string
+	IncludeKinds []string
+	ExcludeKinds []string
+
+	// Limit bounds the result. Zero or less means the maximum.
+	Limit int
+}
+
+// FindCodeSymbols returns the symbols matching q in the caller's visible
+// scopes, ordered by file path and start line. It is the scoped replacement
+// for the raw code_symbols queries the MCP tools used to build by hand.
+func (s *SurrealDBStorage) FindCodeSymbols(ctx context.Context, q CodeSymbolQuery) ([]CodeSymbol, error) {
+	t, err := s.scope(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(q.ProjectID) == "" {
+		return nil, fmt.Errorf("project_id is required")
+	}
+
+	conditions := []string{"project_id = $project_id"}
+	own := map[string]interface{}{"project_id": q.ProjectID}
+	add := func(cond, name string, value interface{}) {
+		conditions = append(conditions, cond)
+		own[name] = value
+	}
+	if q.Name != "" {
+		add("name = $name", "name", q.Name)
+	}
+	if q.NameContains != "" {
+		add("name CONTAINS $name_contains", "name_contains", q.NameContains)
+	}
+	if q.ExcludeName != "" {
+		add("name != $exclude_name", "exclude_name", q.ExcludeName)
+	}
+	if q.NamePath != "" {
+		add("name_path = $name_path", "name_path", q.NamePath)
+	}
+	if q.NamePathContains != "" {
+		add("name_path CONTAINS $name_path_contains", "name_path_contains", q.NamePathContains)
+	}
+	if q.FilePath != "" {
+		add("file_path = $file_path", "file_path", q.FilePath)
+	}
+	if q.FilePathContains != "" {
+		add("file_path CONTAINS $file_path_contains", "file_path_contains", q.FilePathContains)
+	}
+	if q.RequireSource || q.SourceContains != "" {
+		conditions = append(conditions, "source_code != NONE")
+	}
+	if q.SourceContains != "" {
+		add("source_code CONTAINS $source_contains", "source_contains", q.SourceContains)
+	}
+	if len(q.Languages) > 0 {
+		add("language IN $languages", "languages", q.Languages)
+	}
+	if len(q.IncludeKinds) > 0 {
+		add("symbol_type IN $include_kinds", "include_kinds", q.IncludeKinds)
+	}
+	if len(q.ExcludeKinds) > 0 {
+		add("symbol_type NOT IN $exclude_kinds", "exclude_kinds", q.ExcludeKinds)
+	}
+
+	limit := q.Limit
+	if limit <= 0 || limit > maxCodeSymbolQueryLimit {
+		limit = maxCodeSymbolQueryLimit
+	}
+
+	query := fmt.Sprintf("SELECT * FROM code_symbols %s ORDER BY file_path ASC, start_line ASC LIMIT %d;",
+		t.where(conditions...), limit)
+
+	result, err := s.query(ctx, query, t.params(own))
+	if err != nil {
+		return nil, fmt.Errorf("failed to find symbols: %w", err)
+	}
+	return decodeResult[CodeSymbol](result)
+}
