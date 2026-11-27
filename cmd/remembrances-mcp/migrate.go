@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"time"
 
@@ -26,6 +27,8 @@ func runSubcommand(ctx context.Context) (handled bool, exitCode int) {
 		return true, runMigrateV3(ctx, os.Args[2:])
 	case "migrate":
 		return true, runMigrate(ctx, os.Args[2:])
+	case "repair-v13":
+		return true, runRepairV13(ctx, os.Args[2:], os.Stdin, os.Stdout, os.Stderr)
 	default:
 		return false, 0
 	}
@@ -132,6 +135,12 @@ func runMigrate(ctx context.Context, args []string) int {
 		for uid, slug := range report.LegacyUsers {
 			fmt.Printf("  %-32s -> app_user:legacy_%s\n", uid, slug)
 		}
+		if len(report.Quarantined) > 0 {
+			fmt.Println("legacy user_id labels left untouched (quarantined):")
+			for uid, reason := range report.Quarantined {
+				fmt.Printf("  %-32s %s\n", uid, reason)
+			}
+		}
 		fmt.Println("rows to backfill per table:")
 		for table, n := range report.RowsPerTable {
 			fmt.Printf("  %-24s %d\n", table, n)
@@ -150,8 +159,30 @@ func runMigrate(ctx context.Context, args []string) int {
 		return 1
 	}
 	fmt.Printf("Schema is at version %d.\n", storage.TargetSchemaVersion)
+	if code := degradedExit(os.Stderr); code != 0 {
+		return code
+	}
 	if *backup != "" {
 		fmt.Printf("If you need to roll back, restore the backup at %s: there is no v13 to v12 path.\n", *backup)
 	}
 	return 0
+}
+
+// degradedExit reports a startup repair that failed during the migration.
+// The server serves on in that case, but an operator running migrate asked
+// whether the store is right, so the command says no and exits 1. Only the
+// fixed codes are printed; the details are in the ERROR log above them.
+func degradedExit(w io.Writer) int {
+	codes := storage.DegradedReason()
+	if codes == "" {
+		return 0
+	}
+	if codes == storage.DegradedV13RepairNeeded {
+		// The migration itself is done; the hidden memories are a separate,
+		// operator-run step.
+		fmt.Fprintln(w, storage.StartupNotice())
+		return 0
+	}
+	fmt.Fprintf(w, "degraded: %s\nA startup repair failed; the details are in the log above. The store is not fully repaired.\n", codes)
+	return 1
 }

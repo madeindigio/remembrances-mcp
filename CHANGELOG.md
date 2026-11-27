@@ -53,8 +53,117 @@
 
 ### Fixes
 
+* **storage:** Memories hidden by the v13 upgrade can be recovered with
+  `remembrances-mcp repair-v13`
+  - the v13 data phase shipped in v2.4.0 attributed at most one batch per
+    table pass, so after upgrading from v12 or earlier, memories beyond the
+    first 5000 per user and table (and every legacy memory on the remote
+    SurrealDB backend, where row counts read as zero) kept no org or scope and
+    every tenancy filter hid them. They were never deleted
+  - **what to do after upgrading:** if the server prints "N hidden rows found
+    from an older version: run remembrances-mcp repair-v13 --dry-run" (with
+    " (Q need manual attention)" when some belong to quarantined labels) (it
+    also appears in the MCP server instructions, and `/health` reports
+    `{"status":"degraded: v13-repair-needed"}` with HTTP 200), stop every
+    server that writes to the datastore (embedded or remote; a repair with
+    servers running is not supported), run `remembrances-mcp repair-v13
+    --dry-run` with the same datastore flags to see what would be recovered,
+    then `remembrances-mcp repair-v13` (or `--yes` in a script) to apply it,
+    and start the servers again. See "Recovering hidden memories after
+    v2.4.0" in the README. If the server prints "Could not check for hidden
+    memories; see the log" (`v13-repair-check-failed`), the dry run with
+    `--verbose` shows why
+  - what the server writes about this (stderr, logs, `/health`, MCP
+    instructions) carries counts and fixed codes only, never legacy labels,
+    subjects, org ids or record ids; only the operator's `repair-v13` plan on
+    stdout names labels, and `--verbose` prints a failure's full error
+  - startup only detects: a handful of read-only probes, and it writes
+    nothing. The repair attributes each hidden row to the legacy scope v13
+    would have given it (personal to its old `user_id`, or org-wide when it
+    had none), deduplicates vectors, and rebuilds `idx_kv_hash` and
+    `idx_vector_hash` when they are missing
+  - recovered rows get versions from the change feed sequence, so feed
+    consumers receive them, and keep their own `updated_at`. A recovered fact
+    or document whose key or path was saved again while it was hidden is
+    superseded by the newer save
+  - only rows created before the first repair run are swept (that time, and
+    the repair's progress, are kept in `schema_version:repair_v13`, so an
+    interrupted run is finished by the next one). One process repairs at a
+    time; another gets "retry later" (exit 3, as does a store in use by a
+    server; 2 is bad flags, 1 a failure or refusal). Existing legacy principals are
+    never overwritten; a `user_id` whose slug collides with another, or whose
+    legacy principal id is now taken by something else, is left untouched and
+    reported, and everyone else is repaired
+  - a repair run that fails exits 1 and can simply be run again
+  - the v13 migration itself now loops until every row is attributed and
+    fails, before the version bump, if any row is left without an org
+  - facts are never deduplicated: the fact content hash covers the value
+    only, so two different keys holding the same value are two facts and both
+    stay live. Only vector memories are deduplicated, per org and scope. The
+    value-only fact hash, and the `idx_kv_hash` uniqueness built on it, are
+    being revisited after v1
+* **storage:** Saving the same fact key a second time no longer fails
+  - the v1 index `idx_kv_user_key` was unique on `(user_id, key)` across the
+    whole datastore, and the invalidated row an update leaves behind kept the
+    pair, so the second `save_fact` of any key failed with "Database index
+    `idx_kv_user_key` already contains ..."; one org's key also blocked
+    another org's
+  - it is replaced by `idx_kv_scope_user_key` on
+    `(org_id, scope, user_id, key, valid_to)`: one live row per key in a scope,
+    any number of invalidated ones. Fresh stores get it from v14, existing ones
+    at startup
 * **transport:** `/health` answered 200 to every method, including POST and
   DELETE. It answers GET and replies 405 with an `Allow` header otherwise.
+
+### Known issues
+
+* **storage:** General storage logging outside the v13 repair, migration and
+  detection paths still writes identifiers (post-v1 follow-up):
+  `surrealdb_events.go:92`, `surrealdb_facts.go:62` and `:130`,
+  `surrealdb_vectors.go:62` and `:155`, `surrealdb_schema.go` ("Could not
+  check if schema_version table exists") and
+  `surrealdb_hybrid.go:31` log a user_id or an error text that can carry ids.
+  The repair, migration and detection paths, and the result decoder and
+  normaliser they read through, log counts and fixed codes only
+
+* **storage:** The startup repair never recovers a row without an org that was
+  created after its cutoff (the first start of this release). No binary can
+  write one to a migrated store: from v13 on, `org_id` is a required
+  `record<org>` and the engine refuses a write that omits it, sets it to NONE
+  or unsets it, whatever binary sends it. Only restoring a pre-v13 backup over
+  the store, or changing its schema by hand, could produce one. Such rows are
+  counted, logged at WARN and left alone. Do not run a binary older than
+  v2.4.0 against a migrated store: it does not know the tenant columns, so
+  every write it makes is refused
+* **storage:** Recovered rows always land in `org:legacy`, whatever its name or
+  status. The core does not gate reads on org status, so a suspended legacy
+  org does not hide them; the repair logs a WARN when it reuses an
+  `org:legacy` whose name or status is not v13's
+* **storage:** No row can have an org but no scope: the v2.4.0 backfill set
+  both in one statement, and from v13 on the engine refuses a write with
+  either missing. Rows without an org created after the repair's cutoff are
+  likewise unreachable; the dry run still counts them, nothing else reports
+  them
+* **cmd:** `repair-v13` does not support running while servers write to the
+  datastore, embedded or remote; stop them first (the prompt and `--help`
+  say so)
+* **storage:** A fact saved again under the same key in a different scope is a
+  different fact by design, so the repair does not reconcile facts across
+  scopes
+* **storage:** Live duplicate vectors that predate the repair, on a store whose
+  content hash index is present, are not deduplicated (follow-up; no recovery
+  means no new duplicates)
+* **cmd:** `migrate --backup` only prints guidance to take a backup with
+  `surreal export`; it does not take one (pre-existing, follow-up after v1)
+
+* **storage:** UNIQUE indexes that include `valid_to` (`idx_kv_hash`,
+  `idx_vector_hash`, `idx_kv_scope_user_key`, `idx_kb_scope_path`) never
+  refuse two live rows: SurrealDB 3.2 exempts a row from a UNIQUE index when
+  any indexed field is NONE, and a live row's `valid_to` is NONE. The shape
+  dates from v14 on main. Facts stay protected by `save_fact`, which
+  invalidates the live row before it creates the new one; vector duplicates
+  are only collapsed by the dedup pass. The fix proposed for after v1 is a
+  non-NONE live marker in the index key in place of `valid_to`
 
 ## [v1.18.0](https://github.com-josedigio/madeindigio/remembrances-mcp/compare/v1.17.3...v1.18.0) (2026-01-23)
 

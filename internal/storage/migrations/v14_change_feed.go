@@ -64,6 +64,16 @@ func v14Statements() []SchemaElement {
 		},
 	}
 
+	// Known issue, deferred past v1: SurrealDB 3.2 exempts a row from a
+	// UNIQUE index when any indexed field is NONE, and a live row's valid_to
+	// is NONE, so every index below that ends in valid_to (the two hash
+	// indexes, idx_kv_scope_user_key, idx_kb_scope_path) refuses duplicate
+	// tombstones with the same valid_to but never two live rows. The proposed
+	// fix is a non-NONE live marker in the key in place of valid_to, for
+	// example a `live` field that is true while valid_to is NONE and the row
+	// id once it is invalidated. Facts stay protected meanwhile by SaveFact's
+	// invalidate-then-create.
+	//
 	// The v13 index was UNIQUE (org_id, scope, content_hash). Soft deletion is
 	// the rule everywhere (invalidate, never delete), so a tombstone keeps its
 	// content_hash and would permanently block storing that content in that
@@ -85,6 +95,19 @@ func v14Statements() []SchemaElement {
 			},
 		)
 	}
+
+	// The v1 fact index was UNIQUE (user_id, key) across the whole datastore.
+	// A fact update invalidates the live row and creates a new one, and the
+	// tombstone kept the (user_id, key) pair, so the second save of any key
+	// failed; it also made one org's fact block another org's. The
+	// replacement is scoped by tenant and, like the hash indexes above, keeps
+	// exactly one live row per key. It is defined before the old one goes so
+	// the key is never unconstrained. Stores already past v14 get the same
+	// pair from RepairFactIndex at startup.
+	out = append(out,
+		SchemaElement{Type: "index", Statement: FactIndexStatement, OnTable: "kv_memories"},
+		SchemaElement{Type: "index", Statement: `REMOVE INDEX IF EXISTS ` + LegacyFactIndex + ` ON kv_memories;`, OnTable: "kv_memories"},
+	)
 
 	// knowledge_base uniqueness needs the same treatment for the same reason:
 	// v13 made it UNIQUE (org_id, scope, file_path), and re-saving a document

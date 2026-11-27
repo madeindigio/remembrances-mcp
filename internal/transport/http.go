@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -90,7 +91,7 @@ func coreEndpoints() []coreEndpoint {
 				MuxPath:        "/health",
 				OperationID:    "getHealth",
 				Summary:        "Liveness probe",
-				Description:    "Returns 200 with {\"status\":\"ok\"} while the process is serving. It does not check the datastore, so it is a liveness probe and not a readiness one.",
+				Description:    "Returns 200 with {\"status\":\"ok\"} while the process is serving, or {\"status\":\"degraded: <codes>\"} when startup found something an operator must act on and the process serves anyway: v13-repair-needed (hidden memories detected; run remembrances-mcp repair-v13 --dry-run), v13-repair-check-failed (the check for them failed) or fact-index-repair (the automatic fact index re-cut failed), comma separated. Counts and details are in the server log. It does not check the datastore, so it is a liveness probe and not a readiness one.",
 				Tag:            "core",
 				Source:         SourceCore,
 				ResponseSchema: "HealthResponse",
@@ -118,9 +119,19 @@ func (h *HTTPTransport) handleHealth(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	// What startup detected (hidden memories, a failed check, a failed fact
+	// index re-cut) does not stop the server, so it is reported here as
+	// degraded with a 200: the process is alive and serving, and a liveness
+	// probe must not restart it over a data condition.
+	// Only fixed codes ever reach this unauthenticated endpoint; the details
+	// of a failed repair are in the ERROR log.
+	status := "ok"
+	if codes := storage.DegradedReason(); codes != "" {
+		status = "degraded: " + codes
+	}
 	w.Header().Set(headerContentType, contentTypeJSON)
 	w.WriteHeader(http.StatusOK)
-	if err := json.NewEncoder(w).Encode(map[string]string{"status": "ok"}); err != nil {
+	if err := json.NewEncoder(w).Encode(map[string]string{"status": status}); err != nil {
 		slog.Error("failed to encode health response", "error", err)
 	}
 }

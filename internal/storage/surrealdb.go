@@ -104,6 +104,7 @@ func (s *SurrealDBStorage) Connect(ctx context.Context) error {
 		slog.Info("Connecting to embedded SurrealDB", "url", s.config.DBPath)
 		s.embeddedDB, err = surrealembedded.NewFromURL(ctx, s.config.DBPath)
 		if err != nil {
+			s.embeddedDB = nil
 			// A 2.x datastore is refused by the 3.x engine with an opaque
 			// storage-version code. Turn it into the message that names the
 			// migration command, so an operator is not left guessing.
@@ -111,6 +112,10 @@ func (s *SurrealDBStorage) Connect(ctx context.Context) error {
 		}
 
 		if err = s.embeddedDB.Use(s.config.Namespace, s.config.Database); err != nil {
+			// Close the half-open store so a retry starts clean and does not
+			// hold the embedded lock against itself.
+			_ = s.embeddedDB.Close()
+			s.embeddedDB = nil
 			return fmt.Errorf("failed to use namespace/database: %w", wrapOutdatedStorageError(err))
 		}
 

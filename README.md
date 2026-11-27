@@ -60,6 +60,59 @@ The v13 backfill maps each legacy `user_id` onto real records
 (`org:legacy`, `app_user:legacy_<slug>`, `mem_scope:legacy_personal_<slug>`), so
 data written before the upgrade stays reachable to the same caller afterwards.
 
+## Recovering hidden memories after v2.4.0
+
+The v13 upgrade in v2.4.0 left some legacy memories without an organisation
+or scope: past the first 5000 per user and table, and every legacy memory on a
+remote SurrealDB. Every read skips such rows, so they look lost. They were
+never deleted.
+
+When this happens the server says so at startup, on stderr and at the end of
+the MCP server instructions, with the number of rows:
+
+```
+N hidden rows found from an older version: run remembrances-mcp repair-v13 --dry-run
+```
+
+followed by " (Q need manual attention)" when Q of them belong to quarantined
+labels, which the repair leaves alone.
+
+and `GET /health` answers `{"status":"degraded: v13-repair-needed"}` (HTTP
+200). Startup does not change any data, and what the server writes never
+names a user label, an org or a record. If the check itself fails, the line
+is "Could not check for hidden memories; see the log" and the code is
+`v13-repair-check-failed`; `repair-v13 --dry-run --verbose` shows why.
+To recover the memories:
+
+1. Stop every server that writes to this datastore, embedded or remote. A
+   repair while servers are running is not supported, and an embedded store
+   cannot even be opened while a server holds it.
+2. See what would be recovered. Nothing is written:
+
+   ```bash
+   remembrances-mcp repair-v13 --dry-run --db-path ./remembrances.db
+   # or, for a remote store:
+   remembrances-mcp repair-v13 --dry-run --surrealdb-url ws://host:8000 \
+     --surrealdb-user root --surrealdb-pass root \
+     --surrealdb-namespace test --surrealdb-database test
+   ```
+
+   The plan lists the rows per table and the scope each will land in. It also
+   lists the labels it will leave untouched, and the facts, documents and
+   vectors a newer save replaces. It shows counts only, never content.
+3. Apply it with the same flags, without `--dry-run`. It asks for
+   confirmation, or takes `--yes` when it is not run from a terminal.
+4. Start the server again. The notice is gone.
+
+The repair can be interrupted and run again: it resumes where it stopped.
+On failure it prints a fixed code; add `--verbose` for the full error, which
+can name labels, orgs and records. Exit codes: 0 done or nothing to do;
+1 failed or refused, no datastore at `--db-path` (a missing path, an empty
+directory or one without the engine's files), or a store that cannot be
+opened (an outdated one, for example); 2 bad flags or usage; 3 the datastore
+is in use (is the server running?) or another process is repairing (retry
+later).
+
 ## 🚀 GGUF Embeddings (NEW)
 
 Remembrances-MCP now supports loading local GGUF embedding models directly! This provides:
