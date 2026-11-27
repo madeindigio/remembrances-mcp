@@ -13,6 +13,7 @@ import (
 	"time"
 
 	embeddedlibs "github.com/madeindigio/remembrances-mcp/v2/internal/embedded"
+	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/storedetect"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/surrealembedded"
 	"github.com/surrealdb/surrealdb.go/v2"
@@ -269,20 +270,29 @@ func refuseStoreFor4x(ctx context.Context, url string) error {
 	return nil
 }
 
-// engineMajor returns the major of a SurrealDB version string such as
-// "4.0.1" or "surrealdb-3.3.5", or 0 when it has none.
-func engineMajor(version string) int {
-	v := strings.TrimPrefix(strings.TrimSpace(version), "surrealdb-")
-	v = strings.TrimPrefix(v, "v")
-	major, _, _ := strings.Cut(v, ".")
-	n := 0
-	for _, r := range major {
-		if r < '0' || r > '9' {
-			return 0
+// engineMajor returns the major of a SurrealDB version string.
+func engineMajor(version string) int { return migrations.EngineMajor(version) }
+
+// EngineVersion reports the SurrealDB version behind this connection: the
+// server's on the remote path, the linked engine's on the embedded one.
+func (s *SurrealDBStorage) EngineVersion(ctx context.Context) (string, error) {
+	if s.useEmbedded {
+		if v, ok, err := surrealembedded.EngineVersion(ctx); err == nil && ok {
+			return v, nil
 		}
-		n = n*10 + int(r-'0')
+		if s.embeddedDB == nil {
+			return "", fmt.Errorf("embedded database not initialized")
+		}
+		return s.embeddedDB.Version()
 	}
-	return n
+	if s.db == nil {
+		return "", fmt.Errorf("remote database not initialized")
+	}
+	v, err := s.db.Version(ctx)
+	if err != nil {
+		return "", err
+	}
+	return v.Version, nil
 }
 
 func expandHome(p string) string {

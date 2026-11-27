@@ -65,6 +65,7 @@ type api struct {
 	initWithOptions func(url string, options string) int32
 	lastError       func() unsafe.Pointer
 	engineVersion   func() unsafe.Pointer
+	version         func(handle int32) unsafe.Pointer
 }
 
 // initMu serialises init calls with the surreal_last_error read that follows
@@ -103,6 +104,9 @@ func ensureAPI(ctx context.Context) (*api, error) {
 		}
 		if _, err := purego.Dlsym(lib.handle, "surreal_last_error"); err == nil {
 			purego.RegisterLibFunc(&a.lastError, lib.handle, "surreal_last_error")
+		}
+		if _, err := purego.Dlsym(lib.handle, "surreal_version"); err == nil {
+			purego.RegisterLibFunc(&a.version, lib.handle, "surreal_version")
 		}
 		if _, err := purego.Dlsym(lib.handle, "surreal_engine_version"); err == nil {
 			purego.RegisterLibFunc(&a.engineVersion, lib.handle, "surreal_engine_version")
@@ -454,4 +458,24 @@ func cStringToGo(p unsafe.Pointer) string {
 		b = append(b, c)
 	}
 	return string(b)
+}
+
+// Version returns the version the open database reports (surreal_version),
+// which both the 3.x and the 4.x wrapper export.
+func (db *DB) Version() (string, error) {
+	if db == nil || db.a == nil || db.a.version == nil {
+		return "", fmt.Errorf("version is not available")
+	}
+	p := db.a.version(db.handle)
+	if p == nil {
+		return "", ErrQueryFailed
+	}
+	defer db.a.freeString(p)
+	var v struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal([]byte(cStringToGo(p)), &v); err != nil {
+		return "", fmt.Errorf("unreadable version: %w", err)
+	}
+	return v.Version, nil
 }
