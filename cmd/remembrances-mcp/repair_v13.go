@@ -1,0 +1,250 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
+	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
+)
+
+// repair-v13 exit codes.
+const (
+	repairExitOK      = 0
+	repairExitFailed  = 1 // the repair failed, was refused, or the store could not be opened
+	repairExitBusy    = 2 // another process holds the repair lease; also bad flags
+	repairUsageHeader = `Usage: remembrances-mcp repair-v13 [--dry-run] [--yes] [datastore flags]
+
+Recovers memories that v2.4.0 hid. Its v13 upgrade left some legacy rows
+without an organisation or scope, so every read skipped them. They were never
+deleted. This command attributes them to the legacy scopes v13 would have
+given them: personal to their old user_id, or org-wide when they had none.
+
+  --dry-run   print what would be repaired, per table and target scope, and
+              write nothing
+  --yes       run without asking; required when stdin is not a terminal
+
+Run it with the server stopped when the datastore is embedded: the embedded
+store allows one process at a time. It can be interrupted and run again; it
+resumes where it stopped. Exit codes: 0 done (or nothing to do), 1 failed or
+refused, 2 another process is repairing (retry later) or bad flags.
+
+Flags:
+`
+)
+
+// runRepairV13 is the repair-v13 subcommand. stdin decides whether it may
+// ask for confirmation; out and errOut receive the plan and the messages.
+func runRepairV13(ctx context.Context, args []string, stdin io.Reader, out, errOut io.Writer) int {
+	fs := flag.NewFlagSet("repair-v13", flag.ContinueOnError)
+	fs.SetOutput(errOut)
+	dbPath := fs.String("db-path", "", "embedded datastore path")
+	url := fs.String("surrealdb-url", "", "remote SurrealDB URL")
+	user := fs.String("surrealdb-user", "root", "remote SurrealDB user")
+	pass := fs.String("surrealdb-pass", "root", "remote SurrealDB password")
+	namespace := fs.String("surrealdb-namespace", "test", "SurrealDB namespace")
+	database := fs.String("surrealdb-database", "test", "SurrealDB database")
+	dimension := fs.Int("embedding-dimension", storage.DefaultEmbeddingDimension, "embedding vector width for the schema")
+	dryRun := fs.Bool("dry-run", false, "print what would be repaired and write nothing")
+	yes := fs.Bool("yes", false, "run without asking for confirmation")
+	fs.Usage = func() {
+		fmt.Fprint(errOut, repairUsageHeader)
+		fs.PrintDefaults()
+	}
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return repairExitOK
+		}
+		return repairExitBusy
+	}
+	if *dbPath == "" && *url == "" {
+		fmt.Fprintln(errOut, "either --db-path or --surrealdb-url must be provided")
+		return repairExitBusy
+	}
+	storage.SetEmbeddingDimension(*dimension)
+
+	st := storage.NewSurrealDBStorage(&storage.ConnectionConfig{
+		URL:             *url,
+		Username:        *user,
+		Password:        *pass,
+		DBPath:          *dbPath,
+		Namespace:       *namespace,
+		Database:        *database,
+		UseEmbeddedLibs: true,
+		Timeout:         30 * time.Second,
+	})
+	if err := connectWithRetry(ctx, st, *url == ""); err != nil {
+		if *url == "" {
+			fmt.Fprintf(errOut, "could not open the embedded datastore at %s: %v\n"+
+				"If a remembrances-mcp server is running against it, stop the server first: the embedded store allows one process at a time.\n",
+				*dbPath, err)
+		} else {
+			fmt.Fprintf(errOut, "could not connect to %s: %v\n", *url, err)
+		}
+		return repairExitFailed
+	}
+	defer func() { _ = st.Close() }()
+
+	version, err := st.SchemaVersion(ctx)
+	if err != nil {
+		fmt.Fprintf(errOut, "could not read the schema version: %v\n", err)
+		return repairExitFailed
+	}
+	if version < storage.TargetSchemaVersion {
+		fmt.Fprintf(errOut, "the datastore is at schema version %d; run remembrances-mcp migrate first (it brings it to %d)\n",
+			version, storage.TargetSchemaVersion)
+		return repairExitFailed
+	}
+
+	plan, err := st.PlanV13Repair(ctx)
+	if err != nil {
+		fmt.Fprintf(errOut, "could not plan the repair: %v\n", err)
+		return repairExitFailed
+	}
+	printRepairPlan(out, plan)
+	factWork := plan.FactIndexDefine || plan.FactIndexRemoveLegacy
+
+	if *dryRun {
+		fmt.Fprintln(out, "Nothing was written. Re-run without --dry-run to apply.")
+		return repairExitOK
+	}
+	if !plan.Needed() && !factWork {
+		fmt.Fprintln(out, "Nothing to repair.")
+		return repairExitOK
+	}
+	if !*yes {
+		if !isTerminal(stdin) {
+			fmt.Fprintln(errOut, "stdin is not a terminal: pass --yes to run the repair")
+			return repairExitFailed
+		}
+		fmt.Fprint(out, "Apply this repair? [y/N] ")
+		answer, _ := bufio.NewReader(stdin).ReadString('\n')
+		if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
+			fmt.Fprintln(out, "Not applied.")
+			return repairExitFailed
+		}
+	}
+
+	if factWork {
+		if _, err := migrations.RepairFactIndex(ctx, st); err != nil {
+			fmt.Fprintf(errOut, "the fact index re-cut failed: %v\n", err)
+			return repairExitFailed
+		}
+	}
+	report, err := st.RepairV13(ctx)
+	if err != nil {
+		storage.MarkDegraded(storage.DegradedV13Repair)
+		fmt.Fprintf(errOut, "the repair failed: %v\nIt can be run again: it resumes where it stopped.\n", err)
+		return repairExitFailed
+	}
+	if report.Busy {
+		fmt.Fprintln(errOut, "another process is repairing this datastore; retry later")
+		return repairExitBusy
+	}
+	recovered := 0
+	for _, n := range report.StrandedRows {
+		recovered += n
+	}
+	fmt.Fprintf(out, "Repaired: %d rows recovered, %d principals created, %d facts and %d documents superseded, %d indexes rebuilt.\n",
+		recovered, report.PrincipalsCreated, report.SupersededFacts, report.SupersededDocuments, len(report.IndexesRebuilt))
+	if len(report.Quarantined) > 0 {
+		fmt.Fprintf(out, "%d labels were left untouched (quarantined); see the plan above.\n", len(report.Quarantined))
+	}
+	return repairExitOK
+}
+
+// connectWithRetry connects, retrying an embedded open for a couple of
+// seconds: the embedded engine releases its store asynchronously after a
+// close, so a server that has just stopped can still hold it for a moment.
+func connectWithRetry(ctx context.Context, st *storage.SurrealDBStorage, embedded bool) error {
+	attempts := 1
+	if embedded {
+		attempts = 10
+	}
+	var err error
+	for i := 0; i < attempts; i++ {
+		if err = st.Connect(ctx); err == nil {
+			return nil
+		}
+		if i < attempts-1 {
+			time.Sleep(250 * time.Millisecond)
+		}
+	}
+	return err
+}
+
+// printRepairPlan prints the plan: counts, labels and table names only.
+func printRepairPlan(w io.Writer, p *migrations.V13RepairPlan) {
+	cutoff := p.Cutoff
+	if cutoff == "" {
+		cutoff = "not recorded yet (the first repair run records its start time)"
+	}
+	fmt.Fprintf(w, "v13 repair plan (rows created before %s)\n", cutoff)
+	if p.Total() == 0 {
+		fmt.Fprintln(w, "  hidden rows to recover: none")
+	} else {
+		fmt.Fprintf(w, "  hidden rows to recover: %d\n", p.Total())
+		for _, table := range p.SortedTables() {
+			for _, scope := range sortedKeys(p.Rows[table]) {
+				fmt.Fprintf(w, "    %-20s -> %-40s %d\n", table, scope, p.Rows[table][scope])
+			}
+		}
+	}
+	if len(p.Quarantined) > 0 {
+		fmt.Fprintln(w, "  labels left untouched (quarantined):")
+		for _, uid := range sortedKeys(p.Quarantined) {
+			fmt.Fprintf(w, "    %-32s %d rows: %s\n", uid, p.Quarantined[uid], p.QuarantineReasons[uid])
+		}
+	}
+	for _, table := range sortedKeys(p.LeftAfterCutoff) {
+		fmt.Fprintf(w, "  left alone, created after the cutoff: %s %d\n", table, p.LeftAfterCutoff[table])
+	}
+	if p.Detailed {
+		fmt.Fprintf(w, "  facts superseded by a newer save of the same key: %d\n", p.WouldSupersedeFacts)
+		fmt.Fprintf(w, "  documents superseded by a newer save of the same path: %d\n", p.WouldSupersedeDocuments)
+		fmt.Fprintf(w, "  duplicate vectors invalidated: %d\n", p.WouldDeduplicateVectors)
+	}
+	for _, step := range p.PendingSteps {
+		fmt.Fprintf(w, "  pending from an interrupted run: %s\n", step)
+	}
+	for _, index := range p.MissingIndexes {
+		fmt.Fprintf(w, "  missing index to rebuild: %s\n", index)
+	}
+	switch {
+	case p.FactIndexDefine && p.FactIndexRemoveLegacy:
+		fmt.Fprintf(w, "  fact index: define %s and remove %s\n", migrations.FactIndex, migrations.LegacyFactIndex)
+	case p.FactIndexDefine:
+		fmt.Fprintf(w, "  fact index: define %s\n", migrations.FactIndex)
+	case p.FactIndexRemoveLegacy:
+		fmt.Fprintf(w, "  fact index: remove %s\n", migrations.LegacyFactIndex)
+	default:
+		fmt.Fprintln(w, "  fact index: up to date")
+	}
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// isTerminal reports whether r is an interactive terminal.
+func isTerminal(r io.Reader) bool {
+	f, ok := r.(*os.File)
+	if !ok {
+		return false
+	}
+	info, err := f.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}

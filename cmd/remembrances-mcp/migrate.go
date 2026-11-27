@@ -27,6 +27,8 @@ func runSubcommand(ctx context.Context) (handled bool, exitCode int) {
 		return true, runMigrateV3(ctx, os.Args[2:])
 	case "migrate":
 		return true, runMigrate(ctx, os.Args[2:])
+	case "repair-v13":
+		return true, runRepairV13(ctx, os.Args[2:], os.Stdin, os.Stdout, os.Stderr)
 	default:
 		return false, 0
 	}
@@ -173,6 +175,12 @@ func runMigrate(ctx context.Context, args []string) int {
 func degradedExit(w io.Writer) int {
 	codes := storage.DegradedReason()
 	if codes == "" {
+		return 0
+	}
+	if codes == storage.DegradedV13RepairNeeded {
+		// The migration itself is done; the hidden memories are a separate,
+		// operator-run step.
+		fmt.Fprintln(w, storage.V13RepairNotice)
 		return 0
 	}
 	fmt.Fprintf(w, "degraded: %s\nA startup repair failed; the details are in the log above. The store is not fully repaired.\n", codes)

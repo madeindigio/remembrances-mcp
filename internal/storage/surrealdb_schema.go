@@ -205,6 +205,17 @@ func (s *SurrealDBStorage) ensureSchemaVersionTable(ctx context.Context) error {
 	return nil
 }
 
+// SchemaVersion returns the datastore's schema version, 0 when none is set.
+// It only reads: a store that was never initialised has no schema_version
+// table, and that reads as 0.
+func (s *SurrealDBStorage) SchemaVersion(ctx context.Context) (int, error) {
+	v, err := s.getCurrentSchemaVersion(ctx)
+	if err != nil && strings.Contains(err.Error(), "does not exist") {
+		return 0, nil
+	}
+	return v, err
+}
+
 // getCurrentSchemaVersion returns the current schema version, 0 if no version is set
 func (s *SurrealDBStorage) getCurrentSchemaVersion(ctx context.Context) (int, error) {
 	// Query the single version record with fixed ID
