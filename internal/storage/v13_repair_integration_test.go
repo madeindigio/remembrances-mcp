@@ -5,9 +5,11 @@ package storage
 import (
 	"context"
 	"fmt"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/principal"
@@ -454,5 +456,75 @@ func TestV13RepairRefusesAForeignPrincipal(t *testing.T) {
 	}
 	if !hasIndexNamed(t, st, "kv_memories", "idx_kv_hash") {
 		t.Error("a refused repair left idx_kv_hash dropped")
+	}
+}
+
+// TestV14BootsOverLiveContentDuplicates covers a store at v13 that holds
+// live content duplicates, as an embedded store whose v13 index build failed
+// silently can. v14 removes and redefines the hash index; on 3.2 a NONE
+// valid_to exempts live rows from UNIQUE, so the build must succeed and boot
+// must not be left with the index removed.
+func TestV14BootsOverLiveContentDuplicates(t *testing.T) {
+	ctx := context.Background()
+	st := newIntegrationStorage(t)
+	for version := 1; version <= 13; version++ {
+		if err := st.applyMigrationWithData(ctx, version, migrations.V13Options{}); err != nil {
+			t.Fatalf("v%d failed: %v", version, err)
+		}
+	}
+	if err := st.setSchemaVersion(ctx, 13); err != nil {
+		t.Fatalf("failed to set the version: %v", err)
+	}
+	if _, err := st.query(ctx, "REMOVE INDEX idx_vector_hash ON vector_memories;", nil); err != nil {
+		t.Fatalf("failed to drop the index: %v", err)
+	}
+	for i := 0; i < 2; i++ {
+		if _, err := st.query(ctx, `
+CREATE vector_memories SET user_id = 'alice', content = 'same', embedding = $e, metadata = {},
+	org_id = org:legacy, scope = mem_scope:legacy_unassigned, content_hash = crypto::sha256('same');`,
+			map[string]interface{}{"e": make([]float64, EmbeddingDimension())}); err != nil {
+			t.Fatalf("failed to seed duplicate %d: %v", i, err)
+		}
+	}
+
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("v14 over live duplicates failed: %v", err)
+	}
+	if v, _ := st.getCurrentSchemaVersion(ctx); v != migrations.TargetVersion {
+		t.Errorf("expected version %d, got %d", migrations.TargetVersion, v)
+	}
+	if !hasIndexNamed(t, st, "vector_memories", "idx_vector_hash") {
+		t.Error("boot left idx_vector_hash removed")
+	}
+}
+
+// TestV13RepairProbeCost measures the healthy-store probe over a large table.
+// It seeds 100 000 rows, so it only runs on request:
+//
+//	REMEMBRANCES_PROBE_COST=1 go test -tags integration -run TestV13RepairProbeCost -v ./internal/storage/
+func TestV13RepairProbeCost(t *testing.T) {
+	if os.Getenv("REMEMBRANCES_PROBE_COST") == "" {
+		t.Skip("set REMEMBRANCES_PROBE_COST=1 to measure the repair probe over 100 000 rows")
+	}
+	ctx := context.Background()
+	st := newIntegrationStorage(t)
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("migration failed: %v", err)
+	}
+	for b := 0; b < 20; b++ {
+		if _, err := st.query(ctx, fmt.Sprintf(`FOR $i IN %d..%d {
+	CREATE kv_memories SET key = <string> $i, value = 'v', org_id = org:legacy,
+		scope = mem_scope:legacy_unassigned, content_hash = <string> $i, version = 1;
+};`, b*5000, (b+1)*5000), nil); err != nil {
+			t.Fatalf("seed failed: %v", err)
+		}
+	}
+	for i := 0; i < 3; i++ {
+		start := time.Now()
+		report, err := st.RepairV13(ctx)
+		if err != nil || report.NeedsRepair() {
+			t.Fatalf("unexpected repair: %+v, %v", report, err)
+		}
+		t.Logf("healthy-store repair over 100 000 kv rows: %v", time.Since(start))
 	}
 }

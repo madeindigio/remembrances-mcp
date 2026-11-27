@@ -124,3 +124,36 @@ func TestFactIndexRepairRecutsAnOldStore(t *testing.T) {
 		t.Errorf("a repaired store must need nothing more: %+v", report)
 	}
 }
+
+// TestTwoUsersSaveTheSameKeyInOneScope covers principal-based facts, whose
+// user_id is NONE: two users writing the same key into one shared scope, in
+// turn, must never be refused by the fact index.
+//
+// It also pins the engine behaviour the index shape relies on: on 3.2 a
+// NONE field exempts a row from a UNIQUE index, so two tombstones with
+// user_id NONE and the same valid_to do not collide. If a future engine
+// starts enforcing NONE, this test fails, and the index needs a non-NONE
+// discriminator such as created_by.
+func TestTwoUsersSaveTheSameKeyInOneScope(t *testing.T) {
+	tn := newTenants(t)
+	ctx := context.Background()
+	amyInA1 := &principal.Principal{Org: "org:a", User: "app_user:amy", WriteScope: "mem_scope:a1"}
+
+	for i, p := range []*principal.Principal{tn.alice, amyInA1, tn.alice, amyInA1} {
+		if err := tn.st.SaveFact(as(p), "", "colour", i); err != nil {
+			t.Fatalf("save %d by %s: %v", i, p.User, err)
+		}
+	}
+	if _, err := tn.st.GetFact(as(tn.alice), "", "colour"); err != nil {
+		t.Fatalf("GetFact: %v", err)
+	}
+
+	for i := 0; i < 2; i++ {
+		if _, err := tn.st.query(ctx, `
+CREATE kv_memories SET key = 'pinned', value = $v, org_id = org:a, scope = mem_scope:a1,
+	content_hash = crypto::sha256(<string> $v), valid_to = d'2026-01-01T00:00:00Z';`,
+			map[string]interface{}{"v": i}); err != nil {
+			t.Fatalf("tombstone %d with user_id NONE collided on the fact index: %v", i, err)
+		}
+	}
+}
