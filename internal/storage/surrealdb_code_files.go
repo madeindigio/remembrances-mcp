@@ -80,7 +80,7 @@ func (s *SurrealDBStorage) GetCodeFile(ctx context.Context, projectID, filePath 
 		return nil, err
 	}
 
-	query := fmt.Sprintf("SELECT * FROM code_files %s LIMIT 1;",
+	query := fmt.Sprintf("SELECT * FROM code_files %s ORDER BY updated_at DESC LIMIT 1;",
 		t.where("project_id = $project_id", "file_path = $file_path"))
 	params := t.params(map[string]interface{}{
 		"project_id": projectID,

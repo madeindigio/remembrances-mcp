@@ -100,7 +100,7 @@ func (s *SurrealDBStorage) GetCodeProject(ctx context.Context, projectID string)
 		return nil, err
 	}
 
-	query := fmt.Sprintf("SELECT * FROM code_projects %s LIMIT 1;", t.where("project_id = $project_id"))
+	query := fmt.Sprintf("SELECT * FROM code_projects %s ORDER BY updated_at DESC LIMIT 1;", t.where("project_id = $project_id"))
 	params := t.params(map[string]interface{}{"project_id": projectID})
 
 	result, err := s.query(ctx, query, params)

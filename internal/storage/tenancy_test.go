@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -393,5 +394,19 @@ func TestContentHashMatchesTheSurrealExpression(t *testing.T) {
 	}
 	if migrations.ContentHash("  hello  ") != migrations.ContentHash("hello") {
 		t.Fatal("ContentHash does not trim, but the SurrealQL side does")
+	}
+}
+
+// TestKNNUsesHNSWOnlyWhereAnIndexExists pins the KNN guard: the ef spelling on
+// an indexed field, the brute-force distance spelling everywhere else.
+func TestKNNUsesHNSWOnlyWhereAnIndexExists(t *testing.T) {
+	if got, want := knnCondition("vector_memories", "embedding", "q", 5), fmt.Sprintf("embedding <|5,%d|> $q", knnEF); got != want {
+		t.Errorf("indexed field: got %q, want %q", got, want)
+	}
+	if got, want := knnCondition("knowledge_base", "embedding", "q", 3), fmt.Sprintf("embedding <|3,%d|> $q", knnEF); got != want {
+		t.Errorf("indexed field: got %q, want %q", got, want)
+	}
+	if got, want := knnCondition("vector_memories", "other", "q", 5), "other <|5,COSINE|> $q"; got != want {
+		t.Errorf("unindexed field: got %q, want %q", got, want)
 	}
 }

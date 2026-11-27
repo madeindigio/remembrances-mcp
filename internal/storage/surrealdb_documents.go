@@ -83,7 +83,7 @@ func (s *SurrealDBStorage) SearchDocuments(ctx context.Context, queryEmbedding [
 		%s
 		ORDER BY similarity DESC
 		LIMIT %d
-	`, t.where(fmt.Sprintf("embedding <|%d,%d|> $query_embedding", limit, knnEF)), limit)
+	`, t.where(knnCondition("knowledge_base", "embedding", "query_embedding", limit)), limit)
 
 	result, err := s.query(ctx, query, t.params(map[string]interface{}{
 		"query_embedding": normalizeEmbedding(queryEmbedding),

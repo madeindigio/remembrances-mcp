@@ -147,7 +147,7 @@ func (s *SurrealDBStorage) GetCodeSymbol(ctx context.Context, projectID, namePat
 		return nil, err
 	}
 
-	query := fmt.Sprintf("SELECT * FROM code_symbols %s LIMIT 1;",
+	query := fmt.Sprintf("SELECT * FROM code_symbols %s ORDER BY updated_at DESC LIMIT 1;",
 		t.where("project_id = $project_id", "name_path = $name_path"))
 	params := t.params(map[string]interface{}{
 		"project_id": projectID,
@@ -195,7 +195,8 @@ func (s *SurrealDBStorage) FindSymbolsByName(ctx context.Context, projectID, nam
 		params["types"] = types
 	}
 
-	query += fmt.Sprintf(` LIMIT %d;`, limit)
+	// 4.x returns rows in no particular order without ORDER BY.
+	query += fmt.Sprintf(` ORDER BY file_path ASC, start_line ASC LIMIT %d;`, limit)
 
 	result, err := s.query(ctx, query, params)
 	if err != nil {
