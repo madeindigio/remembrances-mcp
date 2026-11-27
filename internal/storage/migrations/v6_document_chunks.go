@@ -30,5 +30,5 @@ func (m *V6DocumentChunks) Description() string {
 // Apply executes the migration.
 func (m *V6DocumentChunks) Apply(ctx context.Context, db *surrealdb.DB) error {
 	slog.Info("Applying migration", "version", 6, "description", m.Description())
-	return m.ApplyElements(ctx, Statements(6, EmbeddingDimension()))
+	return m.ApplyVersion(ctx, 6)
 }

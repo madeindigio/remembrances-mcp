@@ -30,5 +30,5 @@ func (m *V9CodeIndexing) Description() string {
 // Apply executes the migration.
 func (m *V9CodeIndexing) Apply(ctx context.Context, db *surrealdb.DB) error {
 	slog.Info("Applying migration", "version", 9, "description", m.Description())
-	return m.ApplyElements(ctx, Statements(9, EmbeddingDimension()))
+	return m.ApplyVersion(ctx, 9)
 }

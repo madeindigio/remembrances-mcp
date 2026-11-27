@@ -30,5 +30,5 @@ func (m *V8FlexibleKVValue) Description() string {
 // Apply executes the migration.
 func (m *V8FlexibleKVValue) Apply(ctx context.Context, db *surrealdb.DB) error {
 	slog.Info("Applying migration", "version", 8, "description", m.Description())
-	return m.ApplyElements(ctx, Statements(8, EmbeddingDimension()))
+	return m.ApplyVersion(ctx, 8)
 }

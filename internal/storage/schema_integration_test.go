@@ -181,15 +181,12 @@ func TestV13BackfillAttributesLegacyRows(t *testing.T) {
 	ctx := context.Background()
 	st := newIntegrationStorage(t)
 
-	// A database at SurrealDB 4 compatibility level 4 refuses to add a
-	// required field to a SCHEMAFULL table that already has rows unless the
-	// DEFINE FIELD carries MIGRATE EXISTING ROWS, which 3.x cannot parse. Only
-	// a fresh 4.x datastore is at level 4; a datastore upgraded from 3.x stays
-	// at level 3 and passes. Making v13 level-aware belongs with the v15 and
-	// migrate-v4 work (A3 and A5), so the case is skipped here, not hidden.
-	if level := compatibilityLevel(t, st); level >= 4 {
-		t.Skipf("v13 over existing rows needs MIGRATE EXISTING ROWS at compatibility level %d (open item for A3/A5)", level)
-	}
+	// On a fresh 4.x datastore the database is at compatibility level 4, which
+	// refuses to add or tighten a required field on a SCHEMAFULL table with
+	// rows unless DEFINE FIELD carries MIGRATE EXISTING ROWS. The runner adds
+	// the clause at that level (migrations.ForCompatibility), so this test
+	// runs unchanged on 3.x and 4.x and records which case it exercised.
+	t.Logf("compatibility level %d", compatibilityLevel(t, st))
 
 	// Bring the schema up to v12 only, then seed, then run v13.
 	for version := 1; version <= 12; version++ {

@@ -51,7 +51,7 @@ func (m *V14ChangeFeed) Description() string {
 // Apply executes the migration.
 func (m *V14ChangeFeed) Apply(ctx context.Context, db *surrealdb.DB) error {
 	slog.Info("Applying migration v14: change feed sequence and tombstone-tolerant uniqueness")
-	return m.ApplyElements(ctx, Statements(14, EmbeddingDimension()))
+	return m.ApplyVersion(ctx, 14)
 }
 
 // v14Statements renders the whole v14 DDL.

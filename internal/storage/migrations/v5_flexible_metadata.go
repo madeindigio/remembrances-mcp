@@ -30,5 +30,5 @@ func (m *MigrationV5) Description() string {
 // Apply executes the migration.
 func (m *MigrationV5) Apply(ctx context.Context, db *surrealdb.DB) error {
 	slog.Info("Applying migration", "version", 5, "description", m.Description())
-	return m.ApplyElements(ctx, Statements(5, EmbeddingDimension()))
+	return m.ApplyVersion(ctx, 5)
 }

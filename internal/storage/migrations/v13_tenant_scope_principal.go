@@ -96,7 +96,7 @@ func (m *V13TenantScopePrincipal) Description() string {
 // for both the remote and the embedded path.
 func (m *V13TenantScopePrincipal) Apply(ctx context.Context, db *surrealdb.DB) error {
 	slog.Info("Applying migration v13: tenant, scope, principal and validity model")
-	return m.ApplyElements(ctx, Statements(13, EmbeddingDimension()))
+	return m.ApplyVersion(ctx, 13)
 }
 
 // v13Statements renders the whole v13 DDL: the principal tables, the permissive
