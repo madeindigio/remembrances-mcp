@@ -549,3 +549,58 @@ func TestCodeManipulationStaysInsideTheProjectRoot(t *testing.T) {
 		})
 	}
 }
+
+// The code editing tools resolve the caller like every other tool: the
+// process-wide resolver, a manager-specific one when set, and a principal
+// already in the context above both. An edit runs as that principal.
+func TestCodeManipulationRunsAsTheResolvedPrincipal(t *testing.T) {
+	tn := newToolTenants(t)
+	previous := DefaultPrincipalResolver()
+	t.Cleanup(func() { SetDefaultPrincipalResolver(previous) })
+	resolveTo := func(p *principal.Principal) ToolPrincipalResolver {
+		return func(context.Context, *protocol.CallToolRequest) (*principal.Principal, error) { return p, nil }
+	}
+	mainGo := filepath.Join(tn.aliceRoot, "main.go")
+	edit := func(t *testing.T, cm *CodeManipulationToolManager, ctx context.Context, body string) error {
+		t.Helper()
+		c := newCollector()
+		if err := cm.RegisterCodeManipulationTools(c.reg); err != nil {
+			t.Fatalf("register: %v", err)
+		}
+		_, err := call(t, c.handlers["code_replace_symbol"], ctx, map[string]interface{}{
+			"project_id": "aproj", "name_path": "/Mine", "relative_path": "main.go", "new_body": body,
+		})
+		return err
+	}
+	contains := func(s string) bool {
+		got, _ := os.ReadFile(mainGo)
+		return strings.Contains(string(got), s)
+	}
+
+	// The process-wide resolver names org a: the edit lands.
+	SetDefaultPrincipalResolver(resolveTo(tn.alice))
+	if err := edit(t, NewCodeManipulationToolManager(tn.st, nil), context.Background(), "func Mine() { one() }"); err != nil || !contains("one()") {
+		t.Fatalf("an edit as the default-resolved owner failed: %v", err)
+	}
+
+	// The process-wide resolver names org b: the same edit is refused.
+	SetDefaultPrincipalResolver(resolveTo(tn.bob))
+	if err := edit(t, NewCodeManipulationToolManager(tn.st, nil), context.Background(), "func Mine() { two() }"); err == nil || contains("two()") {
+		t.Fatalf("an edit resolved as org b reached org a's file (%v)", err)
+	}
+
+	// A manager-specific resolver outranks the process-wide one.
+	cm := NewCodeManipulationToolManager(tn.st, nil)
+	cm.SetPrincipalResolver(resolveTo(tn.alice))
+	if err := edit(t, cm, context.Background(), "func Mine() { three() }"); err != nil || !contains("three()") {
+		t.Fatalf("the manager resolver was not used: %v", err)
+	}
+
+	// A principal already in the context outranks every resolver.
+	cm = NewCodeManipulationToolManager(tn.st, nil)
+	cm.SetPrincipalResolver(resolveTo(tn.alice))
+	if err := edit(t, cm, asP(tn.bob), "func Mine() { four() }"); err == nil || contains("four()") {
+		t.Fatalf("the context principal (org b) was overridden by the resolver (%v)", err)
+	}
+	tn.assertBobFileUntouched(t)
+}

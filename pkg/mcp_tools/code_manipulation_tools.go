@@ -27,6 +27,16 @@ type CodeManipulationToolManager struct {
 	embedder interface {
 		EmbedDocuments(ctx context.Context, texts []string) ([][]float32, error)
 	}
+	// principalResolver overrides the process-wide resolver for these tools,
+	// exactly as ToolManager.SetPrincipalResolver does for the others.
+	principalResolver ToolPrincipalResolver
+}
+
+// SetPrincipalResolver installs a resolver for the tools this manager
+// registers, overriding the process-wide default. It must be called before
+// RegisterCodeManipulationTools.
+func (cmtm *CodeManipulationToolManager) SetPrincipalResolver(resolver ToolPrincipalResolver) {
+	cmtm.principalResolver = resolver
 }
 
 // NewCodeManipulationToolManager creates a new code manipulation tool manager
@@ -49,9 +59,11 @@ func NewCodeManipulationToolManager(s storage.Storage, embedder interface {
 
 // RegisterCodeManipulationTools registers all code manipulation tools
 func (cmtm *CodeManipulationToolManager) RegisterCodeManipulationTools(reg func(string, *protocol.Tool, func(context.Context, *protocol.CallToolRequest) (*protocol.CallToolResult, error)) error) error {
-	// Code manipulation reads and writes scoped storage, so it runs as the
-	// same principal as every other tool (RM-10).
-	reg = withPrincipalResolver(reg, nil)
+	// Code manipulation reads and writes scoped storage and files on disk, so
+	// it runs as the same principal as every other tool (RM-10): the
+	// manager's own resolver when one is set, the process-wide one otherwise,
+	// and a principal already in the context outranks both.
+	reg = withPrincipalResolver(reg, cmtm.principalResolver)
 	if err := reg("code_replace_symbol", cmtm.codeReplaceSymbolTool(), cmtm.codeReplaceSymbolHandler); err != nil {
 		return err
 	}
