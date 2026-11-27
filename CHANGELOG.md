@@ -4,6 +4,22 @@
 
 ### Breaking changes
 
+* **storage:** SurrealDB 4 support; remote servers older than 3.3 are no longer supported
+  - the remote path uses `surrealdb.go/v2` (v2.0.1), which talks to SurrealDB
+    3.3.0 up to, but not including, 5.0. `surrealdb.go` v1 could not talk to 4.0
+  - embedded datastores written by SurrealDB 3.x (RocksDB with a plain path, or
+    3.x SurrealKV) must be moved with the new `remembrances-mcp migrate-v4`
+    before a SurrealDB 4 engine opens them. The startup refuses them without
+    touching the files
+  - migration v16 records the engine in `schema_version`. On 4.x it rebuilds the
+    full-text index, because SurrealDB 4 changed BM25 scoring
+  - event search relevance is re-tuned for 4.x BM25:
+    `0.4 * s/(s+1) + 0.6 * cosine`, always in [0, 1]. Scores and, in some cases,
+    the order of results differ from earlier releases
+  - building now needs Go 1.24. The 4.x embedded library needs a stable Rust
+    toolchain (1.99)
+  - on a fresh 4.x database (compatibility level 4), the migration runner adds
+    `MIGRATE EXISTING ROWS` where SurrealDB 4 requires it
 * **transport:** Serving without authentication on a non-loopback address is
   now a startup error
   - `--mcp-http-addr` and `--http-addr` values that listen on every interface
@@ -93,6 +109,16 @@ not released. Read the v2.5.0 notes below as well.
     were moved to the new path so a release still stamps its version
 
 ### Features
+
+* **migrate:** `remembrances-mcp migrate-v4`
+  - moves a SurrealDB 3.x datastore (RocksDB, 3.x SurrealKV, or a remote 3.x
+    server) to SurrealDB 4
+  - backs up and checks the sha256 of every file, refusing below 2.2x free disk
+  - exports with a 3.x binary on a working copy and imports into SurrealKV with
+    a 4.x binary
+  - checks counts and search parity, and writes a JSON report
+  - supports `--dry-run`, and `--in-place-experimental` after the backup
+  - for a remote source, requires `--i-have-a-backup`
 
 * **api:** Generated OpenAPI 3.1 document and Postman collection (RM-5)
   - `docs/api/remembrances.openapi.json` and

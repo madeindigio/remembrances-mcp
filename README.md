@@ -113,6 +113,68 @@ opened (an outdated one, for example); 2 bad flags or usage; 3 the datastore
 is in use (is the server running?) or another process is repairing (retry
 later).
 
+## ⬆️ Upgrading to SurrealDB 4
+
+Remembrances runs on SurrealDB 4.x. Which path applies depends on how you run it.
+
+**Embedded datastores (`--db-path`).** The SurrealDB 4 engine stores data in
+SurrealKV. It cannot open a RocksDB store, which every embedded 3.x install with
+a plain path has, nor a SurrealKV store written by 3.x. Opening such a store is
+not safe either: SurrealKV migrates it in place on open. So at startup the
+server classifies the path before opening it, refuses either kind, leaves the
+files untouched, and points you at `migrate-v4`:
+
+```bash
+# Check the preconditions and print the plan. Nothing is written.
+remembrances-mcp migrate-v4 --source ~/.remembrances/remembrances.db \
+  --target ~/.remembrances/remembrances4.db \
+  --surreal3-binary /opt/surreal-3.3.5/surreal --surreal4-binary /opt/surreal-4.0.1/surreal --dry-run
+
+# Run it, then point --db-path at the target.
+remembrances-mcp migrate-v4 --source ~/.remembrances/remembrances.db \
+  --target ~/.remembrances/remembrances4.db \
+  --surreal3-binary /opt/surreal-3.3.5/surreal --surreal4-binary /opt/surreal-4.0.1/surreal
+```
+
+`migrate-v4` works in this order:
+
+1. It backs up the source to `<source>.backup-<UTC timestamp>` and checks every
+   file's sha256. It refuses to start with less free disk than 2.2 times the
+   source size.
+2. It exports with a SurrealDB 3.x binary (3.2 or newer), running on a working
+   copy of the backup.
+3. It imports into a new SurrealKV store with a SurrealDB 4.x binary.
+4. It compares per-table row counts, one vector search and one full-text search
+   on both sides, and writes a JSON report next to the target.
+
+The source is never opened or modified, and the target must not exist.
+
+`--in-place-experimental` upgrades the store itself, for RocksDB and 3.x SurrealKV
+sources alike, but only after the verified backup. The upgrade is one-way, and the
+backup is your only rollback.
+
+**Remote servers (`--surrealdb-url`).** The server can be SurrealDB 3.3 or 4.x.
+Servers older than 3.3 must be upgraded first. To move the data of a 3.x server
+onto a 4.x server, follow this runbook:
+
+1. Take a server-side backup first: `surreal export` of every namespace and
+   database, or a snapshot of the server's storage. `migrate-v4` does not back up
+   a remote server.
+2. Run:
+
+   ```bash
+   REMEMBRANCES_MIGRATE_SOURCE_PASS=... REMEMBRANCES_MIGRATE_TARGET_PASS=... \
+   remembrances-mcp migrate-v4 --source ws://old:8000 --target ws://new:8000 \
+     --source-user root --target-user root --i-have-a-backup
+   ```
+
+The passwords are read only from those variables, never from argv.
+
+**After the move.** Schema migration v16 records the engine in `schema_version`
+and, on the first start under 4.x, rebuilds the full-text index. SurrealDB 4
+changed BM25 scoring. Event search relevance is now in [0, 1] and ranks the same
+fixtures in the same order on 3.x and 4.x.
+
 ## 🚀 GGUF Embeddings (NEW)
 
 Remembrances-MCP now supports loading local GGUF embedding models directly! This provides:

@@ -218,6 +218,72 @@ El sistema de migraciones funciona de manera transparente con ambos backends:
 4. **V4**: Campos user_id en todas las tablas (incluido en V1 para embedded)
 5. **V5**: Metadata/properties flexibles (incluido en V1 para embedded)
 
+## SurrealDB 4 (English)
+
+The embedded engine is moving to SurrealDB 4.0.1, through the 4.x build of the
+`surrealdb-embedded` wrapper. With that build:
+
+- **The storage engine is SurrealKV.** SurrealDB 4 removed RocksDB. A plain path,
+  `surrealkv://` and `file://` open SurrealKV. `rocksdb://` is still accepted
+  and also opens SurrealKV.
+- **3.x stores are refused before they are opened.** SurrealKV 1.4 migrates a
+  store in place on open: it moves RocksDB files to `_rocksdb_backup/` and
+  rewrites a 3.x SurrealKV store, which 3.x can then no longer open. So
+  `Connect` first classifies the path with `internal/storage/storedetect`
+  (RocksDB: `CURRENT` names an existing `MANIFEST-*`; 3.x SurrealKV: manifest
+  format version 1). It then refuses with `ErrRocksDBStore` or
+  `ErrOutdated3xStore`, both of which name `migrate-v4`. The wrapper itself
+  refuses the same stores with code -10 / `UNSUPPORTED_STORAGE_ROCKSDB:` and code
+  -11 / `OUTDATED_STORAGE_3X:`. A test asserts that every file's sha256 is
+  unchanged after the refusal.
+- **New optional symbols, bound with `Dlsym`.** The 3.x library lacks them, so
+  the code falls back when they are absent:
+  - `surreal_init_with_options(url, json)`, which accepts
+    `{"experimental_upgrade_from_3x": true}`;
+  - `surreal_engine_version()`;
+  - `surreal_last_error()`. It is process-wide, so it is read under a mutex
+    right after a failed init.
+- **Statement errors are reported.** A query in which any statement fails now
+  returns `{"error": "statement N: ..."}`, where the 3.x wrapper reported
+  success.
+
+### Moving a datastore
+
+Run `remembrances-mcp migrate-v4` (see the README section "Upgrading to
+SurrealDB 4"). It needs a SurrealDB 3.x and a 4.x `surreal` binary. It never
+opens the source, and it writes a new SurrealKV store at `--target`.
+
+### Testing against both engines
+
+The 3.x library lives at `internal/embedded/libs/linux/amd64/cpu/`. The 4.x
+build can sit alongside it in any directory, for example
+`internal/embedded/libs/linux/amd64/v4/`. Both are git-ignored. Select one by
+path:
+
+```bash
+go test -tags integration ./internal/storage/...      # 3.x library (default)
+REMEMBRANCES_SURREALDB_EMBEDDED_LIB=$PWD/internal/embedded/libs/linux/amd64/v4/libsurrealdb_embedded_rs.so \
+  go test -tags integration ./internal/storage/...    # 4.x library
+```
+
+To run the refusal test on real 3.x stores rather than synthetic markers, set
+`REMEMBRANCES_3X_ROCKSDB_FIXTURE` and `REMEMBRANCES_3X_SURREALKV_FIXTURE` to
+directories written by the 3.x library. They are copied, never used in place.
+
+The migrate-v4 end-to-end test needs the 3.x library, to write its RocksDB
+fixture, and two `surreal` binaries. Pass the binaries in `MIGRATEV4_SURREAL3`
+and `MIGRATEV4_SURREAL4`. Without them, the test copies `/surreal` out of the
+`surrealdb/surrealdb:v3.3.5` and `:v4.0.1` images into a temp dir.
+
+```bash
+MIGRATEV4_SURREAL3=/path/surreal-3.3.5 MIGRATEV4_SURREAL4=/path/surreal-4.0.1 \
+  go test -tags integration -run 'TestMigrateV4' ./internal/storage/migratev4/
+```
+
+Building the 4.x library needs a stable Rust toolchain. The wrapper pins
+`channel = "stable"` and builds on 1.99; nightly 1.101 fails in
+`surrealdb-diskann`.
+
 ## Referencias
 
 - [surrealdb-embedded](https://github.com/madeindigio/surrealdb-embedded-golang) - Librería Rust para SurrealDB embedded
