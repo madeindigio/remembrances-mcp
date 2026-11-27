@@ -346,6 +346,14 @@ func Main() {
 	var procExited chan struct{}
 
 	if err := storageInstance.Connect(ctx); err != nil {
+		if errors.Is(err, storage.ErrRocksDBStore) || errors.Is(err, storage.ErrOutdated3xStore) {
+			// A 3.x datastore: never retry, never open it some other way.
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			if hint := dockerMigrateHint(cfg.DbPath); hint != "" {
+				fmt.Fprintln(os.Stderr, hint)
+			}
+			os.Exit(1)
+		}
 		slog.Warn("initial connection to SurrealDB failed", "error", err)
 
 		// If a start command is configured, try to run it and retry connecting.

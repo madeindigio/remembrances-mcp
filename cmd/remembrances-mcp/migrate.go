@@ -28,6 +28,8 @@ func runSubcommand(ctx context.Context) (handled bool, exitCode int) {
 		return true, runMigrateV3(ctx, os.Args[2:])
 	case "migrate-v4":
 		return true, runMigrateV4(ctx, os.Args[2:])
+	case "check-store":
+		return true, runCheckStore(os.Args[2:], os.Stdout)
 	case "migrate":
 		return true, runMigrate(ctx, os.Args[2:])
 	case "repair-v13":
