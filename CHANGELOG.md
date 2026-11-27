@@ -127,6 +127,18 @@
   - the tools use the new scoped `storage.CodeSymbolLookup` and
     `storage.RecentActivityLister` interfaces; a test fails the build on any
     new call to the raw `Storage.Query` from `pkg/mcp_tools` or `modules/`
+* **storage:** One org could rewrite another org's code project by indexing
+  the same `project_id` (ALCH-T-0104)
+  - `CreateCodeProject` was an `INSERT ... ON DUPLICATE KEY UPDATE` on the
+    globally unique `project_id`, so the duplicate it updated could belong to
+    another tenant, and its `root_path` and name were overwritten
+  - a `project_id` held by a row the caller cannot see (another org, or a
+    scope the caller cannot read) is now refused with "code project not
+    found", the same error a missing project gives, and nothing is written;
+    the caller's own project is updated through the tenant predicate
+  - `SaveCodeFile`, `SaveCodeSymbol(s)` and `SaveCodeChunk(s)` resolve the
+    project under the caller's tenancy before writing and refuse the same
+    way, so nothing can be written under a foreign `project_id`
 * **transport:** `/health` answered 200 to every method, including POST and
   DELETE. It answers GET and replies 405 with an `Allow` header otherwise.
 
@@ -171,6 +183,20 @@
 * **cmd:** `migrate --backup` only prints guidance to take a backup with
   `surreal export`; it does not take one (pre-existing, follow-up after v1)
 
+* **storage:** `code_projects.project_id`, `code_files (project_id,
+  file_path)` and `code_symbols (project_id, name_path)` are unique across
+  the whole datastore, not per org. Two orgs cannot index the same
+  `project_id`: the second is refused with "code project not found". The
+  indexes are to be re-scoped per org after v1
+* **mcp:** The code editing tools (`code_replace_symbol`,
+  `code_insert_after_symbol`, `code_insert_before_symbol`,
+  `code_delete_symbol`) authorise an edit against the caller's readable
+  scopes, not its write scope, like the other code write paths
+  (`UpdateProjectStatus`, `DeleteSymbolsByFile`, `DeleteCodeProject`). A
+  reader of a shared scope in the same org can therefore edit that scope's
+  indexed files. Restricting edits to the write scope is deferred: code
+  indexed before v13 lives in the org-wide legacy scope and would become
+  uneditable
 * **storage:** UNIQUE indexes that include `valid_to` (`idx_kv_hash`,
   `idx_vector_hash`, `idx_kv_scope_user_key`, `idx_kb_scope_path`) never
   refuse two live rows: SurrealDB 3.2 exempts a row from a UNIQUE index when

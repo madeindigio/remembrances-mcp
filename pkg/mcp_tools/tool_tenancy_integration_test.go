@@ -5,6 +5,7 @@ package mcp_tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -82,8 +83,9 @@ func envOrDefault(key, fallback string) string {
 
 // newToolTenants indexes one project per org: "aproj" for org a, "bproj" for
 // org b. The project ids differ on purpose: code_projects.project_id is still
-// globally unique in the schema, so two orgs cannot hold the same id yet (see
-// the ALCH-T-0104 report). Org a guessing "bproj" is the cross-org case.
+// globally unique in the schema, so the second org to use an id is refused
+// (TestAnotherOrgCannotTakeOverAProjectID). Org a guessing "bproj" is the
+// cross-org case.
 func newToolTenants(t *testing.T) *toolTenants {
 	t.Helper()
 	st := newToolIntegrationStorage(t)
@@ -447,4 +449,46 @@ func leaksBob(out string) bool {
 		}
 	}
 	return false
+}
+
+// P1 of ALCH-T-0104: project_id is still unique across the datastore, so org
+// b indexing org a's project id must be refused, leave org a's project row
+// alone, and keep org a's edits in org a's files.
+func TestAnotherOrgCannotTakeOverAProjectID(t *testing.T) {
+	tn := newToolTenants(t)
+	bob := asP(tn.bob)
+
+	err := tn.st.CreateCodeProject(bob, &treesitter.CodeProject{
+		ProjectID:      "aproj",
+		Name:           "hijacked",
+		RootPath:       tn.bobRoot,
+		LanguageStats:  map[treesitter.Language]int{},
+		IndexingStatus: treesitter.IndexingStatusPending,
+	})
+	if !errors.Is(err, storage.ErrCodeProjectNotFound) {
+		t.Fatalf("org b indexing org a's project id returned %v", err)
+	}
+	if err := tn.st.SaveCodeSymbol(bob, &treesitter.CodeSymbol{
+		ProjectID: "aproj", FilePath: "main.go", Language: "go", SymbolType: "function",
+		Name: "Mine", NamePath: "/Mine", StartByte: 0, EndByte: 1, SourceCode: "x",
+	}); !errors.Is(err, storage.ErrCodeProjectNotFound) {
+		t.Fatalf("org b writing a symbol under org a's project id returned %v", err)
+	}
+
+	p, err := tn.st.GetCodeProject(asP(tn.alice), "aproj")
+	if err != nil || p == nil || p.RootPath != tn.aliceRoot || p.Name != "aproj" {
+		t.Fatalf("org a's project row changed: %+v (%v)", p, err)
+	}
+
+	cm := NewCodeManipulationToolManager(tn.st, nil)
+	if _, err := call(t, cm.codeReplaceSymbolHandler, asP(tn.alice), map[string]interface{}{
+		"project_id": "aproj", "name_path": "/Mine", "relative_path": "main.go", "new_body": "func Mine() { ok() }",
+	}); err != nil {
+		t.Fatalf("org a cannot edit its own symbol: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(tn.aliceRoot, "main.go"))
+	if err != nil || !strings.Contains(string(got), "ok()") {
+		t.Errorf("org a's edit did not land in org a's file: %q (%v)", got, err)
+	}
+	tn.assertBobFileUntouched(t)
 }

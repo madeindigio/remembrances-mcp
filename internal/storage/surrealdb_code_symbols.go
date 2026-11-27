@@ -15,6 +15,19 @@ import (
 
 // SaveCodeSymbol saves or updates a code symbol
 func (s *SurrealDBStorage) SaveCodeSymbol(ctx context.Context, symbol *treesitter.CodeSymbol) error {
+	t, err := s.scope(ctx, "")
+	if err != nil {
+		return err
+	}
+	if err := s.requireCodeProject(ctx, t, symbol.ProjectID); err != nil {
+		return err
+	}
+	return s.saveCodeSymbolChecked(ctx, symbol)
+}
+
+// saveCodeSymbolChecked saves a symbol whose project the caller has already
+// resolved, so a batch pays for the project check once per project.
+func (s *SurrealDBStorage) saveCodeSymbolChecked(ctx context.Context, symbol *treesitter.CodeSymbol) error {
 	return s.withTxnRetry(ctx, func(ctx context.Context) error {
 		return s.saveCodeSymbolAttempt(ctx, symbol)
 	})
@@ -129,11 +142,21 @@ func (s *SurrealDBStorage) saveCodeSymbolAttempt(ctx context.Context, symbol *tr
 // SaveCodeSymbols saves multiple symbols in batch
 func (s *SurrealDBStorage) SaveCodeSymbols(ctx context.Context, symbols []*treesitter.CodeSymbol) error {
 	// Resolved up front so an empty batch with no principal still fails closed.
-	if _, err := s.scope(ctx, ""); err != nil {
+	t, err := s.scope(ctx, "")
+	if err != nil {
 		return err
 	}
+	checked := map[string]bool{}
 	for _, symbol := range symbols {
-		if err := s.SaveCodeSymbol(ctx, symbol); err != nil {
+		if !checked[symbol.ProjectID] {
+			if err := s.requireCodeProject(ctx, t, symbol.ProjectID); err != nil {
+				return err
+			}
+			checked[symbol.ProjectID] = true
+		}
+	}
+	for _, symbol := range symbols {
+		if err := s.saveCodeSymbolChecked(ctx, symbol); err != nil {
 			return fmt.Errorf("failed to save symbol %s: %w", symbol.NamePath, err)
 		}
 	}

@@ -17,6 +17,9 @@ func (s *SurrealDBStorage) SaveCodeFile(ctx context.Context, file *treesitter.Co
 	if err != nil {
 		return err
 	}
+	if err := s.requireCodeProject(ctx, t, file.ProjectID); err != nil {
+		return err
+	}
 
 	params := t.params(map[string]interface{}{
 		"project_id":    file.ProjectID,
