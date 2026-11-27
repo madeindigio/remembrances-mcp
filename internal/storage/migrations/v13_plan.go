@@ -223,8 +223,8 @@ func estimateKeepNewest(ctx context.Context, exec Executor, spec identitySpec, f
 		uidExpr = "<string> (user_id ?? '')"
 	}
 	stranded, err := exec.Query(ctx, fmt.Sprintf(
-		"SELECT %s AS key, %s AS uid FROM %s WHERE org_id = NONE%s;",
-		spec.keyField, uidExpr, spec.table, f.where(spec.table)), f.params(nil))
+		"SELECT %s AS raw, <string> (%s ?? '') AS key, %s AS uid FROM %s WHERE org_id = NONE%s;",
+		spec.keyField, spec.keyField, uidExpr, spec.table, f.where(spec.table)), f.params(nil))
 	if err != nil {
 		if isMissingTableError(err) {
 			return 0, nil
@@ -236,13 +236,17 @@ func estimateKeepNewest(ctx context.Context, exec Executor, spec identitySpec, f
 	var keys []interface{}
 	seenKey := map[string]bool{}
 	for _, r := range stranded {
+		k, _ := r["key"].(string)
+		if k == "" {
+			continue // no key, no identity: never grouped (as in the repair)
+		}
 		uid := fmt.Sprint(r["uid"])
-		id := fmt.Sprint(LegacyOrgID, "\x00", targetScope(spec.table, uid, attributable), "\x00", r["key"], "\x00", uid)
+		id := fmt.Sprint(LegacyOrgID, "\x00", targetScope(spec.table, uid, attributable), "\x00", k, "\x00", uid)
 		groups[id]++
 		touched[id] = true
-		if k := fmt.Sprint(r["key"]); !seenKey[k] {
+		if !seenKey[k] {
 			seenKey[k] = true
-			keys = append(keys, r["key"])
+			keys = append(keys, r["raw"])
 		}
 	}
 	const chunk = 1000
@@ -252,7 +256,7 @@ func estimateKeepNewest(ctx context.Context, exec Executor, spec identitySpec, f
 			end = len(keys)
 		}
 		live, err := exec.Query(ctx, fmt.Sprintf(`
-SELECT <string> (scope ?? '') AS scope, %s AS key, %s AS uid FROM %s
+SELECT <string> (scope ?? '') AS scope, <string> (%s ?? '') AS key, %s AS uid FROM %s
 WHERE org_id = %s AND valid_to = NONE AND %s IN $__keys;`,
 			spec.keyField, uidExpr, spec.table, LegacyOrgID, spec.keyField),
 			map[string]interface{}{"__keys": keys[start:end]})

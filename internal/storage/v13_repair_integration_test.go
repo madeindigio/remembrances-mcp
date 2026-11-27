@@ -1281,3 +1281,40 @@ func TestTwoConcurrentRepairsDoTheWorkOnce(t *testing.T) {
 		t.Errorf("rows are still stranded: %v", n)
 	}
 }
+
+// TestRowsWithoutAKeyAreNeverOneIdentity asserts the keep-newest pass does
+// not treat two recovered rows with no key as the same fact: with the cast
+// unguarded both read as "NONE" and one would supersede the other.
+func TestRowsWithoutAKeyAreNeverOneIdentity(t *testing.T) {
+	ctx := context.Background()
+	st := newIntegrationStorage(t)
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("migration failed: %v", err)
+	}
+	for _, q := range []string{
+		"DEFINE FIELD OVERWRITE key ON kv_memories TYPE option<string>;",
+		"DEFINE FIELD OVERWRITE org_id ON kv_memories TYPE option<record<org>>;",
+		"DEFINE FIELD OVERWRITE scope ON kv_memories TYPE option<record<mem_scope>>;",
+		"DEFINE FIELD OVERWRITE content_hash ON kv_memories TYPE option<string>;",
+		"DEFINE FIELD OVERWRITE version ON kv_memories TYPE option<int>;",
+		"CREATE kv_memories SET user_id = 'alice', value = 'first', created_at = d'2025-01-01T00:00:00Z', updated_at = d'2025-01-01T00:00:00Z';",
+		"CREATE kv_memories SET user_id = 'alice', value = 'second', created_at = d'2025-02-01T00:00:00Z', updated_at = d'2025-02-01T00:00:00Z';",
+		"DEFINE FIELD OVERWRITE org_id ON kv_memories TYPE record<org>;",
+		"DEFINE FIELD OVERWRITE scope ON kv_memories TYPE record<mem_scope>;",
+	} {
+		if _, err := st.query(ctx, q, nil); err != nil {
+			t.Fatalf("fixture failed: %v\n  %s", err, q)
+		}
+	}
+	report, err := st.RepairV13(ctx)
+	if err != nil {
+		t.Fatalf("repair failed: %v", err)
+	}
+	if report.StrandedRows["kv_memories"] != 2 || report.SupersededFacts != 0 {
+		t.Errorf("expected 2 rows recovered and none superseded, got %+v", report)
+	}
+	live, _ := st.Query(ctx, "SELECT id FROM kv_memories WHERE key = NONE AND valid_to = NONE;", nil)
+	if len(live) != 2 {
+		t.Errorf("both keyless rows must stay live, got %d", len(live))
+	}
+}

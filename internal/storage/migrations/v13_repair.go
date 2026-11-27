@@ -726,9 +726,9 @@ func keepNewestRecovered(ctx context.Context, exec Executor, spec identitySpec, 
 		uidExpr = "<string> (user_id ?? '')"
 	}
 	recovered, err := exec.Query(ctx, fmt.Sprintf(`
-SELECT <string> (org_id ?? '') AS org, <string> (scope ?? '') AS scope, %s AS key, %s AS uid
+SELECT <string> (org_id ?? '') AS org, <string> (scope ?? '') AS scope, %s AS raw, <string> (%s ?? '') AS key, %s AS uid
 FROM %s WHERE valid_to = NONE AND source.origin = 'legacy' AND version > $__mark;`,
-		spec.keyField, uidExpr, spec.table), map[string]interface{}{"__mark": mark})
+		spec.keyField, spec.keyField, uidExpr, spec.table), map[string]interface{}{"__mark": mark})
 	if err != nil {
 		if isMissingTableError(err) {
 			return 0, nil
@@ -739,14 +739,22 @@ FROM %s WHERE valid_to = NONE AND source.origin = 'legacy' AND version > $__mark
 		return fmt.Sprint(r["org"], "\x00", r["scope"], "\x00", r["key"], "\x00", r["uid"])
 	}
 
+	// A row without a key (or path) has no identity: it is never grouped
+	// with another, so two such rows are never treated as one memory. The
+	// raw value goes into the IN list, so the lookup stays an index scan;
+	// the cast one, with NONE read as '', builds the identity.
 	touched := map[string]bool{}
 	var keys []interface{}
 	seenKey := map[string]bool{}
 	for _, r := range recovered {
+		k, _ := r["key"].(string)
+		if k == "" {
+			continue
+		}
 		touched[identity(r)] = true
-		if k := fmt.Sprint(r["key"]); !seenKey[k] {
+		if !seenKey[k] {
 			seenKey[k] = true
-			keys = append(keys, r["key"])
+			keys = append(keys, r["raw"])
 		}
 	}
 
@@ -758,7 +766,7 @@ FROM %s WHERE valid_to = NONE AND source.origin = 'legacy' AND version > $__mark
 			end = len(keys)
 		}
 		live, err := exec.Query(ctx, fmt.Sprintf(`
-SELECT <string> id AS id, <string> (org_id ?? '') AS org, <string> (scope ?? '') AS scope, %s AS key,
+SELECT <string> id AS id, <string> (org_id ?? '') AS org, <string> (scope ?? '') AS scope, <string> (%s ?? '') AS key,
 	%s AS uid, updated_at
 FROM %s WHERE %s IN $__keys AND valid_to = NONE
 ORDER BY updated_at DESC, id DESC;`, spec.keyField, uidExpr, spec.table, spec.keyField),
