@@ -99,7 +99,7 @@ func (f *fakeExecutor) Query(ctx context.Context, query string, params map[strin
 		}
 		return []map[string]interface{}{{"names": names}}, nil
 
-	case strings.Contains(query, "GROUP BY org_id, scope, content_hash"):
+	case strings.Contains(query, "GROUP BY org_id, scope, content_hash, visibility, created_by"):
 		return f.duplicates[tableFromQuery(query, "FROM ")], nil
 
 	case strings.Contains(query, "SELECT <string> id AS id, updated_at FROM"):
@@ -558,7 +558,7 @@ func TestRepairV13RebuildsAMissingIndex(t *testing.T) {
 		t.Errorf("expected idx_vector_hash rebuilt, got %v", report.IndexesRebuilt)
 	}
 	joined := strings.Join(f.statements, "\n")
-	if !strings.Contains(joined, "GROUP BY org_id, scope, content_hash") {
+	if !strings.Contains(joined, "GROUP BY org_id, scope, content_hash, visibility, created_by") {
 		t.Error("the index was rebuilt without a dedup pass")
 	}
 	if strings.Contains(joined, "LET $batch") || strings.Contains(joined, "UPSERT") {
@@ -721,6 +721,7 @@ func TestDedupTombstonesCarryAFeedVersion(t *testing.T) {
 		{"org_id": LegacyOrgID, "scope": LegacyUnassignedScopeID, "content_hash": "h", "n": uint64(2),
 			"visibility": "org", "created_by": ""},
 	}
+	// Newest first, as the ORDER BY returns them: the first row survives.
 	f.clusterIDs = []map[string]interface{}{{"id": "vector_memories:new"}, {"id": "vector_memories:old"}}
 	if _, err := dedupTable(context.Background(), f, "vector_memories", sequenceVersionExpr); err != nil {
 		t.Fatalf("dedup failed: %v", err)

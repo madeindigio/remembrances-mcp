@@ -528,3 +528,77 @@ func TestV13RepairProbeCost(t *testing.T) {
 		t.Logf("healthy-store repair over 100 000 kv rows: %v", time.Since(start))
 	}
 }
+
+// TestVectorDedupKeepsTheNewestPerCreatorAndVisibility covers the repair's
+// vector dedup: within one (org, scope, hash) only rows with the same
+// visibility and creator form a cluster, the newest survives, and the
+// tombstone reaches a change feed consumer.
+func TestVectorDedupKeepsTheNewestPerCreatorAndVisibility(t *testing.T) {
+	ctx := context.Background()
+	st := newIntegrationStorage(t)
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("migration failed: %v", err)
+	}
+	if _, err := st.query(ctx, "REMOVE INDEX idx_vector_hash ON vector_memories;", nil); err != nil {
+		t.Fatalf("failed to drop the index: %v", err)
+	}
+	reader := &principal.Principal{
+		Org: migrations.LegacyOrgID, User: "app_user:legacy_alice",
+		WriteScope: "mem_scope:legacy_personal_alice", Scopes: []string{migrations.LegacyUnassignedScopeID},
+	}
+	if err := st.SaveFact(as(reader), "", "warm-up", "x"); err != nil {
+		t.Fatalf("SaveFact: %v", err)
+	}
+
+	seed := []struct{ name, visibility, createdBy, updated string }{
+		{"older", "org", "NONE", "2026-01-01T00:00:00Z"},
+		{"newer", "org", "NONE", "2026-02-01T00:00:00Z"},
+		{"private", "private", "app_user:legacy_alice", "2026-01-15T00:00:00Z"},
+	}
+	ids := map[string]string{}
+	for _, r := range seed {
+		rows, err := st.Query(ctx, fmt.Sprintf(`
+CREATE vector_memories SET user_id = 'alice', content = 'same', embedding = $e, metadata = {},
+	org_id = org:legacy, scope = mem_scope:legacy_unassigned, visibility = $vis, created_by = %s,
+	content_hash = crypto::sha256(string::trim('same')), updated_at = <datetime> $at,
+	version = sequence::nextval('mem_version')
+RETURN <string> id AS id;`, r.createdBy),
+			map[string]interface{}{"e": make([]float64, EmbeddingDimension()), "vis": r.visibility, "at": r.updated})
+		if err != nil || len(rows) == 0 {
+			t.Fatalf("failed to seed %s: %v", r.name, err)
+		}
+		ids[r.name] = fmt.Sprint(rows[0]["id"])
+	}
+	cursor, _ := drainFeed(t, st, as(reader), "")
+
+	report, err := st.RepairV13(ctx)
+	if err != nil {
+		t.Fatalf("repair failed: %v", err)
+	}
+	if report.DuplicateClusters["vector_memories"] != 1 {
+		t.Errorf("expected exactly one cluster, got %+v", report.DuplicateClusters)
+	}
+
+	live, err := st.Query(ctx, "SELECT <string> id AS id FROM vector_memories WHERE valid_to = NONE;", nil)
+	if err != nil {
+		t.Fatalf("failed to read back: %v", err)
+	}
+	got := map[string]bool{}
+	for _, r := range live {
+		got[fmt.Sprint(r["id"])] = true
+	}
+	if !got[ids["newer"]] || !got[ids["private"]] || got[ids["older"]] {
+		t.Errorf("expected newer and private live, older invalidated; live = %v, ids = %v", got, ids)
+	}
+
+	_, changes := drainFeed(t, st, as(reader), cursor)
+	var sawTombstone bool
+	for _, c := range changes {
+		if c.Deleted && (c.ID == ids["older"] || strings.HasSuffix(ids["older"], ":"+c.ID)) {
+			sawTombstone = true
+		}
+	}
+	if !sawTombstone {
+		t.Errorf("the dedup tombstone did not reach the change feed (%d changes after the cursor)", len(changes))
+	}
+}

@@ -531,10 +531,15 @@ var DedupTables = []string{"vector_memories"}
 // does: during the migration that is v13VersionExpr, on the startup repair the
 // change feed sequence, so a feed consumer sees the row go.
 func dedupTable(ctx context.Context, exec Executor, table, versionExpr string) (int, error) {
+	// A cluster is the same content written by the same principal with the
+	// same visibility into one scope of one org. visibility and created_by
+	// are part of the key so a private row can never replace a shared one,
+	// nor one creator's row another's.
 	rows, err := exec.Query(ctx, fmt.Sprintf(`
-SELECT <string> org_id AS org_id, <string> scope AS scope, content_hash, count() AS n FROM %s
+SELECT <string> org_id AS org_id, <string> scope AS scope, content_hash, visibility,
+	<string> (created_by ?? '') AS created_by, count() AS n FROM %s
 WHERE org_id != NONE AND valid_to = NONE AND content_hash != NONE
-GROUP BY org_id, scope, content_hash;`, table), nil)
+GROUP BY org_id, scope, content_hash, visibility, created_by;`, table), nil)
 	if err != nil {
 		if isMissingTableError(err) {
 			return 0, nil
@@ -550,28 +555,34 @@ GROUP BY org_id, scope, content_hash;`, table), nil)
 		hash, _ := row["content_hash"].(string)
 		org, _ := row["org_id"].(string)
 		scope, _ := row["scope"].(string)
+		visibility, _ := row["visibility"].(string)
+		createdBy, _ := row["created_by"].(string)
 		if hash == "" || org == "" || scope == "" {
 			continue
 		}
 		clusters++
 
-		// Keep the newest, invalidate the rest. ORDER BY updated_at makes the
-		// choice deterministic instead of relying on record id ordering. The
-		// ids and the scope are cast to strings in SurrealQL: SELECT VALUE
-		// comes back empty through the embedded wrapper and the remote client
-		// decodes record ids into structs type::record cannot parse back.
+		// Keep the newest and invalidate the rest. The order is updated_at
+		// descending, then the record id descending, so two rows with the same
+		// timestamp still resolve the same way on every run. The ids and the
+		// scope are cast to strings in SurrealQL: SELECT VALUE comes back
+		// empty through the embedded wrapper and the remote client decodes
+		// record ids into structs type::record cannot parse back.
 		ids, err := exec.Query(ctx, fmt.Sprintf(`
 SELECT <string> id AS id, updated_at FROM %s
-WHERE org_id = type::record($org) AND valid_to = NONE AND content_hash = $hash AND scope = type::record($scope)
-ORDER BY updated_at ASC;`, table), map[string]interface{}{"hash": hash, "org": org, "scope": scope})
+WHERE org_id = type::record($org) AND scope = type::record($scope) AND valid_to = NONE
+	AND content_hash = $hash AND visibility = $visibility AND <string> (created_by ?? '') = $created_by
+ORDER BY updated_at DESC, id DESC;`, table), map[string]interface{}{
+			"hash": hash, "org": org, "scope": scope, "visibility": visibility, "created_by": createdBy,
+		})
 		if err != nil {
 			return clusters, err
 		}
 		if len(ids) < 2 {
 			continue
 		}
-		keep := fmt.Sprint(idOf(ids[len(ids)-1]))
-		for _, r := range ids[:len(ids)-1] {
+		keep := fmt.Sprint(idOf(ids[0]))
+		for _, r := range ids[1:] {
 			victim := fmt.Sprint(idOf(r))
 			if _, err := exec.Query(ctx, fmt.Sprintf(`
 UPDATE type::record($id) SET valid_to = time::now(), updated_at = time::now(),
