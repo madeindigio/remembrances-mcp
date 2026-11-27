@@ -84,6 +84,9 @@ func StartCodeWatcher(parentCtx context.Context, project *storage.CodeProject, i
 			if w.shouldExcludePath(path, true) {
 				return filepath.SkipDir
 			}
+			if !pathguard.WatchableDir(project.RootPath, path) {
+				return filepath.SkipDir
+			}
 			if err := fw.Add(path); err != nil {
 				slog.Warn("failed to watch subdirectory", "path", path, "error", err)
 			}
@@ -138,14 +141,19 @@ func (w *CodeWatcher) run(ctx context.Context) {
 			}
 
 			// Handle new directories for recursive support
+			// Lstat, not Stat: a symlink to a directory is not followed, and
+			// a directory is watched only if it resolves inside the root.
 			if evt.Op&fsnotify.Create == fsnotify.Create {
-				info, err := os.Stat(evt.Name)
+				info, err := os.Lstat(evt.Name)
 				if err == nil && info.IsDir() {
-					if !w.shouldExcludePath(evt.Name, true) {
+					if !w.shouldExcludePath(evt.Name, true) && pathguard.WatchableDir(w.rootPath, evt.Name) {
 						if err := w.watcher.Add(evt.Name); err != nil {
 							slog.Warn("failed to add new directory to watcher", "dir", evt.Name, "error", err)
 						}
 					}
+					continue
+				}
+				if pathguard.IsSymlinkedDir(evt.Name) {
 					continue
 				}
 			}

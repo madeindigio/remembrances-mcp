@@ -155,6 +155,30 @@ func WritePath(root, rel string) (string, error) {
 	return joined, nil
 }
 
+// WatchableDir reports whether a watcher may add path: it must be a real
+// directory, not a symlink to one, and resolve inside root. fsnotify follows
+// a symlinked directory it is asked to watch, so a link planted in a watched
+// tree would otherwise extend the watch, and everything the watcher then
+// reads, to wherever it points.
+func WatchableDir(root, path string) bool {
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&fs.ModeSymlink != 0 || !info.IsDir() {
+		return false
+	}
+	return ContainedTarget(root, path)
+}
+
+// IsSymlinkedDir reports whether path is a symlink whose target is a
+// directory. A watcher skips such an entry entirely.
+func IsSymlinkedDir(path string) bool {
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&fs.ModeSymlink == 0 {
+		return false
+	}
+	target, err := os.Stat(path)
+	return err == nil && target.IsDir()
+}
+
 // ContainedTarget reports whether path, an entry found while walking root,
 // resolves inside root. It is for walkers, which see real directory entries
 // and only need to know whether a symlink among them escapes.

@@ -111,6 +111,9 @@ func (w *Watcher) initialScan(ctx context.Context) {
 		if d.IsDir() {
 			// Add each subdirectory to watcher for recursive behavior.
 			if path != w.path {
+				if !pathguard.WatchableDir(w.path, path) {
+					return filepath.SkipDir
+				}
 				if err := w.watcher.Add(path); err != nil {
 					slog.Warn("failed to watch subdirectory", "path", path, "error", err)
 				}
@@ -157,12 +160,19 @@ func (w *Watcher) run(ctx context.Context) {
 				return
 			}
 			// Add new directories for recursive support
+			// Lstat, not Stat: a symlink to a directory is not followed, and
+			// a directory is watched only if it resolves inside the base.
 			if evt.Op&fsnotify.Create == fsnotify.Create {
-				info, err := os.Stat(evt.Name)
+				info, err := os.Lstat(evt.Name)
 				if err == nil && info.IsDir() {
-					if err := w.watcher.Add(evt.Name); err != nil {
-						slog.Warn("failed to add new directory to watcher", "dir", evt.Name, "error", err)
+					if pathguard.WatchableDir(w.path, evt.Name) {
+						if err := w.watcher.Add(evt.Name); err != nil {
+							slog.Warn("failed to add new directory to watcher", "dir", evt.Name, "error", err)
+						}
 					}
+					continue
+				}
+				if pathguard.IsSymlinkedDir(evt.Name) {
 					continue
 				}
 			}
