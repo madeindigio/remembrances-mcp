@@ -23,6 +23,11 @@ type V13RepairReport struct {
 	// MissingIndexes names the UNIQUE content hash indexes found missing
 	// before the repair ran.
 	MissingIndexes []string
+	// Cutoff is the time before which a row without org_id is recovered.
+	Cutoff string
+	// LeftAfterCutoff counts, per table, the rows without org_id created at
+	// or after Cutoff, which the repair leaves alone.
+	LeftAfterCutoff map[string]int
 	// SupersededFacts counts the recovered facts invalidated because the
 	// same key had been saved again while they were hidden.
 	SupersededFacts int
@@ -61,8 +66,9 @@ func (r *V13RepairReport) NeedsRepair() bool {
 // It is meant to run at every startup once the schema is at v13 or later, and
 // is not a migration: it converges the data to what v13 should have produced
 // and does nothing when there is nothing to fix. The healthy-store cost is one
-// LIMIT 1 probe per memory table plus one INFO FOR TABLE per hash-unique table,
-// and it writes nothing. The probe does not scan: on the embedded engine it
+// point read of the cutoff, one LIMIT 1 probe per memory table and one INFO
+// FOR TABLE per hash-unique table, and it writes nothing except the cutoff
+// record on the very first start. The probe does not scan: on the embedded engine it
 // answers in 0.2 to 0.6 ms over a table of 100 000 attributed rows, against
 // about 0.09 ms for a point read, so no "already repaired" marker is kept.
 func RepairV13(ctx context.Context, exec Executor, opts V13Options) (report *V13RepairReport, err error) {
@@ -74,7 +80,17 @@ func RepairV13(ctx context.Context, exec Executor, opts V13Options) (report *V13
 		StrandedRows:      map[string]int{},
 		DuplicateClusters: map[string]int{},
 		Quarantined:       map[string]int{},
+		LeftAfterCutoff:   map[string]int{},
 	}
+
+	// The cutoff is recorded by the first repair whether or not it finds
+	// anything, so it marks the first start of a binary that carries the
+	// repair, not the first time a stranded row was seen.
+	cutoff, err := sweepCutoff(ctx, exec)
+	if err != nil {
+		return report, err
+	}
+	report.Cutoff = cutoff
 
 	// Detection: cheap probes only.
 	var strandedTables []string
@@ -103,7 +119,9 @@ func RepairV13(ctx context.Context, exec Executor, opts V13Options) (report *V13
 	}
 
 	if len(strandedTables) > 0 {
-		userIDs, err := collectStrandedUserIDs(ctx, exec)
+		swept := sweepFilter{cutoff: cutoff}
+
+		userIDs, err := collectStrandedUserIDs(ctx, exec, swept)
 		if err != nil {
 			return report, fmt.Errorf("failed to collect the legacy user ids of the stranded rows: %w", err)
 		}
@@ -112,13 +130,13 @@ func RepairV13(ctx context.Context, exec Executor, opts V13Options) (report *V13
 		if err != nil {
 			return report, err
 		}
-		filter := sweepFilter{quarantine: sortedKeys(quarantine)}
+		filter := sweepFilter{quarantine: sortedKeys(quarantine), cutoff: cutoff}
 
 		// A quarantined label's rows are left exactly as they are: no
 		// principal, no scope, not even the org-wide fallback. Everyone else
 		// is repaired.
 		for _, uid := range filter.quarantine {
-			n, err := countQuarantined(ctx, exec, uid)
+			n, err := countQuarantined(ctx, exec, uid, swept)
 			if err != nil {
 				return report, err
 			}
@@ -143,6 +161,28 @@ func RepairV13(ctx context.Context, exec Executor, opts V13Options) (report *V13
 		// a NONE field exempts a row from UNIQUE: a stranded row has org_id
 		// NONE, and a recovered row is live, so valid_to NONE, so neither can
 		// collide with a live row that shares its hash.
+		total := 0
+		for _, n := range report.StrandedRows {
+			total += n
+		}
+		for _, table := range strandedTables {
+			n, err := countWhere(ctx, exec, table, fmt.Sprintf(
+				"org_id = NONE AND %s >= <datetime> $__cutoff", createdColumn(table)),
+				map[string]interface{}{"__cutoff": cutoff})
+			if err != nil && !isMissingTableError(err) {
+				return report, fmt.Errorf("failed to count the rows without org_id after the cutoff on %s: %w", table, err)
+			}
+			if n > 0 {
+				report.LeftAfterCutoff[table] = n
+			}
+		}
+		slog.Warn("v13 repair is recovering rows the v2.4.0 backfill left without org_id",
+			"rows", total, "rows_per_table", report.StrandedRows, "created_before", cutoff)
+		if len(report.LeftAfterCutoff) > 0 {
+			slog.Warn("rows without org_id created after the v13 repair cutoff were left alone; no write path should produce them",
+				"rows_per_table", report.LeftAfterCutoff, "cutoff", cutoff)
+		}
+
 		// Every version the recovery allocates is above this mark, which is
 		// how the rows it recovered are told apart from the rest afterwards.
 		mark, err := nextVersion(ctx, exec)
@@ -189,6 +229,43 @@ func RepairV13(ctx context.Context, exec Executor, opts V13Options) (report *V13
 		report.IndexesRebuilt = append(report.IndexesRebuilt, hashIndexName(table))
 	}
 	return report, nil
+}
+
+// RepairCutoffRecord holds the v13 repair's cutoff in its applied_at, which
+// the schema_version table stamps on creation.
+const RepairCutoffRecord = "schema_version:repair_v13"
+
+// sweepCutoff returns the time before which a row without org_id predates
+// v13. schema_version does not record when v13 itself was applied
+// (applied_at moves with every version bump), so the first repair records
+// its own time and every later one reuses it. No current write path can
+// store a memory row without org_id, so every row the v2.4.0 defect left
+// behind was created before that first repair.
+func sweepCutoff(ctx context.Context, exec Executor) (string, error) {
+	read := func() (string, error) {
+		rows, err := exec.Query(ctx, fmt.Sprintf("SELECT <string> applied_at AS at FROM %s;", RepairCutoffRecord), nil)
+		if err != nil {
+			return "", fmt.Errorf("failed to read the v13 repair cutoff: %w", err)
+		}
+		if len(rows) == 0 {
+			return "", nil
+		}
+		at, _ := rows[0]["at"].(string)
+		return at, nil
+	}
+	at, err := read()
+	if err != nil || at != "" {
+		return at, err
+	}
+	if _, err := exec.Query(ctx, fmt.Sprintf("CREATE %s SET version = 13;", RepairCutoffRecord), nil); err != nil &&
+		!strings.Contains(strings.ToLower(err.Error()), "already exists") {
+		return "", fmt.Errorf("failed to record the v13 repair cutoff: %w", err)
+	}
+	at, err = read()
+	if err == nil && at == "" {
+		err = fmt.Errorf("the v13 repair cutoff was recorded but reads back empty")
+	}
+	return at, err
 }
 
 // nextVersion allocates one value from the change feed sequence.
@@ -362,11 +439,12 @@ func tableIndexNames(ctx context.Context, exec Executor, table string) (map[stri
 
 // collectStrandedUserIDs returns the distinct legacy user_id labels carried by
 // rows that still lack an org_id.
-func collectStrandedUserIDs(ctx context.Context, exec Executor) ([]string, error) {
+func collectStrandedUserIDs(ctx context.Context, exec Executor, f sweepFilter) ([]string, error) {
 	seen := map[string]struct{}{}
 	for _, table := range userIDTables {
 		rows, err := exec.Query(ctx, fmt.Sprintf(
-			"SELECT user_id FROM %s WHERE org_id = NONE AND user_id != NONE AND user_id != '' GROUP BY user_id;", table), nil)
+			"SELECT user_id FROM %s WHERE org_id = NONE AND user_id != NONE AND user_id != ''%s GROUP BY user_id;",
+			table, f.where(table)), f.params(nil))
 		if err != nil {
 			if isMissingTableError(err) {
 				continue
@@ -529,10 +607,11 @@ func ensureLegacyPrincipals(ctx context.Context, exec Executor, userIDs []string
 }
 
 // countQuarantined counts the rows without org_id a quarantined label holds.
-func countQuarantined(ctx context.Context, exec Executor, uid string) (int, error) {
+func countQuarantined(ctx context.Context, exec Executor, uid string, f sweepFilter) (int, error) {
 	total := 0
 	for _, table := range userIDTables {
-		n, err := countWhere(ctx, exec, table, "org_id = NONE AND user_id = $uid", map[string]interface{}{"uid": uid})
+		n, err := countWhere(ctx, exec, table, "org_id = NONE AND user_id = $uid"+f.where(table),
+			f.params(map[string]interface{}{"uid": uid}))
 		if err != nil {
 			if isMissingTableError(err) {
 				continue

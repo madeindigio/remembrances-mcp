@@ -665,6 +665,49 @@ func TestV13RepairDoesNotLetAStaleFactWin(t *testing.T) {
 	}
 }
 
+// TestV13RepairSweepsOnlyRowsBeforeItsCutoff asserts the cutoff the first
+// start records: rows created before it are recovered, a row created after
+// it (which only a future defect could produce) is left alone and reported.
+func TestV13RepairSweepsOnlyRowsBeforeItsCutoff(t *testing.T) {
+	ctx := context.Background()
+	st := newIntegrationStorage(t)
+	seedLegacyKV(t, st, legacyRows())
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("migration failed: %v", err)
+	}
+	cutoff, err := st.Query(ctx, "SELECT <string> applied_at AS at FROM "+migrations.RepairCutoffRecord+";", nil)
+	if err != nil || len(cutoff) == 0 {
+		t.Fatalf("the first start did not record a cutoff: %v, %v", cutoff, err)
+	}
+
+	for _, stmt := range []string{
+		"DEFINE FIELD OVERWRITE created_at ON kv_memories TYPE datetime;",
+		"UPDATE kv_memories SET created_at = d'2030-01-01T00:00:00Z' WHERE key = 'bob-0';",
+	} {
+		if _, err := st.query(ctx, stmt, nil); err != nil {
+			t.Fatalf("fixture failed: %v", err)
+		}
+	}
+	strandKV(t, st, []string{"alice-0", "bob-0"})
+
+	report, err := st.RepairV13(ctx)
+	if err != nil {
+		t.Fatalf("repair failed: %v", err)
+	}
+	if report.StrandedRows["kv_memories"] != 1 || report.LeftAfterCutoff["kv_memories"] != 1 {
+		t.Errorf("expected one row swept and one left after the cutoff, got swept %+v left %+v",
+			report.StrandedRows, report.LeftAfterCutoff)
+	}
+	orgs := kvField(t, st, "org_id", []string{"alice-0"})
+	if orgs["alice-0"] != migrations.LegacyOrgID {
+		t.Errorf("the row before the cutoff was not recovered: %v", orgs)
+	}
+	n, _ := st.Query(ctx, "SELECT count() AS n FROM kv_memories WHERE org_id = NONE AND key = 'bob-0' GROUP ALL;", nil)
+	if len(n) == 0 || toIntValue(n[0]["n"]) != 1 {
+		t.Errorf("the row after the cutoff must be left alone, got %v", n)
+	}
+}
+
 // TestV13RepairSupersedesASingleRecoveredFact covers the one-row case: on
 // 3.2 a SurrealQL FOR over a one-row subquery fails, which is why the stale
 // fact pass joins in Go. One fact is hidden and saved again; the repair must

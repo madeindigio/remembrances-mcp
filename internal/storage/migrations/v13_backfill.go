@@ -400,6 +400,10 @@ func isUserIDTable(table string) bool {
 type sweepFilter struct {
 	// quarantine lists legacy user_id labels whose rows stay untouched.
 	quarantine []string
+	// cutoff, when set, limits the sweep to rows created before it (or with
+	// no creation time), so a row a future defect writes without org_id is
+	// reported rather than silently attributed to the legacy org.
+	cutoff string
 }
 
 // where renders the filter as extra guard terms, each with a leading AND.
@@ -408,19 +412,39 @@ func (f sweepFilter) where(table string) string {
 	if len(f.quarantine) > 0 && isUserIDTable(table) {
 		out += " AND !(user_id IN $__quarantine)"
 	}
+	if f.cutoff != "" {
+		col := createdColumn(table)
+		out += fmt.Sprintf(" AND (%s = NONE OR %s < <datetime> $__cutoff)", col, col)
+	}
 	return out
 }
 
 // params merges the filter's parameters into p.
 func (f sweepFilter) params(p map[string]interface{}) map[string]interface{} {
-	if len(f.quarantine) == 0 {
+	if len(f.quarantine) == 0 && f.cutoff == "" {
 		return p
 	}
-	out := map[string]interface{}{"__quarantine": f.quarantine}
+	out := map[string]interface{}{}
+	if len(f.quarantine) > 0 {
+		out["__quarantine"] = f.quarantine
+	}
+	if f.cutoff != "" {
+		out["__cutoff"] = f.cutoff
+	}
 	for k, v := range p {
 		out[k] = v
 	}
 	return out
+}
+
+// createdColumn is the column a table records its creation time in.
+func createdColumn(table string) string {
+	switch table {
+	case "wrote", "mentioned_in", "related_to":
+		return "timestamp"
+	default:
+		return "created_at"
+	}
 }
 
 // v13VersionExpr is the version the migration gives a backfilled row. The

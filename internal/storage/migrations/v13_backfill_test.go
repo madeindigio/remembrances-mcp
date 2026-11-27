@@ -30,6 +30,8 @@ type fakeExecutor struct {
 	indexes map[string][]string
 	// batches counts the batch statements issued per table.
 	batches map[string]int
+	// cutoff is the recorded v13 repair cutoff; empty until recorded.
+	cutoff string
 	// clusterIDs is what the dedup pass's per-cluster id query returns.
 	clusterIDs []map[string]interface{}
 	// records is what reading an existing principal or scope record returns.
@@ -66,6 +68,16 @@ func (f *fakeExecutor) Query(ctx context.Context, query string, params map[strin
 			out = append(out, map[string]interface{}{"user_id": id})
 		}
 		return out, nil
+
+	case strings.Contains(query, "applied_at AS at FROM "+RepairCutoffRecord):
+		if f.cutoff == "" {
+			return nil, nil
+		}
+		return []map[string]interface{}{{"at": f.cutoff}}, nil
+
+	case strings.HasPrefix(query, "CREATE "+RepairCutoffRecord):
+		f.cutoff = "2026-11-27T00:00:00Z"
+		return nil, nil
 
 	case strings.HasPrefix(query, "RETURN [{ v: sequence::nextval"):
 		return []map[string]interface{}{{"v": uint64(1000)}}, nil
@@ -500,6 +512,8 @@ func TestRepairV13IsReadOnlyOnAHealthyStore(t *testing.T) {
 	f := newFakeExecutor()
 	healthyIndexes(f)
 
+	f.cutoff = "2026-11-27T00:00:00Z" // recorded by an earlier start
+
 	report, err := RepairV13(context.Background(), f, V13Options{})
 	if err != nil {
 		t.Fatalf("repair failed: %v", err)
@@ -507,7 +521,7 @@ func TestRepairV13IsReadOnlyOnAHealthyStore(t *testing.T) {
 	if report.NeedsRepair() {
 		t.Errorf("a healthy store reported a repair: %+v", report)
 	}
-	if want := len(MemoryTables) + len(HashUniqueTables); len(f.statements) != want {
+	if want := 1 + len(MemoryTables) + len(HashUniqueTables); len(f.statements) != want {
 		t.Errorf("expected %d probes, got %d", want, len(f.statements))
 	}
 	for _, stmt := range f.statements {
@@ -810,5 +824,48 @@ func TestRepairV13SupersedesOnlyWhenFactsWereRecovered(t *testing.T) {
 	}
 	if strings.Contains(strings.Join(g.statements, "\n"), "version > $__mark") {
 		t.Error("the stale fact pass ran although no fact was recovered")
+	}
+}
+
+// TestRepairV13RecordsItsCutoffOnceAndSweepsOnlyOlderRows asserts the first
+// repair records the cutoff, a later one reuses it, and every backfill pass
+// is limited to rows created before it.
+func TestRepairV13RecordsItsCutoffOnceAndSweepsOnlyOlderRows(t *testing.T) {
+	f := newFakeExecutor()
+	healthyIndexes(f)
+	f.userIDs = []string{"alice"}
+	f.pending["kv_memories"] = 2
+	f.pending["wrote"] = 1
+
+	report, err := RepairV13(context.Background(), f, V13Options{})
+	if err != nil {
+		t.Fatalf("repair failed: %v", err)
+	}
+	if report.Cutoff == "" {
+		t.Fatal("the first repair must record a cutoff")
+	}
+	for _, stmt := range f.statements {
+		if !strings.Contains(stmt, "LET $batch") {
+			continue
+		}
+		col := "created_at"
+		if strings.Contains(stmt, "FROM wrote") {
+			col = "timestamp"
+		}
+		if !strings.Contains(stmt, "("+col+" = NONE OR "+col+" < <datetime> $__cutoff)") {
+			t.Errorf("a pass is not limited to rows before the cutoff: %s", stmt)
+		}
+	}
+
+	g := newFakeExecutor()
+	healthyIndexes(g)
+	g.cutoff = report.Cutoff
+	if _, err := RepairV13(context.Background(), g, V13Options{}); err != nil {
+		t.Fatalf("second repair failed: %v", err)
+	}
+	for _, stmt := range g.statements {
+		if strings.HasPrefix(stmt, "CREATE "+RepairCutoffRecord) {
+			t.Error("a later repair recorded the cutoff again")
+		}
 	}
 }
