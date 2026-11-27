@@ -70,13 +70,14 @@
     whose key was saved again while it was hidden is superseded by the newer
     save, so `get_fact` returns the newer value
   - only rows created before the first start of this release are swept (the
-    time is kept in `schema_version:repair_v13`). Existing legacy principals
+    time, and the repair's progress, are kept in `schema_version:repair_v13`,
+    so a start interrupted mid-repair is finished by the next one). Existing legacy principals
     are never overwritten; a `user_id` whose slug collides with another, or
     whose legacy principal id is now taken by something else, is left
     untouched and logged at WARN, and everyone else is repaired
   - a repair that fails is logged at ERROR and the server starts anyway;
-    `/health` then reports `{"status":"degraded: v13 repair failed: ..."}`
-    with HTTP 200
+    `/health` then reports `{"status":"degraded: v13-repair"}` (fixed codes
+    only, the details are in the log) with HTTP 200, and `migrate` exits 1
   - the v13 migration itself now loops until every row is attributed and
     fails, before the version bump, if any row is left without an org
   - facts are never deduplicated: the fact content hash covers the value
@@ -98,6 +99,15 @@
   DELETE. It answers GET and replies 405 with an `Allow` header otherwise.
 
 ### Known issues
+
+* **storage:** The startup repair never recovers a row without an org that was
+  created after its cutoff (the first start of this release). No current
+  write path can create such a row; only a rollback to an older binary, or an
+  older binary writing to the same store, could. Such rows are counted and
+  logged at WARN and left alone
+* **storage:** Recovered rows always land in `org:legacy`, whatever its status:
+  a suspended legacy org is reused as it is (with a WARN), not reactivated,
+  so its recovered memories stay as inaccessible as the org
 
 * **storage:** UNIQUE indexes that include `valid_to` (`idx_kv_hash`,
   `idx_vector_hash`, `idx_kv_scope_user_key`, `idx_kb_scope_path`) never

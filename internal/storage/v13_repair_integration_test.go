@@ -1031,3 +1031,26 @@ func TestV13RepairLeavesAQuarantineOnlyStoreUntouched(t *testing.T) {
 		t.Errorf("a quarantine-only store was written to:\nbefore %v\nafter  %v", before, after)
 	}
 }
+
+// TestTheStrandedRowProbeIsAnIndexScan pins the claim the repair's cost rests
+// on: on 3.2 the probe WHERE org_id = NONE LIMIT 1 is an IndexScan of
+// idx_<prefix>_valid, not a table scan, on every memory table.
+func TestTheStrandedRowProbeIsAnIndexScan(t *testing.T) {
+	ctx := context.Background()
+	st := newIntegrationStorage(t)
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("migration failed: %v", err)
+	}
+	for _, table := range migrations.MemoryTables {
+		rows, err := st.Query(ctx, fmt.Sprintf(
+			"RETURN [{ plan: (SELECT id FROM %s WHERE org_id = NONE LIMIT 1 EXPLAIN) }];", table), nil)
+		if err != nil || len(rows) == 0 {
+			t.Fatalf("EXPLAIN on %s failed: %v", table, err)
+		}
+		plan := fmt.Sprint(rows[0]["plan"])
+		if !strings.Contains(plan, "operator:IndexScan") || strings.Contains(plan, "TableScan") {
+			t.Errorf("%s: the probe is not an index scan: %s", table, plan)
+		}
+		t.Logf("%s: %s", table, plan)
+	}
+}
