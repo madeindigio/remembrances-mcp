@@ -821,3 +821,26 @@ func TestAFailedStartupRepairMarksTheProcessDegraded(t *testing.T) {
 		t.Errorf("expected a degraded reason naming the failure, got %q", got)
 	}
 }
+
+// TestStringCastOfNoneIsTheWordNONE pins the engine behaviour every repair
+// cast is written for: on 3.2 <string> NONE is the string "NONE", not '',
+// so an unguarded cast turns a missing org or scope into a plausible-looking
+// value ("NONE") that type::record cannot parse and that groups rows that
+// have nothing in common. The repair therefore casts (x ?? '').
+func TestStringCastOfNoneIsTheWordNONE(t *testing.T) {
+	st := newIntegrationStorage(t)
+	rows, err := st.Query(context.Background(),
+		"RETURN [{ bare: <string> NONE, guarded: <string> (NONE ?? ''), rec: <string> org:legacy }];", nil)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("cast query failed: %v, %v", rows, err)
+	}
+	if v := rows[0]["bare"]; v != "NONE" {
+		t.Errorf("<string> NONE = %#v; the engine changed and the (x ?? '') guards can be revisited", v)
+	}
+	if v, ok := rows[0]["guarded"].(string); !ok || v != "" {
+		t.Errorf("<string> (NONE ?? '') = %#v, want ''", rows[0]["guarded"])
+	}
+	if v, _ := rows[0]["rec"].(string); v != "org:legacy" {
+		t.Errorf("<string> org:legacy = %#v", rows[0]["rec"])
+	}
+}

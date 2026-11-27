@@ -267,7 +267,11 @@ func collectLegacyUserIDs(ctx context.Context, exec Executor) ([]string, error) 
 			return nil, err
 		}
 		for _, row := range rows {
-			if v, ok := row["user_id"].(string); ok && v != "" {
+			v, ok, err := legacyLabel(row, table)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
 				seen[v] = struct{}{}
 			}
 		}
@@ -278,6 +282,23 @@ func collectLegacyUserIDs(ctx context.Context, exec Executor) ([]string, error) 
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+// legacyLabel reads the user_id label of a grouped row. A JSON null is no
+// label, the same as NONE or ”. Any other non-string value is an error: the
+// row would otherwise fall through to the unassigned pass and its owner's
+// memories would be made org-visible.
+func legacyLabel(row map[string]interface{}, table string) (string, bool, error) {
+	v, present := row["user_id"]
+	if !present || v == nil {
+		return "", false, nil
+	}
+	s, ok := v.(string)
+	if !ok {
+		return "", false, fmt.Errorf(
+			"a legacy user_id label on %s is a %T, not a string; refusing to attribute it rather than make its rows org-visible", table, v)
+	}
+	return s, s != "", nil
 }
 
 // isMissingTableError reports whether the error is 3.x complaining about a table
@@ -633,12 +654,13 @@ var DedupTables = []string{"vector_memories"}
 // change feed sequence, so a feed consumer sees the row go.
 func dedupTable(ctx context.Context, exec Executor, table, versionExpr string) (int, error) {
 	// A cluster is the same content written by the same principal with the
-	// same visibility into one scope of one org. visibility and created_by
+	// same visibility into one scope of one org. Every cast reads NONE as
+	// '': on 3.2 <string> NONE is NONE, not a string, and would be dropped. visibility and created_by
 	// are part of the key so a private row can never replace a shared one,
 	// nor one creator's row another's.
 	rows, err := exec.Query(ctx, fmt.Sprintf(`
-SELECT <string> org_id AS org_id, <string> scope AS scope, content_hash, visibility,
-	<string> (created_by ?? '') AS created_by, count() AS n FROM %s
+SELECT <string> (org_id ?? '') AS org_id, <string> (scope ?? '') AS scope, content_hash,
+	<string> (visibility ?? '') AS visibility, <string> (created_by ?? '') AS created_by, count() AS n FROM %s
 WHERE org_id != NONE AND valid_to = NONE AND content_hash != NONE
 GROUP BY org_id, scope, content_hash, visibility, created_by;`, table), nil)
 	if err != nil {
@@ -676,7 +698,7 @@ GROUP BY org_id, scope, content_hash, visibility, created_by;`, table), nil)
 		ids, err := exec.Query(ctx, fmt.Sprintf(`
 SELECT <string> id AS id, updated_at FROM %s
 WHERE org_id = type::record($org) AND scope = type::record($scope) AND valid_to = NONE
-	AND content_hash = $hash AND visibility = $visibility AND <string> (created_by ?? '') = $created_by
+	AND content_hash = $hash AND <string> (visibility ?? '') = $visibility AND <string> (created_by ?? '') = $created_by
 ORDER BY updated_at DESC, id DESC;`, table), map[string]interface{}{
 			"hash": hash, "org": org, "scope": scope, "visibility": visibility, "created_by": createdBy,
 		})

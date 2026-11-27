@@ -15,6 +15,8 @@ type fakeExecutor struct {
 	statements []string
 	// userIDs is what the legacy user_id discovery query returns.
 	userIDs []string
+	// rawUserIDs, when set, is returned instead, with any value type.
+	rawUserIDs []interface{}
 	// pending is the per-table count of rows still lacking an org_id. Each
 	// batch removes up to its LIMIT from the count its guard matches.
 	pending map[string]int
@@ -72,6 +74,13 @@ func (f *fakeExecutor) Query(ctx context.Context, query string, params map[strin
 	}
 
 	switch {
+	case strings.Contains(query, "SELECT user_id FROM") && f.rawUserIDs != nil:
+		var out []map[string]interface{}
+		for _, id := range f.rawUserIDs {
+			out = append(out, map[string]interface{}{"user_id": id})
+		}
+		return out, nil
+
 	case strings.Contains(query, "SELECT user_id FROM"):
 		var out []map[string]interface{}
 		for _, id := range f.userIDs {
@@ -939,5 +948,35 @@ func TestAMissingSequenceFailsTheRepair(t *testing.T) {
 
 	if _, err := RepairV13(context.Background(), f, V13Options{}); err == nil || !strings.Contains(err.Error(), "sequence") {
 		t.Fatalf("expected the missing sequence to fail the repair, got %v", err)
+	}
+}
+
+// TestAnUndecodableLabelFailsInsteadOfGoingOrgWide asserts a user_id label
+// that is not a string fails the run: skipping it would let the unassigned
+// pass make that user's rows org-visible. A null label is no label.
+func TestAnUndecodableLabelFailsInsteadOfGoingOrgWide(t *testing.T) {
+	if _, ok, err := legacyLabel(map[string]interface{}{"user_id": nil}, "kv_memories"); ok || err != nil {
+		t.Errorf("a null label is no label, got ok=%v err=%v", ok, err)
+	}
+	if v, ok, err := legacyLabel(map[string]interface{}{"user_id": "alice"}, "kv_memories"); v != "alice" || !ok || err != nil {
+		t.Errorf("a string label must be read, got %q %v %v", v, ok, err)
+	}
+	f := newFakeExecutor()
+	f.rawUserIDs = []interface{}{"alice", float64(42)}
+	f.pending["kv_memories"] = 2
+	if _, err := ApplyV13Data(context.Background(), f, V13Options{}); err == nil || !strings.Contains(err.Error(), "float64") {
+		t.Fatalf("a numeric label must fail the migration, got %v", err)
+	}
+	g := newFakeExecutor()
+	healthyIndexes(g)
+	g.rawUserIDs = []interface{}{map[string]interface{}{"x": 1}}
+	g.pending["kv_memories"] = 2
+	if _, err := RepairV13(context.Background(), g, V13Options{}); err == nil {
+		t.Fatal("an object label must fail the repair")
+	}
+	for _, stmt := range g.statements {
+		if strings.Contains(stmt, "LET $batch") {
+			t.Errorf("the repair swept rows after an undecodable label: %s", stmt)
+		}
 	}
 }

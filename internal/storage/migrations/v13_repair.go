@@ -298,7 +298,7 @@ func nextVersion(ctx context.Context, exec Executor) (int, error) {
 func supersedeRecoveredFacts(ctx context.Context, exec Executor, mark int) (int, error) {
 	params := map[string]interface{}{"__mark": mark}
 	recovered, err := exec.Query(ctx, `
-SELECT <string> id AS id, <string> org_id AS org, <string> scope AS scope, key, <string> (user_id ?? '') AS uid
+SELECT <string> id AS id, <string> (org_id ?? '') AS org, <string> (scope ?? '') AS scope, key, <string> (user_id ?? '') AS uid
 FROM kv_memories WHERE valid_to = NONE AND source.origin = 'legacy' AND version > $__mark;`, params)
 	if err != nil {
 		return 0, fmt.Errorf("failed to read the recovered facts: %w", err)
@@ -326,7 +326,7 @@ FROM kv_memories WHERE valid_to = NONE AND source.origin = 'legacy' AND version 
 			end = len(keys)
 		}
 		live, err := exec.Query(ctx, `
-SELECT <string> id AS id, <string> org_id AS org, <string> scope AS scope, key, <string> (user_id ?? '') AS uid, version
+SELECT <string> id AS id, <string> (org_id ?? '') AS org, <string> (scope ?? '') AS scope, key, <string> (user_id ?? '') AS uid, version
 FROM kv_memories WHERE key IN $__keys AND valid_to = NONE AND !(source.origin = 'legacy' AND version > $__mark)
 ORDER BY version DESC;`, map[string]interface{}{"__keys": keys[start:end], "__mark": mark})
 		if err != nil {
@@ -456,7 +456,11 @@ func collectStrandedUserIDs(ctx context.Context, exec Executor, f sweepFilter) (
 			return nil, err
 		}
 		for _, row := range rows {
-			if v, ok := row["user_id"].(string); ok && v != "" {
+			v, ok, err := legacyLabel(row, table)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
 				seen[v] = struct{}{}
 			}
 		}
