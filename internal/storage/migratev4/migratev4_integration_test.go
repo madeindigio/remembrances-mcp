@@ -28,6 +28,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -244,4 +245,36 @@ func TestMigrateV4InPlaceExperimental(t *testing.T) {
 	}
 	kind, _ := storedetect.Detect(src)
 	t.Logf("the upgraded store is now %v", kind)
+	found := false
+	for _, r := range rep.DumpRewrites {
+		found = found || strings.Contains(r, "kv_memories.value")
+	}
+	if !found {
+		t.Fatalf("the v8 kv_memories.value definition was not re-applied: %v", rep.DumpRewrites)
+	}
+
+	// The upgraded catalog holds the 4.x-parsable definition: open it again
+	// and read the field back.
+	port, _ := freePort()
+	srv := exec.Command(s4, "start", "surrealkv://"+src)
+	srv.Env = append(os.Environ(), "SURREAL_USER=root", "SURREAL_PASS=root", "SURREAL_BIND=127.0.0.1:"+strconv.Itoa(port), "SURREAL_LOG=warn")
+	if err := srv.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = srv.Process.Kill(); _ = srv.Wait() }()
+	ep := Endpoint{URL: fmt.Sprintf("http://127.0.0.1:%d", port), User: "root", Pass: "root"}
+	rctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	if err := (HTTPSQL{}).Ready(rctx, ep); err != nil {
+		t.Fatal(err)
+	}
+	res, err := (HTTPSQL{}).Query(ctx, ep, "remembrances", "main", "INFO FOR TABLE kv_memories;")
+	if err != nil {
+		t.Fatal(err)
+	}
+	def := fmt.Sprint(res[0].(map[string]interface{})["fields"].(map[string]interface{})["value"])
+	t.Logf("kv_memories.value after the upgrade: %s", def)
+	if strings.Contains(def, "any FLEXIBLE") {
+		t.Fatalf("the upgraded catalog still holds %s", def)
+	}
 }

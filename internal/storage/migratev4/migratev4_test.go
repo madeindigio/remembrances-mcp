@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/storedetect"
 )
 
@@ -89,6 +90,7 @@ type fakeSQL struct {
 	// targetIDs overrides the ids a search returns on the target.
 	targetIDs []interface{}
 	removed   []string
+	defined   []string
 }
 
 func (s *fakeSQL) side(ep Endpoint) string {
@@ -108,6 +110,11 @@ func (s *fakeSQL) Ready(ctx context.Context, ep Endpoint) error { return nil }
 func (s *fakeSQL) Query(ctx context.Context, ep Endpoint, ns, db, sql string) ([]interface{}, error) {
 	side := s.side(ep)
 	switch {
+	case strings.HasPrefix(sql, "DEFINE FIELD OVERWRITE value ON kv_memories"):
+		s.defined = append(s.defined, ns+"/"+db+": "+sql)
+		return []interface{}{nil}, nil
+	case strings.HasPrefix(sql, "SELECT compatibility"), strings.HasPrefix(sql, "SELECT id FROM"):
+		return []interface{}{[]interface{}{}}, nil
 	case strings.HasPrefix(sql, "REMOVE USER"):
 		s.removed = append(s.removed, sql)
 		return []interface{}{nil}, nil
@@ -471,6 +478,10 @@ func TestInPlaceExperimental(t *testing.T) {
 			}
 			if !strings.Contains(strings.Join(start.env, " "), "SURREAL_EXPERIMENTAL_UPGRADE_FROM_3X=true") {
 				t.Fatalf("the upgrade flag was not set: %v", start.env)
+			}
+			defined := deps.SQL.(*fakeSQL).defined
+			if len(defined) != 1 || !strings.Contains(defined[0], "test/test: "+migrations.KVValueFieldStatement) {
+				t.Fatalf("the v8 kv_memories.value definition was not re-applied: %v", defined)
 			}
 		})
 	}

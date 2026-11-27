@@ -41,6 +41,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/storedetect"
 )
 
@@ -507,6 +508,9 @@ func importInto4x(ctx context.Context, deps Deps, opts Options, rep *Report, sto
 	var snap *snapshot
 	if src == nil {
 		snap, err = inspect(ctx, deps.SQL, ep, nil)
+		if err == nil {
+			err = reapplyV8Value(ctx, deps.SQL, ep, snap, rep, out)
+		}
 	} else {
 		snap, err = importEndpoint(ctx, deps, opts.Surreal4Binary, ep, src, rep, out)
 	}
@@ -994,4 +998,50 @@ func firstWord(s string) string {
 
 func quote(s string) string {
 	return "'" + strings.ReplaceAll(strings.ReplaceAll(s, `\`, `\\`), `'`, `\'`) + "'"
+}
+
+// reapplyV8Value re-applies v8's kv_memories.value definition after an
+// in-place upgrade. 3.x keeps it in a form it prints as `TYPE any FLEXIBLE`,
+// which 4.x refuses to parse (the export/import path rewrites the dump
+// instead; see dumpRewrites). The statement is an idempotent OVERWRITE, and at
+// compatibility level 4 it gets its MIGRATE EXISTING ROWS clause like any
+// migration statement.
+func reapplyV8Value(ctx context.Context, sql SQL, ep Endpoint, snap *snapshot, rep *Report, out io.Writer) error {
+	for _, t := range snap.tables {
+		if t.table != "kv_memories" {
+			continue
+		}
+		exec := sqlExecutor{sql: sql, ep: ep, ns: t.ns, db: t.db}
+		rw := migrations.NewRewriter(ctx, exec)
+		for _, stmt := range rw.Rewrite(ctx, migrations.KVValueFieldStatement, 8) {
+			if _, err := sql.Query(ctx, ep, t.ns, t.db, stmt); err != nil {
+				return fmt.Errorf("failed to re-apply kv_memories.value on %s/%s: %w", t.ns, t.db, err)
+			}
+		}
+		msg := fmt.Sprintf("re-applied the v8 kv_memories.value definition on %s/%s", t.ns, t.db)
+		rep.DumpRewrites = append(rep.DumpRewrites, msg)
+		fmt.Fprintln(out, "  "+msg)
+	}
+	return nil
+}
+
+// sqlExecutor adapts SQL to migrations.Executor for one namespace/database.
+type sqlExecutor struct {
+	sql    SQL
+	ep     Endpoint
+	ns, db string
+}
+
+func (e sqlExecutor) Query(ctx context.Context, query string, _ map[string]interface{}) ([]map[string]interface{}, error) {
+	res, err := e.sql.Query(ctx, e.ep, e.ns, e.db, query)
+	if err != nil {
+		return nil, err
+	}
+	var rows []map[string]interface{}
+	for _, r := range firstResult(res) {
+		if m, ok := r.(map[string]interface{}); ok {
+			rows = append(rows, m)
+		}
+	}
+	return rows, nil
 }
