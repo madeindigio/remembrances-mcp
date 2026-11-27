@@ -2,6 +2,7 @@ package migrations
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -42,6 +43,10 @@ type fakeExecutor struct {
 	failOn string
 	// failWith is that error's text; "injected failure" when empty.
 	failWith string
+	// countValue, when set, replaces every progress count's value.
+	countValue interface{}
+	// strandedValue, when set, replaces the post-condition count's value.
+	strandedValue interface{}
 }
 
 func newFakeExecutor() *fakeExecutor {
@@ -102,11 +107,17 @@ func (f *fakeExecutor) Query(ctx context.Context, query string, params map[strin
 
 	case strings.Contains(query, "count() AS stranded FROM"):
 		table := tableFromQuery(query, "FROM ")
+		if f.strandedValue != nil {
+			return []map[string]interface{}{{"stranded": f.strandedValue}}, nil
+		}
 		return []map[string]interface{}{{"stranded": uint64(f.stranded[table])}}, nil
 
 	case strings.Contains(query, "count() AS n FROM") && strings.Contains(query, "GROUP ALL"):
 		// uint64, as the remote client decodes it.
 		table := tableFromQuery(query, "FROM ")
+		if f.countValue != nil {
+			return []map[string]interface{}{{"n": f.countValue}}, nil
+		}
 		return []map[string]interface{}{{"n": uint64(f.guardCount(table, query))}}, nil
 
 	case strings.Contains(query, "WHERE org_id = NONE LIMIT 1;"):
@@ -510,9 +521,39 @@ func TestTightenColumnsIssuesOneStatementPerCall(t *testing.T) {
 	}
 }
 
-func TestToIntAcceptsTheRemoteIntegerType(t *testing.T) {
-	if got := toInt(uint64(42)); got != 42 {
-		t.Errorf("toInt(uint64(42)) = %d: the remote client decodes counts as uint64", got)
+func TestToIntDecodesEveryIntegerShapeAndRefusesTheRest(t *testing.T) {
+	for _, v := range []interface{}{
+		int(42), int8(42), int16(42), int32(42), int64(42),
+		uint(42), uint8(42), uint16(42), uint32(42), uint64(42),
+		float32(42), float64(42), json.Number("42"), "42", " 42 ",
+	} {
+		if got, err := toInt(v); err != nil || got != 42 {
+			t.Errorf("toInt(%T %v) = %d, %v; want 42", v, v, got, err)
+		}
+	}
+	for _, v := range []interface{}{
+		nil, "forty-two", 42.5, json.Number("4.2"), map[string]interface{}{"n": 1}, true, uint64(1 << 63),
+	} {
+		if _, err := toInt(v); err == nil {
+			t.Errorf("toInt(%T %v) must fail rather than read 0", v, v)
+		}
+	}
+}
+
+// TestAnUndecodableCountFailsTheMigration asserts a count the code cannot
+// read stops the run instead of reading as "nothing to do".
+func TestAnUndecodableCountFailsTheMigration(t *testing.T) {
+	f := newFakeExecutor()
+	f.pending["kv_memories"] = 3
+	f.countValue = "three"
+	if _, err := ApplyV13Data(context.Background(), f, V13Options{}); err == nil {
+		t.Fatal("an undecodable count must fail the migration")
+	}
+
+	g := newFakeExecutor()
+	g.strandedValue = map[string]interface{}{"odd": true}
+	if _, err := ApplyV13Data(context.Background(), g, V13Options{}); err == nil {
+		t.Fatal("an undecodable post-condition count must fail the migration")
 	}
 }
 

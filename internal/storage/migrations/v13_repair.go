@@ -277,7 +277,11 @@ func nextVersion(ctx context.Context, exec Executor) (int, error) {
 	if len(rows) == 0 {
 		return 0, fmt.Errorf("the change feed sequence returned nothing")
 	}
-	return toInt(rows[0]["v"]), nil
+	v, err := toInt(rows[0]["v"])
+	if err != nil {
+		return 0, fmt.Errorf("failed to decode the change feed sequence value: %w", err)
+	}
+	return v, nil
 }
 
 // supersedeRecoveredFacts resolves a fact that was saved again while its old

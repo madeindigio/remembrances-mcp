@@ -4,10 +4,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -307,32 +310,64 @@ func countPending(ctx context.Context, exec Executor, table string) (int, error)
 	if len(rows) == 0 {
 		return 0, nil
 	}
-	return toInt(rows[0]["n"]), nil
+	return toInt(rows[0]["n"])
 }
 
-func toInt(v interface{}) int {
+// toInt decodes a count or a sequence value. The two engine paths decode
+// integers differently (the remote client as uint64, the embedded wrapper as
+// float64 or json.Number), and a value it cannot read is an error, never 0: a
+// silent 0 is how the remote path once skipped every table.
+func toInt(v interface{}) (int, error) {
 	switch n := v.(type) {
 	case int:
-		return n
-	case int64:
-		return int(n)
+		return n, nil
+	case int8:
+		return int(n), nil
+	case int16:
+		return int(n), nil
 	case int32:
-		return int(n)
+		return int(n), nil
+	case int64:
+		return int(n), nil
 	case uint:
-		return int(n)
-	case uint64:
-		// The remote client decodes CBOR integers as uint64. Without this case
-		// every count read 0 on the remote path and v13 skipped every table.
-		return int(n)
+		return int(n), nil
+	case uint8:
+		return int(n), nil
+	case uint16:
+		return int(n), nil
 	case uint32:
-		return int(n)
-	case float64:
-		return int(n)
+		return int(n), nil
+	case uint64:
+		if n > math.MaxInt64 {
+			return 0, fmt.Errorf("integer %d overflows int", n)
+		}
+		return int(n), nil
 	case float32:
-		return int(n)
+		return floatToInt(float64(n))
+	case float64:
+		return floatToInt(n)
+	case json.Number:
+		i, err := n.Int64()
+		if err != nil {
+			return 0, fmt.Errorf("cannot decode %q as an integer: %w", n.String(), err)
+		}
+		return int(i), nil
+	case string:
+		i, err := strconv.ParseInt(strings.TrimSpace(n), 10, 64)
+		if err != nil {
+			return 0, fmt.Errorf("cannot decode %q as an integer: %w", n, err)
+		}
+		return int(i), nil
 	default:
-		return 0
+		return 0, fmt.Errorf("cannot decode %T (%v) as an integer", v, v)
 	}
+}
+
+func floatToInt(f float64) (int, error) {
+	if f != math.Trunc(f) || math.IsInf(f, 0) || math.IsNaN(f) {
+		return 0, fmt.Errorf("%v is not an integer", f)
+	}
+	return int(f), nil
 }
 
 // createLegacyPrincipals writes the legacy org, the org-wide unassigned scope,
@@ -544,7 +579,7 @@ func countWhere(ctx context.Context, exec Executor, table, where string, params 
 	if len(rows) == 0 {
 		return 0, nil
 	}
-	return toInt(rows[0]["n"]), nil
+	return toInt(rows[0]["n"])
 }
 
 // verifyNoStrandedRows fails when any memory table still holds a row without an
@@ -564,7 +599,11 @@ func verifyNoStrandedRows(ctx context.Context, exec Executor, f sweepFilter) err
 		if len(rows) == 0 {
 			continue
 		}
-		if n := toInt(rows[0]["stranded"]); n > 0 {
+		n, err := toInt(rows[0]["stranded"])
+		if err != nil {
+			return fmt.Errorf("failed to read the post-condition count of %s: %w", table, err)
+		}
+		if n > 0 {
 			stranded = append(stranded, fmt.Sprintf("%s=%d", table, n))
 		}
 	}
@@ -611,7 +650,11 @@ GROUP BY org_id, scope, content_hash, visibility, created_by;`, table), nil)
 
 	clusters := 0
 	for _, row := range rows {
-		if toInt(row["n"]) < 2 {
+		n, err := toInt(row["n"])
+		if err != nil {
+			return clusters, fmt.Errorf("failed to read a duplicate cluster size on %s: %w", table, err)
+		}
+		if n < 2 {
 			continue
 		}
 		hash, _ := row["content_hash"].(string)
