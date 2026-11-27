@@ -47,8 +47,45 @@ func (s *SurrealDBStorage) InitializeSchema(ctx context.Context) error {
 		slog.Info("Schema is up to date", "version", currentVersion)
 	}
 
+	// Once the store is at v13 or later the v13 data model is in force, and a
+	// store migrated by the defective v2.4.0 data phase needs the repair.
+	if max(currentVersion, targetVersion) >= 13 {
+		s.repairV13AtStartup(ctx)
+	}
+
 	slog.Info("Schema initialization completed")
 	return nil
+}
+
+// repairV13AtStartup heals the rows and indexes the defective v13 data phase of
+// v2.4.0 left behind (see migrations.RepairV13). A failure is logged and does
+// not stop the server: the store was serving before the repair existed, and
+// the repair is idempotent, so the next start retries it.
+func (s *SurrealDBStorage) repairV13AtStartup(ctx context.Context) {
+	report, err := s.RepairV13(ctx)
+	if err != nil {
+		slog.Error("v13 startup repair failed; rows without org_id stay hidden until it succeeds", "error", err)
+		return
+	}
+	if !report.NeedsRepair() {
+		return
+	}
+	total := 0
+	for _, n := range report.StrandedRows {
+		total += n
+	}
+	slog.Info("v13 startup repair applied",
+		"recovered_rows", total,
+		"rows_per_table", report.StrandedRows,
+		"principals_created", report.PrincipalsCreated,
+		"duplicate_clusters", report.DuplicateClusters,
+		"indexes_rebuilt", report.IndexesRebuilt)
+}
+
+// RepairV13 runs the v13 startup repair and returns what it did. It is exposed
+// so tests and operators can run it and inspect the result directly.
+func (s *SurrealDBStorage) RepairV13(ctx context.Context) (*migrations.V13RepairReport, error) {
+	return migrations.RepairV13(ctx, s, migrations.V13Options{})
 }
 
 // ensureSchemaVersionTable creates the schema_version table if it doesn't exist

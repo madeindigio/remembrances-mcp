@@ -53,6 +53,20 @@
 
 ### Fixes
 
+* **storage:** Memories hidden by the v13 upgrade are recovered at startup
+  - the v13 data phase shipped in v2.4.0 attributed at most one batch per
+    table pass, so after upgrading from v12 or earlier, memories beyond the
+    first 5000 per user and table (and every legacy memory on the remote
+    SurrealDB backend, where row counts read as zero) kept no org or scope and
+    every tenancy filter hid them. They were never deleted
+  - every start now checks for such rows and, if any exist, attributes them to
+    the legacy scope v13 would have given them (personal to their old
+    `user_id`, or org-wide when they had none), deduplicates, and rebuilds the
+    `idx_kv_hash` and `idx_vector_hash` indexes when they are missing; it logs
+    the counts it repaired. On a healthy store it is a handful of read-only
+    probes. Existing legacy principals are never overwritten
+  - the v13 migration itself now loops until every row is attributed and
+    fails, before the version bump, if any row is left without an org
 * **transport:** `/health` answered 200 to every method, including POST and
   DELETE. It answers GET and replies 405 with an `Allow` header otherwise.
 
