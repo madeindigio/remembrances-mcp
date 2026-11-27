@@ -280,6 +280,13 @@ MIGRATEV4_SURREAL3=/path/surreal-3.3.5 MIGRATEV4_SURREAL4=/path/surreal-4.0.1 \
   go test -tags integration -run 'TestMigrateV4' ./internal/storage/migratev4/
 ```
 
+`scripts/build-libs-cross.sh` reads the wrapper's
+`surrealdb_embedded_rs/Cargo.toml` before it builds anything. It fails when the
+surrealdb crate major is not `EXPECTED_SURREALDB_MAJOR`, which is 4 on this
+branch. It then suggests
+`SURREALDB_DIR=/www/MCP/Remembrances/surrealdb-embedded-v4`.
+`build-libs-cross.sh --check-surrealdb` runs only that check.
+
 Building the 4.x library needs a stable Rust toolchain. The wrapper pins
 `channel = "stable"` and builds on 1.99; nightly 1.101 fails in
 `surrealdb-diskann`.
