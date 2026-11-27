@@ -117,6 +117,15 @@
 
 ### Known issues
 
+* **storage:** General storage logging outside the v13 repair, migration and
+  detection paths still writes identifiers (post-v1 follow-up):
+  `surrealdb_events.go:92`, `surrealdb_facts.go:62` and `:130`,
+  `surrealdb_vectors.go:62` and `:155`, `surrealdb_schema.go` ("Could not
+  check if schema_version table exists") and
+  `surrealdb_hybrid.go:31` log a user_id or an error text that can carry ids.
+  The repair, migration and detection paths, and the result decoder and
+  normaliser they read through, log counts and fixed codes only
+
 * **storage:** The startup repair never recovers a row without an org that was
   created after its cutoff (the first start of this release). No binary can
   write one to a migrated store: from v13 on, `org_id` is a required

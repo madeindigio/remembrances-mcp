@@ -6,19 +6,25 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
+	"github.com/madeindigio/remembrances-mcp/v2/pkg/principal"
+	"github.com/madeindigio/remembrances-mcp/v2/pkg/treesitter"
 )
 
-// TestServerLogsNeverNameLabelsOrgsOrRecords is the log hygiene check: what
-// the server writes carries counts and fixed codes only. A store with a
-// quarantined label goes through the v13 migration, startup detection, a
-// detection that fails, and the repair, with every log level captured; the
-// label, the foreign principal's subject and org, and any record id must
-// never appear.
-func TestServerLogsNeverNameLabelsOrgsOrRecords(t *testing.T) {
+// TestRepairMigrationAndDetectionLogsNeverNameLabelsOrgsOrRecords is the log
+// hygiene check for the paths this branch owns: the v13 migration, startup
+// detection, the repair, and the remote result normaliser and decoder they
+// read through. What those write (logs at every level, the startup notice
+// on stderr, the MCP instructions line) carries counts and fixed codes only.
+// A store with a quarantined label goes through the migration, startup, the
+// repair, a typed remote-normaliser read and a detection that fails; no
+// label, foreign subject, org id or name, or record id may appear. General
+// storage logging elsewhere is a separate, documented follow-up.
+func TestRepairMigrationAndDetectionLogsNeverNameLabelsOrgsOrRecords(t *testing.T) {
 	ctx := context.Background()
 	var logs bytes.Buffer
 	prev := slog.Default()
@@ -58,32 +64,70 @@ func TestServerLogsNeverNameLabelsOrgsOrRecords(t *testing.T) {
 	if err := st.InitializeSchema(ctx); err != nil {
 		t.Fatalf("startup failed: %v", err)
 	}
+	// What startup tells the operator: the stderr notice and the line
+	// appended to the MCP instructions are the same string.
+	notices := []string{StartupNotice()}
+	if notices[0] == "" {
+		t.Fatal("the scenario needs a startup notice")
+	}
 	// The repair, as repair-v13 runs it, quarantines the label again.
 	if _, err := st.RepairV13(ctx); err != nil {
 		t.Fatalf("repair failed: %v", err)
+	}
+	// Typed reads through the remote normaliser and decoder (record ids,
+	// datetimes, decodeResult) with DEBUG on.
+	bob := as(&principal.Principal{Org: migrations.LegacyOrgID, User: "app_user:legacy_bob",
+		WriteScope: "mem_scope:legacy_personal_bob", LegacyUserID: "bob"})
+	if _, _, err := st.ListChanges(bob, "", "", 50); err != nil {
+		t.Fatalf("ListChanges: %v", err)
+	}
+	jobID, err := st.CreateIndexingJob(bob, &treesitter.IndexingJob{ProjectID: "p1", ProjectPath: "/tmp/p1", Status: treesitter.IndexingStatus("pending")})
+	if err != nil {
+		t.Fatalf("CreateIndexingJob: %v", err)
+	}
+	if _, err := st.GetIndexingJob(bob, jobID); err != nil {
+		t.Fatalf("GetIndexingJob: %v", err)
+	}
+	if _, err := st.ListFacts(bob, ""); err != nil {
+		t.Fatalf("ListFacts: %v", err)
 	}
 	// A detection that fails: the unassigned scope now belongs to the foreign org.
 	if _, err := st.query(ctx, "UPDATE mem_scope:legacy_unassigned SET org = org:foreignorgx;", nil); err != nil {
 		t.Fatalf("fixture failed: %v", err)
 	}
 	strandKV(t, st, []string{"o1"})
+	ClearDegraded()
 	if err := st.InitializeSchema(ctx); err != nil {
 		t.Fatalf("startup failed: %v", err)
 	}
+	if got := DegradedReason(); got != DegradedV13RepairCheckFailed {
+		t.Errorf("the failing detection must set exactly %q, got %q", DegradedV13RepairCheckFailed, got)
+	}
+	if !strings.Contains(logs.String(), "reason="+DegradedV13RepairCheckFailed) {
+		t.Error("the failing detection did not log its fixed reason")
+	}
+	notices = append(notices, StartupNotice())
 
 	out := logs.String()
 	if !strings.Contains(out, "label-quarantined") {
 		t.Errorf("the quarantine was not logged at all; the check would be vacuous:\n%s", out)
 	}
-	for _, secret := range []string{
-		"zelda", "secret-subject-x", "foreignorgx", "foreign-org-name", "legacy_zelda",
-		"kv_memories:", "app_user:", "mem_scope:", "org:",
-	} {
-		if strings.Contains(out, secret) {
-			for _, line := range strings.Split(out, "\n") {
-				if strings.Contains(line, secret) {
-					t.Errorf("a log line names %q: %s", secret, line)
-				}
+	if !strings.Contains(out, "NORMALIZE") && !strings.Contains(out, "decodeResult") && os.Getenv("SURREALDB_URL") != "" {
+		t.Error("the remote normaliser and decoder did not log at all; the check would be vacuous")
+	}
+	forbidden := []string{
+		"zelda", "bob", "secret-subject-x", "foreignorgx", "foreign-org-name", "legacy_zelda",
+		"kv_memories:", "app_user:", "mem_scope:", "org:", "code_indexing_jobs:",
+	}
+	for _, secret := range forbidden {
+		for _, line := range strings.Split(out, "\n") {
+			if strings.Contains(line, secret) {
+				t.Errorf("a log line names %q: %s", secret, line)
+			}
+		}
+		for _, notice := range notices {
+			if strings.Contains(notice, secret) {
+				t.Errorf("the startup notice (stderr and MCP instructions) names %q: %s", secret, notice)
 			}
 		}
 	}
