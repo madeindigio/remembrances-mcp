@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/madeindigio/remembrances-mcp/v2/internal/requestinfo"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/embedder"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/principal"
@@ -56,6 +57,13 @@ type Job struct {
 	// never nil (SubmitJob falls back to the service principal on the legacy
 	// path, and refuses an anonymous submission otherwise).
 	owner *principal.Principal
+
+	// origin is the submitting request's provenance, as a header-less
+	// snapshot, or nil for a submission that came over no request. The
+	// worker reinstalls it, so the checks that run at indexing time (the
+	// code-tools-roots check in IndexProject) judge the job like the
+	// submitter, not like local background work.
+	origin *requestinfo.Info
 }
 
 // JobManagerConfig holds configuration for the job manager
@@ -127,6 +135,9 @@ func (jm *JobManager) SubmitJob(ctx context.Context, projectPath, projectName st
 		Status:      treesitter.IndexingStatusPending,
 		CreatedAt:   time.Now(),
 		owner:       owner,
+	}
+	if info, ok := requestinfo.FromContext(ctx); ok {
+		job.origin = info.Snapshot()
 	}
 
 	jm.mu.Lock()
@@ -432,7 +443,11 @@ func (jm *JobManager) jobContext(job *Job) context.Context {
 	if job == nil || job.owner == nil {
 		return storage.ServiceContext(context.Background())
 	}
-	return principal.NewContext(context.Background(), job.owner)
+	ctx := principal.NewContext(context.Background(), job.owner)
+	if job.origin != nil {
+		ctx = requestinfo.NewContext(ctx, job.origin)
+	}
+	return ctx
 }
 
 // callerOrg is the org a job lookup runs for: the context principal's, or,

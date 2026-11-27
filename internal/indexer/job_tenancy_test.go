@@ -2,11 +2,15 @@ package indexer
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"os"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/madeindigio/remembrances-mcp/v2/internal/requestinfo"
+	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/principal"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/treesitter"
 )
@@ -99,4 +103,47 @@ func TestGetJobStatusCopiesUnderTheLock(t *testing.T) {
 		}
 	}()
 	wg.Wait()
+}
+
+// TestAJobRunsWithItsSubmittersProvenance: a job submitted over HTTP from
+// another machine with the legacy principal must not become "local" on the
+// worker, where there is no request, and must carry no request headers.
+func TestAJobRunsWithItsSubmittersProvenance(t *testing.T) {
+	allowed, inside, outside, _, _ := rootsFixture(t)
+	previous := storage.RequirePrincipal()
+	storage.SetRequirePrincipal(false)
+	t.Cleanup(func() { storage.SetRequirePrincipal(previous) })
+	withCodeToolsRoots(t, allowed)
+
+	jm, _ := idleJobManager(t)
+	remote := requestinfo.NewContext(
+		principal.NewContext(context.Background(), storage.LocalPrincipal()),
+		&requestinfo.Info{RemoteAddr: "203.0.113.4:5000", Host: "memory.example", Header: http.Header{"Authorization": {"Bearer t"}}})
+	job, err := jm.SubmitJob(remote, inside, "p")
+	if err != nil {
+		t.Fatalf("SubmitJob inside the roots: %v", err)
+	}
+
+	jm.mu.RLock()
+	stored := jm.jobs[job.ID]
+	jm.mu.RUnlock()
+	run := jm.jobContext(stored)
+	if err := CheckCodeToolsRoot(run, outside); !errors.Is(err, ErrProjectRootNotAllowed) {
+		t.Errorf("the worker judged a remote submission as local: %v", err)
+	}
+	if info, ok := requestinfo.FromContext(run); !ok || info.Header != nil {
+		t.Errorf("the job context lost the provenance or kept headers: %+v", info)
+	}
+
+	// A local submission stays local on the worker.
+	local, err := jm.SubmitJob(principal.NewContext(context.Background(), storage.LocalPrincipal()), outside, "q")
+	if err != nil {
+		t.Fatalf("a local submission was refused: %v", err)
+	}
+	jm.mu.RLock()
+	stored = jm.jobs[local.ID]
+	jm.mu.RUnlock()
+	if err := CheckCodeToolsRoot(jm.jobContext(stored), outside); err != nil {
+		t.Errorf("a local submission was confined on the worker: %v", err)
+	}
 }
