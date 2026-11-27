@@ -510,8 +510,8 @@ func TestRepairV13IsReadOnlyOnAHealthyStore(t *testing.T) {
 	}
 }
 
-// TestRepairV13RecoversStrandedRows asserts the repair attributes the rows,
-// drops and rebuilds the hash index around the backfill, and reports counts.
+// TestRepairV13RecoversStrandedRows asserts the repair attributes the rows
+// with the hash index left in place, and reports counts.
 func TestRepairV13RecoversStrandedRows(t *testing.T) {
 	f := newFakeExecutor()
 	healthyIndexes(f)
@@ -529,18 +529,13 @@ func TestRepairV13RecoversStrandedRows(t *testing.T) {
 	if report.StrandedRows["kv_memories"] != 5 {
 		t.Errorf("expected 5 stranded rows reported, got %+v", report.StrandedRows)
 	}
-	if len(report.IndexesRebuilt) != 1 || report.IndexesRebuilt[0] != "idx_kv_hash" {
-		t.Errorf("expected idx_kv_hash rebuilt, got %v", report.IndexesRebuilt)
+	if len(report.IndexesRebuilt) != 0 {
+		t.Errorf("no index was missing, none must be rebuilt: %v", report.IndexesRebuilt)
 	}
-	joined := strings.Join(f.statements, "\n")
-	removeAt := strings.Index(joined, "REMOVE INDEX IF EXISTS idx_kv_hash ON kv_memories")
-	batchAt := strings.Index(joined, "LET $batch")
-	defineAt := strings.Index(joined, "DEFINE INDEX IF NOT EXISTS idx_kv_hash ON kv_memories FIELDS org_id, scope, content_hash, valid_to UNIQUE")
-	if removeAt < 0 || batchAt < 0 || defineAt < 0 || !(removeAt < batchAt && batchAt < defineAt) {
-		t.Errorf("expected drop index, backfill, rebuild in that order (%d, %d, %d)", removeAt, batchAt, defineAt)
-	}
-	if strings.Contains(joined, "idx_vector_hash") {
-		t.Error("a healthy table's index must be left alone")
+	for _, stmt := range f.statements {
+		if strings.Contains(stmt, "REMOVE INDEX") || strings.Contains(stmt, "DEFINE INDEX") {
+			t.Errorf("the repair touched an index that was in place: %s", stmt)
+		}
 	}
 }
 
@@ -621,9 +616,9 @@ func TestFactsAreNeverDeduplicatedByValue(t *testing.T) {
 	}
 }
 
-// TestRepairV13RestoresTheIndexWhenTheBackfillFails asserts an index the
-// repair dropped is rebuilt on the error path too.
-func TestRepairV13RestoresTheIndexWhenTheBackfillFails(t *testing.T) {
+// TestRepairV13FailureLeavesTheIndexAlone asserts a failing backfill
+// returns the partial report and never removed an index on the way.
+func TestRepairV13FailureLeavesTheIndexAlone(t *testing.T) {
 	f := newFakeExecutor()
 	healthyIndexes(f)
 	f.pending["kv_memories"] = 3
@@ -633,17 +628,13 @@ func TestRepairV13RestoresTheIndexWhenTheBackfillFails(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected the injected backfill failure")
 	}
-	joined := strings.Join(f.statements, "\n")
-	removeAt := strings.Index(joined, "REMOVE INDEX IF EXISTS idx_kv_hash")
-	defineAt := strings.LastIndex(joined, "DEFINE INDEX IF NOT EXISTS idx_kv_hash")
-	if removeAt < 0 || defineAt < removeAt {
-		t.Fatalf("idx_kv_hash was dropped and not rebuilt (remove at %d, define at %d)", removeAt, defineAt)
+	for _, stmt := range f.statements {
+		if strings.Contains(stmt, "REMOVE INDEX") {
+			t.Errorf("the repair removed an index: %s", stmt)
+		}
 	}
-	if report == nil || len(report.IndexesRebuilt) != 1 {
-		t.Errorf("the rebuild on the error path must be reported, got %+v", report)
-	}
-	if report.StrandedRows["kv_memories"] != 3 {
-		t.Errorf("a failed repair must still report the rows it left, got %+v", report.StrandedRows)
+	if report == nil || report.StrandedRows["kv_memories"] != 3 {
+		t.Errorf("a failed repair must still report the rows it left, got %+v", report)
 	}
 }
 

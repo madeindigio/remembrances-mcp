@@ -3,7 +3,6 @@ package migrations
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"sort"
 	"strings"
 )
@@ -94,28 +93,6 @@ func RepairV13(ctx context.Context, exec Executor, opts V13Options) (report *V13
 		return report, nil
 	}
 
-	// An index this run drops is rebuilt on every way out, so a failure in
-	// the backfill or the dedup can never leave a constraint removed that
-	// was in place when the repair started. With valid_to in the key the
-	// build cannot be refused by live duplicates; if it fails anyway the
-	// missing constraint is named at ERROR.
-	dropped := map[string]bool{}
-	rebuilt := map[string]bool{}
-	defer func() {
-		for _, table := range HashUniqueTables {
-			if !dropped[table] || rebuilt[table] {
-				continue
-			}
-			if rerr := rebuildHashIndex(ctx, exec, table); rerr != nil {
-				stmt, _ := hashIndexStatement(table)
-				slog.Error("v13 repair could not restore a UNIQUE constraint it removed; content duplicates are not prevented until the next start rebuilds it",
-					"table", table, "index", hashIndexName(table), "definition", stmt, "error", rerr)
-				continue
-			}
-			report.IndexesRebuilt = append(report.IndexesRebuilt, hashIndexName(table))
-		}
-	}()
-
 	if len(strandedTables) > 0 {
 		for _, table := range strandedTables {
 			n, err := countPending(ctx, exec, table)
@@ -135,23 +112,10 @@ func RepairV13(ctx context.Context, exec Executor, opts V13Options) (report *V13
 			return report, err
 		}
 
-		// A stranded row may carry the same content as a live row written
-		// after the upgrade (the memory looked lost, so it was stored again).
-		// With the UNIQUE index in place, attributing it would collide and
-		// abort the batch, so the index is dropped first and rebuilt after the
-		// dedup pass, which is the order v13 itself uses.
-		for _, table := range HashUniqueTables {
-			if report.StrandedRows[table] == 0 || missingIndex[table] {
-				continue
-			}
-			if _, err := exec.Query(ctx, fmt.Sprintf(
-				"REMOVE INDEX IF EXISTS %s ON %s;", hashIndexName(table), table), nil); err != nil {
-				return report, fmt.Errorf("failed to drop %s before the repair: %w", hashIndexName(table), err)
-			}
-			dropped[table] = true
-			missingIndex[table] = true
-		}
-
+		// The hash index stays in place while the rows are recovered. On 3.2
+		// a NONE field exempts a row from UNIQUE: a stranded row has org_id
+		// NONE, and a recovered row is live, so valid_to NONE, so neither can
+		// collide with a live row that shares its hash.
 		for _, table := range strandedTables {
 			if err := backfillTable(ctx, exec, table, userIDs, batch, sequenceVersionExpr); err != nil {
 				return report, fmt.Errorf("failed to repair %s: %w", table, err)
@@ -162,8 +126,11 @@ func RepairV13(ctx context.Context, exec Executor, opts V13Options) (report *V13
 		}
 	}
 
+	// Recovered rows may duplicate a live row written after the upgrade (the
+	// memory looked lost, so it was stored again), and a missing index may
+	// have let duplicates in, so either is a reason to run the dedup pass.
 	for _, table := range HashUniqueTables {
-		if !missingIndex[table] {
+		if !missingIndex[table] && report.StrandedRows[table] == 0 {
 			continue
 		}
 		if isDedupTable(table) {
@@ -173,10 +140,12 @@ func RepairV13(ctx context.Context, exec Executor, opts V13Options) (report *V13
 			}
 			report.DuplicateClusters[table] = clusters
 		}
+		if !missingIndex[table] {
+			continue
+		}
 		if err := rebuildHashIndex(ctx, exec, table); err != nil {
 			return report, err
 		}
-		rebuilt[table] = true
 		report.IndexesRebuilt = append(report.IndexesRebuilt, hashIndexName(table))
 	}
 	return report, nil
