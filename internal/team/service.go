@@ -50,10 +50,10 @@ const AdminCreator = "admin-cli"
 
 // Team is the single team of a team mode deployment.
 type Team struct {
-	Slug  string
-	Name  string
-	Org   string // org record id, e.g. org:team_acme
-	Scope string // mem_scope record id, e.g. mem_scope:team_acme
+	Slug  string `json:"slug"`
+	Name  string `json:"name"`
+	Org   string `json:"org"`   // org record id, e.g. org:team_acme
+	Scope string `json:"scope"` // mem_scope record id, e.g. mem_scope:team_acme
 }
 
 // MemberUser returns the app_user record id a member token is attributed to.
@@ -110,14 +110,14 @@ type InviteInfo struct {
 // IssuedToken is a freshly minted token. Token is the only copy of the secret
 // that will ever exist; the caller hands it to the member and drops it.
 type IssuedToken struct {
-	Token string
-	Info  TokenInfo
+	Token string    `json:"token"`
+	Info  TokenInfo `json:"info"`
 }
 
 // IssuedInvite is a freshly minted invite. Code is the only copy of the secret.
 type IssuedInvite struct {
-	Code string
-	Info InviteInfo
+	Code string     `json:"code"`
+	Info InviteInfo `json:"info"`
 }
 
 // Member is the result of a successful token verification.
@@ -776,4 +776,90 @@ func ts(v interface{}) *time.Time {
 	default:
 		return nil
 	}
+}
+
+// AdoptTables are the memory tables --adopt-legacy copies into the team
+// scope. The graph edge tables are left out because their in and out links
+// point at the original rows and would have to be remapped, and the code_*
+// tables because their uniqueness is keyed by project id across the whole
+// datastore; re-index a project in team mode instead.
+var AdoptTables = []string{"kv_memories", "vector_memories", "knowledge_base", "events", "entities"}
+
+// adoptKey renders the deterministic record key of a row's team copy. It is
+// what makes adoption idempotent: a row whose copy exists is skipped.
+const adoptKey = "type::record('%[1]s', 'adopt_' + <string>record::id(%[2]s))"
+
+// AdoptLegacyPlan counts, per table, the live rows of the legacy org that have
+// no team copy yet. Nothing is written.
+func (s *Service) AdoptLegacyPlan(ctx context.Context) (map[string]int, error) {
+	if _, err := s.Team(ctx); err != nil {
+		return nil, err
+	}
+	out := make(map[string]int, len(AdoptTables))
+	for _, table := range AdoptTables {
+		q := fmt.Sprintf("SELECT count() AS n FROM %[1]s WHERE org_id = type::record($legacy) AND valid_to = NONE AND !record::exists("+adoptKey+") GROUP ALL;",
+			table, "id")
+		rows, err := s.db.Query(ctx, q, map[string]interface{}{"legacy": migrations.LegacyOrgID})
+		if err != nil {
+			return nil, fmt.Errorf("team: counting legacy rows of %s: %w", table, err)
+		}
+		n := 0
+		if len(rows) > 0 {
+			n = num(rows[0]["n"])
+		}
+		out[table] = n
+	}
+	return out, nil
+}
+
+// AdoptLegacy copies, never moves, the live rows of the legacy org into the
+// team scope. The originals are untouched, so the stdio local user keeps
+// seeing them. Each copy gets a deterministic id, so a second run copies only
+// what appeared since the first. It returns the number of rows copied per
+// table.
+func (s *Service) AdoptLegacy(ctx context.Context) (map[string]int, error) {
+	t, err := s.Team(ctx)
+	if err != nil {
+		return nil, err
+	}
+	before, err := s.AdoptLegacyPlan(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, table := range AdoptTables {
+		if before[table] == 0 {
+			continue
+		}
+		q := fmt.Sprintf(`FOR $row IN (SELECT * FROM %[1]s WHERE org_id = type::record($legacy) AND valid_to = NONE) {
+	LET $nid = `+adoptKey+`;
+	IF !record::exists($nid) {
+		CREATE $nid CONTENT object::extend(object::remove($row, 'id'), {
+			org_id: type::record($org),
+			scope: type::record($scope),
+			version: sequence::nextval('`+migrations.ChangeFeedSequence+`'),
+			updated_at: time::now()
+		});
+	};
+};`, table, "$row.id")
+		if _, err := s.db.Query(ctx, q, map[string]interface{}{
+			"legacy": migrations.LegacyOrgID,
+			"org":    t.Org,
+			"scope":  t.Scope,
+		}); err != nil {
+			return nil, fmt.Errorf("team: adopting legacy rows of %s: %w", table, err)
+		}
+	}
+	after, err := s.AdoptLegacyPlan(ctx)
+	if err != nil {
+		return nil, err
+	}
+	copied := make(map[string]int, len(AdoptTables))
+	for _, table := range AdoptTables {
+		copied[table] = before[table] - after[table]
+		if after[table] != 0 {
+			return copied, fmt.Errorf("team: %d legacy rows of %s were not copied", after[table], table)
+		}
+	}
+	slog.Info("Legacy memory adopted into the team scope", "team", t.Slug, "copied", copied)
+	return copied, nil
 }

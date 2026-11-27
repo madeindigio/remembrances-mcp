@@ -465,3 +465,71 @@ func TestTeamPrincipalWritesAreSharedAcrossMembers(t *testing.T) {
 		t.Fatalf("the legacy local principal sees the team's fact: %v", v)
 	}
 }
+
+func TestAdoptLegacyCopiesOnceAndLeavesTheOriginals(t *testing.T) {
+	ctx := context.Background()
+	svc, st := newTeamService(t)
+
+	// Legacy data: two users' facts with the same key, and a vector.
+	if err := st.SaveFact(ctx, "bob", "colour", "green"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveFact(ctx, "eve", "colour", "red"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveFact(ctx, "bob", "pet", "cat"); err != nil {
+		t.Fatal(err)
+	}
+
+	plan, err := svc.AdoptLegacyPlan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan["kv_memories"] != 3 {
+		t.Fatalf("plan = %v, want 3 facts", plan)
+	}
+
+	copied, err := svc.AdoptLegacy(ctx)
+	if err != nil {
+		t.Fatalf("AdoptLegacy: %v", err)
+	}
+	if copied["kv_memories"] != 3 {
+		t.Fatalf("copied = %v", copied)
+	}
+
+	again, err := svc.AdoptLegacy(ctx)
+	if err != nil {
+		t.Fatalf("second AdoptLegacy: %v", err)
+	}
+	for table, n := range again {
+		if n != 0 {
+			t.Errorf("second run copied %d rows of %s", n, table)
+		}
+	}
+
+	team, _ := svc.Team(ctx)
+	count := func(org string) int {
+		rows, err := st.Query(ctx, `SELECT count() AS n FROM kv_memories WHERE org_id = type::record($o) GROUP ALL;`, map[string]interface{}{"o": org})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) == 0 {
+			return 0
+		}
+		return num(rows[0]["n"])
+	}
+	if n := count(team.Org); n != 3 {
+		t.Errorf("team org holds %d facts, want 3", n)
+	}
+	if n := count("org:legacy"); n != 3 {
+		t.Errorf("legacy org holds %d facts, want the 3 originals", n)
+	}
+
+	// A member reads an adopted fact.
+	tok, _ := svc.IssueToken(ctx, "m", nil)
+	m, _ := svc.VerifyToken(ctx, tok.Token)
+	got, err := st.GetFact(principal.NewContext(ctx, m.Principal()), "", "pet")
+	if err != nil || got != "cat" {
+		t.Fatalf("member reads %v, %v; want cat", got, err)
+	}
+}

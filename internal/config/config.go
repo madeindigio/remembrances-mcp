@@ -100,6 +100,17 @@ type Config struct {
 	// non-loopback address, which is otherwise a startup error.
 	// Env: GOMEM_INSECURE_NO_AUTH.
 	InsecureNoAuth bool `mapstructure:"insecure-no-auth"`
+	// AdminSocket overrides where the team mode admin socket is created; the
+	// default is admin.sock next to the embedded datastore. Env:
+	// GOMEM_ADMIN_SOCKET.
+	AdminSocket string `mapstructure:"admin-socket"`
+	// TeamInvites decides who may create invite codes: "members" (any team
+	// token, over MCP and the HTTP API) or "admin-cli" (only the team CLI).
+	// Env: GOMEM_TEAM_INVITES.
+	TeamInvites string `mapstructure:"team-invites"`
+	// TeamRedeemRate is how many POST /team/redeem attempts one client IP may
+	// make per minute. Env: GOMEM_TEAM_REDEEM_RATE.
+	TeamRedeemRate int `mapstructure:"team-redeem-rate"`
 	// Module configuration
 	Modules        map[string]ModuleEntry `mapstructure:"modules"`
 	DisableModules []string               `mapstructure:"disable"`
@@ -137,6 +148,9 @@ func Load() (*Config, error) {
 	pflag.Bool("require-principal", false, "Refuse storage calls that carry no principal instead of falling back to the legacy user_id identity (RM-10; default true from v1)")
 	pflag.Bool("team-mode", false, "Enable OSS team mode: every holder of a valid team token shares one memory; requires --mcp-http or --http (env GOMEM_TEAM_MODE)")
 	pflag.Bool("insecure-no-auth", false, "Allow serving without authentication on a non-loopback address (env GOMEM_INSECURE_NO_AUTH); never use on a reachable network")
+	pflag.String("admin-socket", "", "Team mode admin socket path (default: admin.sock next to the datastore; env GOMEM_ADMIN_SOCKET)")
+	pflag.String("team-invites", "members", "Who may create team invites: members (any team token) or admin-cli (env GOMEM_TEAM_INVITES)")
+	pflag.Int("team-redeem-rate", 5, "Invite redemptions allowed per client IP per minute on POST /team/redeem (env GOMEM_TEAM_REDEEM_RATE)")
 	pflag.Bool("http", false, "Enable HTTP JSON API transport")
 	pflag.String("http-addr", ":8080", "Address to bind HTTP transport (host:port), can also be set via GOMEM_HTTP_ADDR")
 	pflag.Bool("rest-api-serve", false, "Enable REST API server")
@@ -336,6 +350,12 @@ func (c *Config) Validate() error {
 	// Validate that at least one embedder is configured
 	if c.GGUFModelPath == "" && c.OllamaModel == "" && c.OpenAIKey == "" {
 		return errors.New("at least one embedder (GGUF, Ollama or OpenAI) must be configured")
+	}
+
+	switch c.TeamInvites {
+	case "", "members", "admin-cli":
+	default:
+		return fmt.Errorf("team-invites must be members or admin-cli, got %q", c.TeamInvites)
 	}
 
 	// Validate database configuration

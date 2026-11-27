@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -426,8 +427,10 @@ func Main() {
 	// before any module wraps it: the team tables are core tables and must not
 	// travel through a module's storage wrapper.
 	var teamAuth *team.AuthProvider
+	var teamService *team.Service
+	var adminServer *team.AdminServer
 	if cfg.TeamMode {
-		teamService := team.NewService(storageInstance)
+		teamService = team.NewService(storageInstance)
 		teamAuth = team.NewAuthProvider(teamService, slog.Default())
 		// The core's background work (the knowledge-base watcher, code
 		// indexing started at boot) runs in the team scope, so what it writes
@@ -449,6 +452,33 @@ func Main() {
 		} else {
 			slog.Warn("Team mode enabled but no team exists yet: MCP and the HTTP API answer 503 until one is created",
 				"hint", "run `remembrances-mcp team init`")
+		}
+
+		// The admin socket the team CLI talks to (B5). Another server already
+		// answering on it means two servers on one datastore, which is refused;
+		// any other failure leaves the server up without the socket, and the
+		// CLI then reports that it cannot open the datastore.
+		if team.AdminSupported {
+			path, err := team.AdminSocketPath(cfg.AdminSocket, cfg.DbPath)
+			if err == nil {
+				adminServer, err = team.ListenAdmin(path, teamService, slog.Default())
+			}
+			switch {
+			case err == nil:
+				slog.Info("Team admin socket listening", "path", adminServer.Path())
+				go func() {
+					if err := adminServer.Serve(); err != nil {
+						slog.Error("team admin socket stopped", "error", err)
+					}
+				}()
+			case errors.Is(err, team.ErrAdminRunning):
+				slog.Error("refusing to start", "error", err)
+				os.Exit(1)
+			default:
+				slog.Warn("team admin socket disabled", "error", err)
+			}
+		} else {
+			slog.Info("Team admin socket is not available on this platform; the team CLI works offline only")
 		}
 	}
 
@@ -644,6 +674,10 @@ func Main() {
 		// so it is stopped here; srv.Shutdown below unwinds the transport.
 		if mcpHTTPServer != nil {
 			_ = mcpHTTPServer.Shutdown(shutdownCtx)
+		}
+
+		if adminServer != nil {
+			_ = adminServer.Close()
 		}
 
 		// Stop knowledge base watcher
