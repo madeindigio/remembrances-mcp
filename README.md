@@ -204,7 +204,10 @@ user only by provenance, when both hold:
   `X-Real-IP`, ...; there is no trusted-proxy setting, so a call through any
   proxy, including one on the same host, counts as remote), and only while
   no HTTP authentication provider is installed (team mode, Alchemai Mem, any
-  module provider): with one, every HTTP caller is a tenant;
+  module provider): with one, every HTTP caller is a tenant. A request
+  with an `Origin` header (a browser) or a `Host` other than `localhost`,
+  `127.0.0.1` or `[::1]` (DNS rebinding, a tunnel) is never local either, and
+  `Via`, `Forwarded` and every `X-Forwarded-*` header count as a proxy;
 - and it has no principal, or the principal was minted by the core's legacy
   path (the local identity, a legacy `user_id`). A principal from a token is
   never local, even one naming `org:legacy`.

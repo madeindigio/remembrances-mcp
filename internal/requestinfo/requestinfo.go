@@ -40,10 +40,40 @@ type Info struct {
 	// RemoteAddr is the client address as the server saw it, for audit.
 	RemoteAddr string
 
+	// Host is the request's Host, the name the client addressed.
+	Host string
+
 	// TLS reports whether the connection reaching this process was encrypted.
 	// A proxy terminating TLS makes this false, which is why it is a fact
 	// about the connection and not an authorisation input.
 	TLS bool
+
+	// A snapshot (see Snapshot) carries no headers; its provenance was
+	// decided when it was taken and is kept here.
+	snapshot bool
+	loopback bool
+	local    bool
+}
+
+// Snapshot returns the call's provenance without its headers: the peer
+// address and whether the call was loopback and local, decided now. Work
+// that outlives the request (a background job, a watcher) carries this
+// instead of the request, so it is judged like the call that started it and
+// no Authorization header or other credential travels with it.
+func (i *Info) Snapshot() *Info {
+	if i == nil {
+		return nil
+	}
+	return &Info{
+		Method:     i.Method,
+		Path:       i.Path,
+		RemoteAddr: i.RemoteAddr,
+		Host:       i.Host,
+		TLS:        i.TLS,
+		snapshot:   true,
+		loopback:   i.FromLoopback(),
+		local:      i.LocalCall(),
+	}
 }
 
 // requestKey is unexported so no other package can put a value under this key.
@@ -58,6 +88,7 @@ func New(r *http.Request) *Info {
 		Header:     r.Header.Clone(),
 		Method:     r.Method,
 		RemoteAddr: r.RemoteAddr,
+		Host:       r.Host,
 		TLS:        r.TLS != nil,
 	}
 	if r.URL != nil {
@@ -118,18 +149,68 @@ func SetHTTPAuthActive(active bool) { httpAuthActive.Store(active) }
 func HTTPAuthActive() bool { return httpAuthActive.Load() }
 
 // LocalCall reports whether an HTTP call may be treated as the machine's
-// local user: it came from a loopback peer with no forwarding header
-// (FromLoopback) and no HTTP authentication provider is installed. A reverse
-// proxy on the same host makes every remote request look like loopback, and
-// an installed provider means HTTP callers are tenants; either way the call
-// is not local.
+// local user. All of these must hold:
+//
+//   - it came from a loopback peer with no proxy header (FromLoopback): a
+//     reverse proxy on the same host makes every remote request look like
+//     loopback;
+//   - it carries no Origin header: a browser sends one, and a page on any
+//     site can make a browser call a loopback port;
+//   - its Host is a loopback name (localhost, 127.0.0.1 or [::1], with an
+//     optional port): a DNS-rebinding page or a tunnel reaches the loopback
+//     port under another name;
+//   - no HTTP authentication provider is installed: with one, HTTP callers
+//     are tenants.
 func (i *Info) LocalCall() bool {
-	return i.FromLoopback() && !HTTPAuthActive()
+	if i == nil || HTTPAuthActive() {
+		return false
+	}
+	if i.snapshot {
+		return i.local
+	}
+	return i.decideLocal()
 }
 
-// proxyHeaders are the headers a forwarding proxy adds. Their presence means
-// the peer this process saw is not the client.
-var proxyHeaders = []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-Ip", "X-Client-Ip", "True-Client-Ip"}
+// decideLocal is LocalCall without the provider check and the snapshot.
+func (i *Info) decideLocal() bool {
+	if !i.FromLoopback() {
+		return false
+	}
+	if i.Header != nil && i.Header.Get("Origin") != "" {
+		return false
+	}
+	return loopbackHost(i.Host)
+}
+
+// loopbackHost reports whether a Host value names this machine's loopback.
+func loopbackHost(host string) bool {
+	name := host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		name = h
+	}
+	switch strings.ToLower(strings.Trim(name, "[]")) {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	}
+	return false
+}
+
+// proxied reports whether a header set shows a proxy in the path: Via,
+// Forwarded, any X-Forwarded-* header, or one of the client-address headers
+// proxies and CDNs add.
+func proxied(h http.Header) bool {
+	for name := range h {
+		canon := http.CanonicalHeaderKey(name)
+		switch {
+		case canon == "Via", canon == "Forwarded",
+			strings.HasPrefix(canon, "X-Forwarded-"),
+			canon == "X-Real-Ip", canon == "X-Client-Ip", canon == "True-Client-Ip",
+			canon == "Cf-Connecting-Ip", canon == "X-Original-Forwarded-For":
+			return true
+		}
+	}
+	return false
+}
 
 // FromLoopback reports whether the call came straight from this machine: the
 // peer address is a loopback address (127.0.0.0/8 or ::1) and no forwarding
@@ -140,10 +221,11 @@ func (i *Info) FromLoopback() bool {
 	if i == nil {
 		return false
 	}
-	for _, h := range proxyHeaders {
-		if i.Header != nil && i.Header.Get(h) != "" {
-			return false
-		}
+	if i.snapshot {
+		return i.loopback
+	}
+	if proxied(i.Header) {
+		return false
 	}
 	host := i.RemoteAddr
 	if h, _, err := net.SplitHostPort(host); err == nil {

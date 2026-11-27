@@ -207,7 +207,7 @@ func TestTheLocalCallerIsDecidedByProvenance(t *testing.T) {
 
 	over := func(addr string, header http.Header) func(context.Context) context.Context {
 		return func(ctx context.Context) context.Context {
-			return requestinfo.NewContext(ctx, &requestinfo.Info{RemoteAddr: addr, Header: header})
+			return requestinfo.NewContext(ctx, &requestinfo.Info{RemoteAddr: addr, Host: "localhost:3000", Header: header})
 		}
 	}
 	none := func(ctx context.Context) context.Context { return ctx }
@@ -274,7 +274,7 @@ func TestNoHTTPCallerIsLocalWhenAnAuthProviderIsInstalled(t *testing.T) {
 	prevAuth := requestinfo.HTTPAuthActive()
 	t.Cleanup(func() { requestinfo.SetHTTPAuthActive(prevAuth) })
 
-	loopback := requestinfo.NewContext(context.Background(), &requestinfo.Info{RemoteAddr: "127.0.0.1:50000"})
+	loopback := requestinfo.NewContext(context.Background(), &requestinfo.Info{RemoteAddr: "127.0.0.1:50000", Host: "127.0.0.1:3000"})
 
 	requestinfo.SetHTTPAuthActive(false)
 	if err := CheckCodeToolsRoot(loopback, outside); err != nil {
