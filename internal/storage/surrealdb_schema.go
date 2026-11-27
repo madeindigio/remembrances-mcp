@@ -122,6 +122,10 @@ func (s *SurrealDBStorage) repairV13AtStartup(ctx context.Context) {
 		MarkDegraded(DegradedV13Repair)
 		return
 	}
+	if report.Busy {
+		slog.Info("v13 startup repair skipped: another process holds the repair lock and is doing the work")
+		return
+	}
 	if !report.NeedsRepair() {
 		return
 	}

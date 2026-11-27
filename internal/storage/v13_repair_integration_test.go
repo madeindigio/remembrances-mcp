@@ -8,6 +8,7 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -1142,5 +1143,92 @@ func TestV13RepairKeepsTheNewestDocument(t *testing.T) {
 	again, err := st.RepairV13(ctx)
 	if err != nil || again.NeedsRepair() {
 		t.Errorf("a second start must find nothing to do: %+v, %v", again, err)
+	}
+}
+
+// slowExec holds its first batch for a while, so a second repair can start
+// while the first one owns the lock.
+type slowExec struct {
+	st    *SurrealDBStorage
+	delay time.Duration
+	once  sync.Once
+}
+
+func (s *slowExec) Query(ctx context.Context, q string, p map[string]interface{}) ([]map[string]interface{}, error) {
+	if strings.Contains(q, "LET $batch") {
+		s.once.Do(func() { time.Sleep(s.delay) })
+	}
+	return s.st.Query(ctx, q, p)
+}
+
+// TestTwoConcurrentRepairsDoTheWorkOnce runs a second repair while the first
+// holds the lock mid-recovery. Exactly one does the work: the second reports
+// Busy with no error and writes nothing, and the mark the first recorded is
+// the one left in the state.
+func TestTwoConcurrentRepairsDoTheWorkOnce(t *testing.T) {
+	ctx := context.Background()
+	st := newIntegrationStorage(t)
+	seedLegacyKV(t, st, legacyRows())
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("migration failed: %v", err)
+	}
+	strandKV(t, st, []string{"alice-0", "alice-1", "bob-2", "orphan-0"})
+
+	readState := func() (owner string, mark int) {
+		rows, err := st.Query(ctx, "SELECT <string> (lock_owner ?? '') AS owner, recovery_mark ?? 0 AS mark FROM "+
+			migrations.RepairStateRecord+";", nil)
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("state read failed: %v, %v", rows, err)
+		}
+		owner, _ = rows[0]["owner"].(string)
+		return owner, toIntValue(rows[0]["mark"])
+	}
+
+	type result struct {
+		report *migrations.V13RepairReport
+		err    error
+	}
+	first := make(chan result, 1)
+	go func() {
+		r, err := migrations.RepairV13(ctx, &slowExec{st: st, delay: 1500 * time.Millisecond}, migrations.V13Options{})
+		first <- result{r, err}
+	}()
+
+	deadline := time.Now().Add(10 * time.Second)
+	var markDuring int
+	for {
+		owner, mark := readState()
+		if owner != "" && mark > 0 {
+			markDuring = mark
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the first repair never took the lock")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	second, err := migrations.RepairV13(ctx, st, migrations.V13Options{})
+	if err != nil || !second.Busy || second.NeedsRepair() || second.PrincipalsCreated != 0 {
+		t.Errorf("the second repair must skip as Busy and do nothing, got %+v, %v", second, err)
+	}
+	if _, mark := readState(); mark != markDuring {
+		t.Errorf("the second repair overwrote the mark: %d -> %d", markDuring, mark)
+	}
+
+	r := <-first
+	if r.err != nil || r.report.Busy || r.report.StrandedRows["kv_memories"] != 4 {
+		t.Fatalf("the first repair must do the work, got %+v, %v", r.report, r.err)
+	}
+	owner, mark := readState()
+	if owner != "" {
+		t.Errorf("the lock was not released: %q", owner)
+	}
+	if mark != markDuring {
+		t.Errorf("the mark changed after the run: %d -> %d", markDuring, mark)
+	}
+	n, _ := st.Query(ctx, "SELECT count() AS n FROM kv_memories WHERE org_id = NONE GROUP ALL;", nil)
+	if len(n) > 0 && toIntValue(n[0]["n"]) != 0 {
+		t.Errorf("rows are still stranded: %v", n)
 	}
 }

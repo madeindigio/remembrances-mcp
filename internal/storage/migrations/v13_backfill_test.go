@@ -43,6 +43,11 @@ type fakeExecutor struct {
 	dedupPending     bool
 	// stateWrites counts the progress writes.
 	stateWrites int
+	// lockOwner is the repair lock's holder; set it to simulate another
+	// process. lockTakes and lockReleases count this run's.
+	lockOwner    string
+	lockTakes    int
+	lockReleases int
 	// quarantineHidesAll makes every count that excludes quarantined labels
 	// read 0, as when every stranded row belongs to one.
 	quarantineHidesAll bool
@@ -108,6 +113,24 @@ func (f *fakeExecutor) Query(ctx context.Context, query string, params map[strin
 
 	case strings.HasPrefix(query, "CREATE "+RepairStateRecord):
 		f.cutoff = "2026-11-27T00:00:00Z"
+		return nil, nil
+
+	case strings.HasPrefix(strings.TrimSpace(query), "UPDATE "+RepairStateRecord+" SET lock_owner = $owner"):
+		owner, _ := params["owner"].(string)
+		if f.lockOwner == "" || f.lockOwner == owner {
+			f.lockOwner = owner
+			f.lockTakes++
+		}
+		return nil, nil
+
+	case strings.Contains(query, "AS owner FROM "+RepairStateRecord):
+		return []map[string]interface{}{{"owner": f.lockOwner}}, nil
+
+	case strings.HasPrefix(query, "UPDATE "+RepairStateRecord+" SET lock_owner = NONE"):
+		if owner, _ := params["owner"].(string); owner == f.lockOwner {
+			f.lockOwner = ""
+			f.lockReleases++
+		}
 		return nil, nil
 
 	case strings.HasPrefix(query, "UPDATE "+RepairStateRecord+" SET recovery_mark"):
@@ -1127,5 +1150,71 @@ func TestRepairV13OwesTheDocumentPassAfterAKBRecovery(t *testing.T) {
 	}
 	if f.kbPending {
 		t.Error("the document pass was not cleared")
+	}
+}
+
+// TestRepairV13SkipsWhileAnotherProcessHoldsTheLock asserts a repair that
+// finds the lock held does no work, records nothing and reports Busy rather
+// than an error.
+func TestRepairV13SkipsWhileAnotherProcessHoldsTheLock(t *testing.T) {
+	f := newFakeExecutor()
+	healthyIndexes(f)
+	f.cutoff = "2026-11-27T00:00:00Z"
+	f.pending["kv_memories"] = 3
+	f.lockOwner = "repair-someone-else"
+
+	report, err := RepairV13(context.Background(), f, V13Options{})
+	if err != nil || !report.Busy {
+		t.Fatalf("expected Busy and no error, got %+v, %v", report, err)
+	}
+	for _, stmt := range f.statements {
+		for _, w := range []string{"LET $batch", "sequence::nextval", "SET recovery_mark", "CREATE app_user", "CREATE org:"} {
+			if strings.Contains(stmt, w) {
+				t.Errorf("a repair without the lock wrote: %s", stmt)
+			}
+		}
+	}
+	if f.lockOwner != "repair-someone-else" {
+		t.Errorf("the other owner's lock was taken or cleared: %q", f.lockOwner)
+	}
+}
+
+// TestRepairV13TakesRefreshesAndReleasesTheLock asserts the lock is taken
+// before any write, refreshed per step and released at the end, and that a
+// healthy store never touches it.
+func TestRepairV13TakesRefreshesAndReleasesTheLock(t *testing.T) {
+	f := newFakeExecutor()
+	healthyIndexes(f)
+	f.cutoff = "2026-11-27T00:00:00Z"
+	f.pending["kv_memories"] = 2
+	f.pending["events"] = 1
+	if _, err := RepairV13(context.Background(), f, V13Options{}); err != nil {
+		t.Fatalf("repair failed: %v", err)
+	}
+	if f.lockTakes < 3 || f.lockReleases != 1 || f.lockOwner != "" {
+		t.Errorf("expected the lock taken, refreshed per step and released once: takes=%d releases=%d owner=%q",
+			f.lockTakes, f.lockReleases, f.lockOwner)
+	}
+	var firstLock, firstWrite = -1, -1
+	for i, stmt := range f.statements {
+		if firstLock < 0 && strings.Contains(stmt, "SET lock_owner = $owner") {
+			firstLock = i
+		}
+		if firstWrite < 0 && (strings.Contains(stmt, "sequence::nextval") || strings.HasPrefix(stmt, "CREATE ")) {
+			firstWrite = i
+		}
+	}
+	if firstLock < 0 || firstWrite < firstLock {
+		t.Errorf("a write came before the lock (lock at %d, first write at %d)", firstLock, firstWrite)
+	}
+
+	g := newFakeExecutor()
+	healthyIndexes(g)
+	g.cutoff = "2026-11-27T00:00:00Z"
+	if _, err := RepairV13(context.Background(), g, V13Options{}); err != nil {
+		t.Fatalf("repair failed: %v", err)
+	}
+	if g.lockTakes != 0 {
+		t.Errorf("a healthy store took the lock %d times", g.lockTakes)
 	}
 }

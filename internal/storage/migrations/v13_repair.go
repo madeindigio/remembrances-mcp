@@ -2,12 +2,15 @@ package migrations
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 // V13RepairReport says what RepairV13 found and fixed. It carries counts and
@@ -29,6 +32,9 @@ type V13RepairReport struct {
 	// LeftAfterCutoff counts, per table, the rows without org_id created at
 	// or after Cutoff, which the repair leaves alone.
 	LeftAfterCutoff map[string]int
+	// Busy is set when another process holds the repair lock, so this one
+	// skipped the work. It is not a failure.
+	Busy bool
 	// SupersededDocuments counts the knowledge base rows invalidated because
 	// the same file_path had been saved again while they were hidden.
 	SupersededDocuments int
@@ -58,6 +64,10 @@ func (r *V13RepairReport) MissingConstraints(ctx context.Context, exec Executor)
 
 // NeedsRepair reports whether the report records any repair at all.
 func (r *V13RepairReport) NeedsRepair() bool {
+	if r.Busy {
+		// Another process holds the lock; this run repaired nothing.
+		return false
+	}
 	clusters := 0
 	for _, n := range r.DuplicateClusters {
 		clusters += n
@@ -125,10 +135,28 @@ func RepairV13(ctx context.Context, exec Executor, opts V13Options) (report *V13
 		}
 	}
 
+	// One process repairs at a time. The lock is taken only when there is
+	// something to write, so a healthy store never writes it, and it is
+	// refreshed before every step. A process that cannot take it, or loses
+	// it, stops and reports Busy: the owner is doing the work.
+	lock := newRepairLock(exec)
+	defer lock.release(ctx)
+
 	if len(strandedTables) > 0 {
-		if err := recoverStranded(ctx, exec, &state, strandedTables, batch, report); err != nil {
+		if err := recoverStranded(ctx, exec, lock, &state, strandedTables, batch, report); err != nil || report.Busy {
 			return report, err
 		}
+	}
+
+	anyMissing := false
+	for _, table := range HashUniqueTables {
+		anyMissing = anyMissing || missingIndex[table]
+	}
+	if !state.markPending() && !state.dedupPending && !anyMissing {
+		return report, nil
+	}
+	if err := lock.step(ctx, &state, report); err != nil || report.Busy {
+		return report, err
 	}
 
 	// Pending steps, from this run's recovery or from an earlier start that
@@ -145,6 +173,9 @@ func RepairV13(ctx context.Context, exec Executor, opts V13Options) (report *V13
 		}
 	}
 	if state.kbPending {
+		if err := lock.step(ctx, nil, report); err != nil || report.Busy {
+			return report, err
+		}
 		n, err := keepNewestRecovered(ctx, exec, documentIdentity, state.mark)
 		report.SupersededDocuments = n
 		if err != nil {
@@ -157,6 +188,11 @@ func RepairV13(ctx context.Context, exec Executor, opts V13Options) (report *V13
 	}
 	for _, table := range HashUniqueTables {
 		dedupDue := isDedupTable(table) && (missingIndex[table] || state.dedupPending)
+		if dedupDue || missingIndex[table] {
+			if err := lock.step(ctx, nil, report); err != nil || report.Busy {
+				return report, err
+			}
+		}
 		if dedupDue {
 			clusters, err := dedupTable(ctx, exec, table, sequenceVersionExpr)
 			if err != nil {
@@ -185,7 +221,7 @@ func RepairV13(ctx context.Context, exec Executor, opts V13Options) (report *V13
 // so a store whose only rows without org_id are quarantined or newer than the
 // cutoff gets no principal, no sequence value and no state write, and says so
 // once per process.
-func recoverStranded(ctx context.Context, exec Executor, state *repairState, strandedTables []string,
+func recoverStranded(ctx context.Context, exec Executor, lock *repairLock, state *repairState, strandedTables []string,
 	batch int, report *V13RepairReport) error {
 	swept := sweepFilter{cutoff: state.cutoff}
 
@@ -226,8 +262,15 @@ func recoverStranded(ctx context.Context, exec Executor, state *repairState, str
 		return nil
 	}
 
-	// There is work: create the principals. A label can still be
-	// quarantined here if its id appeared since the read-only pass.
+	// There is work. Take the lock first, and re-read the state under it: a
+	// process that held it before may have recorded a mark and pending steps
+	// that this one must keep, not overwrite.
+	if err := lock.step(ctx, state, report); err != nil || report.Busy {
+		return err
+	}
+
+	// Create the principals. A label can still be quarantined here if its id
+	// appeared since the read-only pass.
 	var attributable []string
 	for _, uid := range userIDs {
 		if _, q := quarantine[uid]; !q {
@@ -274,6 +317,9 @@ func recoverStranded(ctx context.Context, exec Executor, state *repairState, str
 	// and a recovered row is live, so valid_to NONE, so neither can collide
 	// with a live row that shares its hash.
 	for _, table := range strandedTables {
+		if err := lock.step(ctx, nil, report); err != nil || report.Busy {
+			return err
+		}
 		if err := backfillTable(ctx, exec, table, attributable, batch, sequenceVersionExpr, filter); err != nil {
 			return fmt.Errorf("failed to repair %s: %w", table, err)
 		}
@@ -326,6 +372,93 @@ func warnOnce(key, msg string, args ...any) {
 	slog.Warn(msg, args...)
 }
 
+// repairLockTTL bounds how long a repair that died keeps the others out. It
+// is refreshed before every step, and each step is bounded by the batch size,
+// so a live owner never lets it lapse.
+const repairLockTTL = "10m"
+
+// repairLock is a lease on RepairStateRecord taken by compare-and-set: the
+// UPDATE only matches when the lock is free, expired or already ours, and the
+// read after it decides who won. A write conflict between two takers is
+// retried by the storage layer, and the retry then finds the lock taken.
+type repairLock struct {
+	exec  Executor
+	owner string
+	held  bool
+}
+
+func newRepairLock(exec Executor) *repairLock {
+	b := make([]byte, 12)
+	_, _ = rand.Read(b)
+	return &repairLock{exec: exec, owner: "repair-" + hex.EncodeToString(b)}
+}
+
+// step takes or refreshes the lock before a step. When it cannot, it sets
+// report.Busy and logs at Info. When state is given and the lock was just
+// taken, the state is re-read under the lock.
+func (l *repairLock) step(ctx context.Context, state *repairState, report *V13RepairReport) error {
+	wasHeld := l.held
+	won, err := l.take(ctx)
+	if err != nil {
+		return err
+	}
+	if !won {
+		l.held = false
+		report.Busy = true
+		slog.Info("another process holds the v13 repair lock; this one skips the repair", "lost_mid_run", wasHeld)
+		return nil
+	}
+	l.held = true
+	if state != nil && !wasHeld {
+		fresh, err := loadRepairState(ctx, l.exec)
+		if err != nil {
+			return err
+		}
+		*state = fresh
+	}
+	return nil
+}
+
+func (l *repairLock) take(ctx context.Context) (bool, error) {
+	if !l.held {
+		// A state record written before the lock existed lacks its fields.
+		for _, stmt := range repairStateFields {
+			if _, err := l.exec.Query(ctx, stmt, nil); err != nil {
+				return false, fmt.Errorf("failed to define the v13 repair state: %w", err)
+			}
+		}
+	}
+	params := map[string]interface{}{"owner": l.owner}
+	if _, err := l.exec.Query(ctx, fmt.Sprintf(`
+UPDATE %s SET lock_owner = $owner, lock_until = time::now() + %s
+WHERE lock_owner = NONE OR lock_owner = $owner OR lock_until = NONE OR lock_until < time::now();`,
+		RepairStateRecord, repairLockTTL), params); err != nil {
+		return false, fmt.Errorf("failed to take the v13 repair lock: %w", err)
+	}
+	rows, err := l.exec.Query(ctx, fmt.Sprintf(
+		"SELECT <string> (lock_owner ?? '') AS owner FROM %s;", RepairStateRecord), nil)
+	if err != nil {
+		return false, fmt.Errorf("failed to read the v13 repair lock: %w", err)
+	}
+	return len(rows) == 1 && rows[0]["owner"] == l.owner, nil
+}
+
+// release frees the lock if this process holds it. It runs on every exit
+// path, with a context that outlives a cancelled caller and a short bound.
+func (l *repairLock) release(ctx context.Context) {
+	if !l.held {
+		return
+	}
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if _, err := l.exec.Query(rctx, fmt.Sprintf(
+		"UPDATE %s SET lock_owner = NONE, lock_until = NONE WHERE lock_owner = $owner;", RepairStateRecord),
+		map[string]interface{}{"owner": l.owner}); err != nil {
+		slog.Warn("could not release the v13 repair lock; it expires on its own", "ttl", repairLockTTL, "error", err)
+	}
+	l.held = false
+}
+
 // RepairStateRecord holds the v13 repair's progress.
 const RepairStateRecord = "schema_version:repair_v13"
 
@@ -359,6 +492,8 @@ var repairStateFields = []string{
 	"DEFINE FIELD IF NOT EXISTS supersede_pending ON schema_version TYPE option<bool>;",
 	"DEFINE FIELD IF NOT EXISTS dedup_pending ON schema_version TYPE option<bool>;",
 	"DEFINE FIELD IF NOT EXISTS kb_pending ON schema_version TYPE option<bool>;",
+	"DEFINE FIELD IF NOT EXISTS lock_owner ON schema_version TYPE option<string>;",
+	"DEFINE FIELD IF NOT EXISTS lock_until ON schema_version TYPE option<datetime>;",
 }
 
 // loadRepairState reads the repair state, creating it on the first start. In
