@@ -286,9 +286,13 @@ func (s *SurrealDBStorage) DeleteEvent(ctx context.Context, eventID, userID stri
 		return err
 	}
 
+	key, ok := keyOfTable(eventID, "events")
+	if !ok {
+		return fmt.Errorf("invalid event id %q: expected events:<key>", eventID)
+	}
 	query := fmt.Sprintf("UPDATE events SET %s %s", t.invalidateSet(),
-		t.where("id = type::record($id)"))
-	if _, err := s.query(ctx, query, t.params(map[string]interface{}{"id": eventID})); err != nil {
+		t.where("id = type::record('events', $id_key)"))
+	if _, err := s.query(ctx, query, t.params(map[string]interface{}{"id_key": key})); err != nil {
 		return fmt.Errorf("failed to delete event: %w", err)
 	}
 

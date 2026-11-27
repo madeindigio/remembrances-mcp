@@ -83,7 +83,7 @@ func (s *SurrealDBStorage) SearchSimilar(ctx context.Context, userID string, que
 		%s
 		ORDER BY similarity DESC
 		LIMIT %d
-	`, t.where(fmt.Sprintf("embedding <|%d,%d|> $query_embedding", limit, knnEF)), limit)
+	`, t.where(knnCondition("vector_memories", "embedding", "query_embedding", limit)), limit)
 
 	result, err := s.query(ctx, query, t.params(map[string]interface{}{
 		"query_embedding": normalizeEmbedding(queryEmbedding),
@@ -107,8 +107,13 @@ func (s *SurrealDBStorage) UpdateVector(ctx context.Context, id, userID, content
 		metadata = map[string]interface{}{}
 	}
 
+	key, ok := keyOfTable(id, "vector_memories")
+	if !ok {
+		return fmt.Errorf("invalid vector id %q: expected vector_memories:<key>", id)
+	}
+
 	params := t.params(map[string]interface{}{
-		"id":        id,
+		"id_key":    key,
 		"content":   content,
 		"embedding": normalizeEmbedding(embedding),
 		"metadata":  metadata,
@@ -116,7 +121,7 @@ func (s *SurrealDBStorage) UpdateVector(ctx context.Context, id, userID, content
 	})
 
 	invalidate := fmt.Sprintf("UPDATE vector_memories SET %s %s",
-		t.invalidateSet(), t.where("id = type::record($id)"))
+		t.invalidateSet(), t.where("id = type::record('vector_memories', $id_key)"))
 	if _, err := s.query(ctx, invalidate, params); err != nil {
 		return fmt.Errorf("failed to invalidate the existing vector: %w", err)
 	}
@@ -144,9 +149,13 @@ func (s *SurrealDBStorage) DeleteVector(ctx context.Context, id, userID string) 
 		return err
 	}
 
+	key, ok := keyOfTable(id, "vector_memories")
+	if !ok {
+		return fmt.Errorf("invalid vector id %q: expected vector_memories:<key>", id)
+	}
 	query := fmt.Sprintf("UPDATE vector_memories SET %s %s",
-		t.invalidateSet(), t.where("id = type::record($id)"))
-	if _, err := s.query(ctx, query, t.params(map[string]interface{}{"id": id})); err != nil {
+		t.invalidateSet(), t.where("id = type::record('vector_memories', $id_key)"))
+	if _, err := s.query(ctx, query, t.params(map[string]interface{}{"id_key": key})); err != nil {
 		return fmt.Errorf("failed to delete vector: %w", err)
 	}
 

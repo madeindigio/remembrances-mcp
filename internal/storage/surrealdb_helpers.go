@@ -342,3 +342,34 @@ func getTime(m map[string]interface{}, key string) time.Time {
 func convertEmbeddingToFloat64(embedding []float32) []float64 {
 	return normalizeEmbedding(embedding)
 }
+
+// keyOfTable returns the key part of id when id names a record of table, in
+// the "table:key" form the storage layer hands out (the key optionally
+// wrapped in ⟨⟩ or backticks, as escaped record ids print). The second result
+// is false for anything else: a name, an id of another table, an empty key.
+//
+// Queries match the key with type::record('<table>', $key) rather than
+// casting the whole string with type::record($id). SurrealDB 4 refuses the
+// one-argument cast on any string that is not a well-formed record id (a
+// name, a key with a hyphen), and 3.x silently truncated such keys
+// ("x:john-doe" became x:john); the two-argument form takes the key verbatim
+// on both majors. Deciding "is this an id of that table" in Go keeps a name
+// from ever reaching type::record.
+func keyOfTable(id, table string) (string, bool) {
+	prefix := table + ":"
+	if !strings.HasPrefix(id, prefix) {
+		return "", false
+	}
+	key := strings.TrimPrefix(id, prefix)
+	switch {
+	case strings.HasPrefix(key, "⟨") && strings.HasSuffix(key, "⟩"):
+		key = strings.TrimSuffix(strings.TrimPrefix(key, "⟨"), "⟩")
+		key = strings.ReplaceAll(key, `\⟩`, "⟩")
+	case len(key) >= 2 && strings.HasPrefix(key, "`") && strings.HasSuffix(key, "`"):
+		key = key[1 : len(key)-1]
+	}
+	if key == "" {
+		return "", false
+	}
+	return key, true
+}

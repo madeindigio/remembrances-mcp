@@ -598,3 +598,54 @@ func codeProjectFixture() *treesitter.CodeProject {
 		IndexingStatus: treesitter.IndexingStatusPending,
 	}
 }
+
+// TestEntityLookupNeverCastsANameToARecordID covers the id-or-name lookups.
+// SurrealDB 4 refuses type::record on a string that is not a record id, and
+// 3.x truncated hyphenated keys, so a name (even one with a colon) and a
+// malformed id must be answered as "not found" or by name, never as an error.
+func TestEntityLookupNeverCastsANameToARecordID(t *testing.T) {
+	tn := newTenants(t)
+	alice := as(tn.alice)
+
+	for _, name := range []string{"Acme: Corp", "Plain", "entities:looks-like-an-id"} {
+		if err := tn.st.CreateEntity(alice, "org", name, nil); err != nil {
+			t.Fatalf("CreateEntity %q: %v", name, err)
+		}
+		e, err := tn.st.GetEntity(alice, name)
+		if err != nil || e == nil || e.Name != name {
+			t.Fatalf("GetEntity by name %q: %+v (%v)", name, e, err)
+		}
+		// The id the storage layer handed out resolves back to the same row.
+		byID, err := tn.st.GetEntity(alice, e.ID)
+		if err != nil || byID == nil || byID.Name != name {
+			t.Fatalf("GetEntity by id %q: %+v (%v)", e.ID, byID, err)
+		}
+	}
+
+	for _, missing := range []string{"entities:john-doe", "entities:", "Nobody: Here", "events:abc"} {
+		if e, err := tn.st.GetEntity(alice, missing); err != nil || e != nil {
+			t.Errorf("GetEntity(%q) = %+v, %v; want nil, nil", missing, e, err)
+		}
+	}
+
+	if err := tn.st.CreateRelationship(alice, "Acme: Corp", "Plain", "related_to", nil); err != nil {
+		t.Fatalf("CreateRelationship by names with a colon: %v", err)
+	}
+	results, err := tn.st.TraverseGraph(alice, "Acme: Corp", "related_to", 1)
+	if err != nil || len(results) != 1 || results[0].Entity.Name != "Plain" {
+		t.Fatalf("TraverseGraph from a name with a colon: %+v (%v)", results, err)
+	}
+
+	if err := tn.st.DeleteEntity(alice, "Acme: Corp"); err != nil {
+		t.Fatalf("DeleteEntity by name: %v", err)
+	}
+	if e, err := tn.st.GetEntity(alice, "Acme: Corp"); err != nil || e != nil {
+		t.Fatalf("the entity survived its deletion: %+v (%v)", e, err)
+	}
+	if err := tn.st.DeleteEntity(alice, "entities:john-doe"); err != nil {
+		t.Fatalf("DeleteEntity of a missing hyphenated id: %v", err)
+	}
+	if err := tn.st.DeleteVector(alice, "not-a-vector-id", ""); err == nil {
+		t.Error("DeleteVector accepted a string that is no vector id")
+	}
+}

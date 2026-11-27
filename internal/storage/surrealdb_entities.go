@@ -61,18 +61,31 @@ func (s *SurrealDBStorage) CreateEntity(ctx context.Context, entityType, name st
 	return nil
 }
 
+// entityLookup renders the condition that finds an entity by name or by
+// record id, with its parameters. Only a string that is an id of the entities
+// table is matched as an id, through type::record('entities', key); anything
+// else, including a name with a colon in it, is matched by name alone. A name
+// never reaches type::record, which SurrealDB 4 refuses on non-id strings.
+func entityLookup(entityNameOrID string) (string, map[string]interface{}) {
+	params := map[string]interface{}{"entity": entityNameOrID}
+	if key, ok := keyOfTable(entityNameOrID, "entities"); ok {
+		params["entity_key"] = key
+		return "(id = type::record('entities', $entity_key) OR name = $entity)", params
+	}
+	return "name = $entity", params
+}
+
 // resolveEntityID resolves an entity name or record id to a record id that
 // lives in one of the caller's visible scopes. An entity the caller cannot see
 // is reported as not found rather than as a permission error: telling an
 // unrelated tenant that a name exists is itself a leak.
 func (s *SurrealDBStorage) resolveEntityID(ctx context.Context, t *tenancy, entityNameOrID string) (string, error) {
-	condition := "name = $entity"
-	if strings.Contains(entityNameOrID, ":") {
-		condition = "(id = type::record($entity) OR name = $entity)"
-	}
-
-	query := fmt.Sprintf("SELECT id FROM entities %s LIMIT 1", t.where(condition))
-	result, err := s.query(ctx, query, t.params(map[string]interface{}{"entity": entityNameOrID}))
+	condition, own := entityLookup(entityNameOrID)
+	// Names are not unique: without ORDER BY, 4.x promises no order, so the
+	// oldest match is picked explicitly. 3.x refuses an ORDER BY over a
+	// column the projection does not carry, hence created_at is selected.
+	query := fmt.Sprintf("SELECT id, created_at FROM entities %s ORDER BY created_at ASC, id ASC LIMIT 1", t.where(condition))
+	result, err := s.query(ctx, query, t.params(own))
 	if err != nil {
 		return "", fmt.Errorf("failed to query entity %q: %w", entityNameOrID, err)
 	}
@@ -132,18 +145,27 @@ func (s *SurrealDBStorage) CreateRelationship(ctx context.Context, fromEntity, t
 	query := fmt.Sprintf(`
 		CREATE %s CONTENT {
 			%suser_id: $user_id,
-			in: type::record($from),
-			out: type::record($to),
-			from_entity: type::record($from),
-			to_entity: type::record($to),
+			in: type::record('entities', $from_key),
+			out: type::record('entities', $to_key),
+			from_entity: type::record('entities', $from_key),
+			to_entity: type::record('entities', $to_key),
 			relationship_type: $relationship_type,
 			properties: $properties
 		}
 	`, table, t.contentFields())
 
+	fromKey, ok := keyOfTable(fromEntityID, "entities")
+	if !ok {
+		return fmt.Errorf("resolved from entity %q is not an entities record id", fromEntityID)
+	}
+	toKey, ok := keyOfTable(toEntityID, "entities")
+	if !ok {
+		return fmt.Errorf("resolved to entity %q is not an entities record id", toEntityID)
+	}
+
 	params := t.params(map[string]interface{}{
-		"from":              fromEntityID,
-		"to":                toEntityID,
+		"from_key":          fromKey,
+		"to_key":            toKey,
 		"relationship_type": relationshipType,
 		"properties":        properties,
 		"user_id":           t.Principal().LegacyUserID,
@@ -278,10 +300,14 @@ type frontierNode struct {
 // created on first write.
 func (s *SurrealDBStorage) outgoingEdges(ctx context.Context, t *tenancy, table, fromID string) ([]Relationship, error) {
 	query := fmt.Sprintf(
-		"SELECT id, from_entity, to_entity, relationship_type, properties, user_id, timestamp FROM %s %s",
-		table, t.where("from_entity = type::record($from)"))
+		"SELECT id, from_entity, to_entity, relationship_type, properties, user_id, timestamp FROM %s %s ORDER BY id ASC",
+		table, t.where("from_entity = type::record('entities', $from_key)"))
 
-	result, err := s.query(ctx, query, t.params(map[string]interface{}{"from": fromID}))
+	fromKey, ok := keyOfTable(fromID, "entities")
+	if !ok {
+		return nil, fmt.Errorf("%q is not an entities record id", fromID)
+	}
+	result, err := s.query(ctx, query, t.params(map[string]interface{}{"from_key": fromKey}))
 	if err != nil {
 		if isMissingTable(err) {
 			return nil, nil
@@ -330,8 +356,12 @@ func isMissingTable(err error) bool {
 // entityByID loads one visible entity, or nil when it is outside the caller's
 // scopes or does not exist.
 func (s *SurrealDBStorage) entityByID(ctx context.Context, t *tenancy, entityID string) (*Entity, error) {
-	query := fmt.Sprintf("SELECT * FROM entities %s LIMIT 1", t.where("id = type::record($id)"))
-	result, err := s.query(ctx, query, t.params(map[string]interface{}{"id": entityID}))
+	key, ok := keyOfTable(entityID, "entities")
+	if !ok {
+		return nil, nil
+	}
+	query := fmt.Sprintf("SELECT * FROM entities %s LIMIT 1", t.where("id = type::record('entities', $id_key)"))
+	result, err := s.query(ctx, query, t.params(map[string]interface{}{"id_key": key}))
 	if err != nil {
 		return nil, fmt.Errorf("failed to get entity %s: %w", entityID, err)
 	}
@@ -352,13 +382,9 @@ func (s *SurrealDBStorage) GetEntity(ctx context.Context, entityID string) (*Ent
 		return nil, err
 	}
 
-	condition := "name = $entity"
-	if strings.Contains(entityID, ":") {
-		condition = "(id = type::record($entity) OR name = $entity)"
-	}
-
-	query := fmt.Sprintf("SELECT * FROM entities %s LIMIT 1", t.where(condition))
-	result, err := s.query(ctx, query, t.params(map[string]interface{}{"entity": entityID}))
+	condition, own := entityLookup(entityID)
+	query := fmt.Sprintf("SELECT * FROM entities %s ORDER BY created_at ASC, id ASC LIMIT 1", t.where(condition))
+	result, err := s.query(ctx, query, t.params(own))
 	if err != nil {
 		return nil, fmt.Errorf("failed to get entity: %w", err)
 	}
@@ -379,9 +405,9 @@ func (s *SurrealDBStorage) DeleteEntity(ctx context.Context, entityID string) er
 		return err
 	}
 
-	query := fmt.Sprintf("UPDATE entities SET %s %s", t.invalidateSet(),
-		t.where("(id = type::record($entity) OR name = $entity)"))
-	if _, err := s.query(ctx, query, t.params(map[string]interface{}{"entity": entityID})); err != nil {
+	condition, own := entityLookup(entityID)
+	query := fmt.Sprintf("UPDATE entities SET %s %s", t.invalidateSet(), t.where(condition))
+	if _, err := s.query(ctx, query, t.params(own)); err != nil {
 		return fmt.Errorf("failed to delete entity: %w", err)
 	}
 
