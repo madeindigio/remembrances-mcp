@@ -14,9 +14,22 @@ type fakeExecutor struct {
 	statements []string
 	// userIDs is what the legacy user_id discovery query returns.
 	userIDs []string
-	// pending is the per-table count of rows still lacking an org_id. It drops
-	// to zero after the first batch of each table.
+	// pending is the per-table count of rows still lacking an org_id. Each
+	// batch removes up to its LIMIT from the count its guard matches.
 	pending map[string]int
+	// unlabelled is the part of pending that carries no user_id, so the
+	// per-user guard does not match it.
+	unlabelled map[string]int
+	// stuck makes every batch on the table a no-op, as a SET clause that
+	// does not satisfy its own guard would.
+	stuck map[string]bool
+	// stranded is what the post-condition count reports per table,
+	// independently of pending.
+	stranded map[string]int
+	// indexes is what INFO FOR TABLE reports per table.
+	indexes map[string][]string
+	// batches counts the batch statements issued per table.
+	batches map[string]int
 	// duplicates is what the dedup grouping query returns per table.
 	duplicates map[string][]map[string]interface{}
 	// failOn makes a statement containing this substring return an error.
@@ -26,6 +39,11 @@ type fakeExecutor struct {
 func newFakeExecutor() *fakeExecutor {
 	return &fakeExecutor{
 		pending:    map[string]int{},
+		unlabelled: map[string]int{},
+		stuck:      map[string]bool{},
+		stranded:   map[string]int{},
+		indexes:    map[string][]string{},
+		batches:    map[string]int{},
 		duplicates: map[string][]map[string]interface{}{},
 	}
 }
@@ -44,23 +62,67 @@ func (f *fakeExecutor) Query(ctx context.Context, query string, params map[strin
 		}
 		return out, nil
 
-	case strings.Contains(query, "count() AS n FROM") && strings.Contains(query, "GROUP ALL"):
+	case strings.Contains(query, "count() AS stranded FROM"):
 		table := tableFromQuery(query, "FROM ")
-		return []map[string]interface{}{{"n": float64(f.pending[table])}}, nil
+		return []map[string]interface{}{{"stranded": uint64(f.stranded[table])}}, nil
+
+	case strings.Contains(query, "count() AS n FROM") && strings.Contains(query, "GROUP ALL"):
+		// uint64, as the remote client decodes it.
+		table := tableFromQuery(query, "FROM ")
+		return []map[string]interface{}{{"n": uint64(f.guardCount(table, query))}}, nil
+
+	case strings.Contains(query, "WHERE org_id = NONE LIMIT 1;"):
+		if table := tableFromQuery(query, "FROM "); f.pending[table] > 0 {
+			return []map[string]interface{}{{"id": table + ":stranded"}}, nil
+		}
+		return nil, nil
+
+	case strings.Contains(query, "INFO FOR TABLE"):
+		table := tableFromQuery(query, "INFO FOR TABLE ")
+		if i := strings.Index(table, ")"); i >= 0 {
+			table = table[:i]
+		}
+		var names []interface{}
+		for _, n := range f.indexes[table] {
+			names = append(names, n)
+		}
+		return []map[string]interface{}{{"names": names}}, nil
 
 	case strings.Contains(query, "GROUP BY scope, content_hash"):
 		return f.duplicates[tableFromQuery(query, "FROM ")], nil
 
 	case strings.Contains(query, "LET $batch"):
-		// One non-empty batch per table pass, then empty, so the loop ends.
+		// Returns nothing, as the embedded wrapper does for this statement:
+		// the loop must not depend on the rows a batch hands back.
 		table := tableFromQuery(query, "FROM ")
-		if f.pending[table] > 0 {
-			f.pending[table] = 0
-			return []map[string]interface{}{{"id": table + ":one"}}, nil
+		f.batches[table]++
+		if f.stuck[table] {
+			return nil, nil
+		}
+		var limit int
+		fmt.Sscanf(query[strings.Index(query, "LIMIT ")+len("LIMIT "):], "%d", &limit)
+		n := f.guardCount(table, query)
+		if n > limit {
+			n = limit
+		}
+		f.pending[table] -= n
+		if !strings.Contains(query, "user_id = $uid") {
+			f.unlabelled[table] -= n
+			if f.unlabelled[table] < 0 {
+				f.unlabelled[table] = 0
+			}
 		}
 		return nil, nil
 	}
 	return nil, nil
+}
+
+// guardCount is the number of rows the guard of a query matches.
+func (f *fakeExecutor) guardCount(table, query string) int {
+	if strings.Contains(query, "user_id = $uid") {
+		return f.pending[table] - f.unlabelled[table]
+	}
+	return f.pending[table]
 }
 
 func tableFromQuery(query, after string) string {
@@ -216,6 +278,7 @@ func TestApplyV13DataBackfillsEveryTable(t *testing.T) {
 	f.userIDs = []string{"alice"}
 	for _, table := range MemoryTables {
 		f.pending[table] = 3
+		f.unlabelled[table] = 1
 	}
 
 	if _, err := ApplyV13Data(context.Background(), f, V13Options{BatchSize: 100}); err != nil {
@@ -316,5 +379,175 @@ func TestValidFromExprUsesTheRightTimestampColumn(t *testing.T) {
 	}
 	if got := validFromExpr("kv_memories"); !strings.HasPrefix(got, "created_at") {
 		t.Errorf("memory tables record their creation time as created_at, got %q", got)
+	}
+}
+
+// TestRunBatchesLoopsUntilTheGuardIsEmpty is the regression test for the
+// v2.4.0 defect: the loop judged progress from the rows the batch statement
+// returned, which are not the UPDATE's, and so stopped after one batch.
+func TestRunBatchesLoopsUntilTheGuardIsEmpty(t *testing.T) {
+	f := newFakeExecutor()
+	f.userIDs = []string{"alice"}
+	f.pending["kv_memories"] = 11
+	f.unlabelled["kv_memories"] = 3
+
+	if _, err := ApplyV13Data(context.Background(), f, V13Options{BatchSize: 2}); err != nil {
+		t.Fatalf("backfill failed: %v", err)
+	}
+	if f.pending["kv_memories"] != 0 {
+		t.Fatalf("%d rows left without org_id", f.pending["kv_memories"])
+	}
+	// 8 labelled rows in 4 batches, 3 unlabelled ones in 2.
+	if got := f.batches["kv_memories"]; got != 6 {
+		t.Errorf("expected 6 batches of 2, got %d", got)
+	}
+}
+
+// TestRunBatchesRefusesToLoopForEver asserts a batch that leaves the guard
+// count unchanged is an error naming the table and the guard.
+func TestRunBatchesRefusesToLoopForEver(t *testing.T) {
+	f := newFakeExecutor()
+	f.pending["kv_memories"] = 5
+	f.stuck["kv_memories"] = true
+
+	err := runBatches(context.Background(), f, "kv_memories", "org_id = NONE", "org_id = org:legacy", nil, 2)
+	if err == nil {
+		t.Fatal("expected an error when a batch makes no progress")
+	}
+	if !strings.Contains(err.Error(), "kv_memories") || !strings.Contains(err.Error(), "org_id = NONE") {
+		t.Errorf("the error must name the table and the guard, got: %v", err)
+	}
+	if f.batches["kv_memories"] != 1 {
+		t.Errorf("expected exactly one batch before giving up, got %d", f.batches["kv_memories"])
+	}
+}
+
+// TestApplyV13DataFailsWhenRowsStayStranded asserts the post-condition: a row
+// still lacking an org_id after the passes fails the migration before the
+// columns are tightened (and so before the version bumps).
+func TestApplyV13DataFailsWhenRowsStayStranded(t *testing.T) {
+	f := newFakeExecutor()
+	f.pending["vector_memories"] = 2
+	f.stranded["vector_memories"] = 2
+
+	_, err := ApplyV13Data(context.Background(), f, V13Options{})
+	if err == nil {
+		t.Fatal("expected the migration to fail when rows stay without org_id")
+	}
+	if !strings.Contains(err.Error(), "vector_memories=2") {
+		t.Errorf("the error must name the table and the count, got: %v", err)
+	}
+	for _, stmt := range f.statements {
+		if strings.Contains(stmt, "TYPE record<org>") {
+			t.Errorf("the columns were tightened over stranded rows: %s", stmt)
+		}
+	}
+}
+
+// TestTightenColumnsIssuesOneStatementPerCall asserts no call carries two
+// statements, since the embedded wrapper only reports the first one's error.
+func TestTightenColumnsIssuesOneStatementPerCall(t *testing.T) {
+	f := newFakeExecutor()
+	if err := tightenColumns(context.Background(), f); err != nil {
+		t.Fatalf("tighten failed: %v", err)
+	}
+	for _, stmt := range f.statements {
+		if n := strings.Count(strings.TrimSpace(stmt), ";"); n != 1 {
+			t.Errorf("expected one statement per call, got %d in: %s", n, stmt)
+		}
+	}
+}
+
+func TestToIntAcceptsTheRemoteIntegerType(t *testing.T) {
+	if got := toInt(uint64(42)); got != 42 {
+		t.Errorf("toInt(uint64(42)) = %d: the remote client decodes counts as uint64", got)
+	}
+}
+
+func healthyIndexes(f *fakeExecutor) {
+	for _, table := range HashUniqueTables {
+		f.indexes[table] = []string{"idx_other", hashIndexName(table)}
+	}
+}
+
+// TestRepairV13IsReadOnlyOnAHealthyStore asserts the startup repair only
+// probes when nothing needs fixing, and counts how many probes that is.
+func TestRepairV13IsReadOnlyOnAHealthyStore(t *testing.T) {
+	f := newFakeExecutor()
+	healthyIndexes(f)
+
+	report, err := RepairV13(context.Background(), f, V13Options{})
+	if err != nil {
+		t.Fatalf("repair failed: %v", err)
+	}
+	if report.NeedsRepair() {
+		t.Errorf("a healthy store reported a repair: %+v", report)
+	}
+	if want := len(MemoryTables) + len(HashUniqueTables); len(f.statements) != want {
+		t.Errorf("expected %d probes, got %d", want, len(f.statements))
+	}
+	for _, stmt := range f.statements {
+		upper := strings.ToUpper(stmt)
+		for _, w := range []string{"UPSERT", "UPDATE", "DEFINE", "REMOVE", "DELETE", "CREATE"} {
+			if strings.Contains(upper, w) {
+				t.Errorf("a healthy store was written to: %s", stmt)
+			}
+		}
+	}
+}
+
+// TestRepairV13RecoversStrandedRows asserts the repair attributes the rows,
+// drops and rebuilds the hash index around the backfill, and reports counts.
+func TestRepairV13RecoversStrandedRows(t *testing.T) {
+	f := newFakeExecutor()
+	healthyIndexes(f)
+	f.userIDs = []string{"alice"}
+	f.pending["kv_memories"] = 5
+	f.unlabelled["kv_memories"] = 1
+
+	report, err := RepairV13(context.Background(), f, V13Options{BatchSize: 2})
+	if err != nil {
+		t.Fatalf("repair failed: %v", err)
+	}
+	if f.pending["kv_memories"] != 0 {
+		t.Errorf("%d rows left without org_id", f.pending["kv_memories"])
+	}
+	if report.StrandedRows["kv_memories"] != 5 {
+		t.Errorf("expected 5 stranded rows reported, got %+v", report.StrandedRows)
+	}
+	if len(report.IndexesRebuilt) != 1 || report.IndexesRebuilt[0] != "idx_kv_hash" {
+		t.Errorf("expected idx_kv_hash rebuilt, got %v", report.IndexesRebuilt)
+	}
+	joined := strings.Join(f.statements, "\n")
+	removeAt := strings.Index(joined, "REMOVE INDEX IF EXISTS idx_kv_hash ON kv_memories")
+	batchAt := strings.Index(joined, "LET $batch")
+	defineAt := strings.Index(joined, "DEFINE INDEX IF NOT EXISTS idx_kv_hash ON kv_memories FIELDS org_id, scope, content_hash, valid_to UNIQUE")
+	if removeAt < 0 || batchAt < 0 || defineAt < 0 || !(removeAt < batchAt && batchAt < defineAt) {
+		t.Errorf("expected drop index, backfill, rebuild in that order (%d, %d, %d)", removeAt, batchAt, defineAt)
+	}
+	if strings.Contains(joined, "idx_vector_hash") {
+		t.Error("a healthy table's index must be left alone")
+	}
+}
+
+// TestRepairV13RebuildsAMissingIndex covers the embedded store that lost its
+// hash index: dedup, then build, and no data pass.
+func TestRepairV13RebuildsAMissingIndex(t *testing.T) {
+	f := newFakeExecutor()
+	f.indexes["kv_memories"] = []string{hashIndexName("kv_memories")}
+
+	report, err := RepairV13(context.Background(), f, V13Options{})
+	if err != nil {
+		t.Fatalf("repair failed: %v", err)
+	}
+	if len(report.IndexesRebuilt) != 1 || report.IndexesRebuilt[0] != "idx_vector_hash" {
+		t.Errorf("expected idx_vector_hash rebuilt, got %v", report.IndexesRebuilt)
+	}
+	joined := strings.Join(f.statements, "\n")
+	if !strings.Contains(joined, "GROUP BY scope, content_hash") {
+		t.Error("the index was rebuilt without a dedup pass")
+	}
+	if strings.Contains(joined, "LET $batch") || strings.Contains(joined, "UPSERT") {
+		t.Error("no data pass is due when only an index is missing")
 	}
 }

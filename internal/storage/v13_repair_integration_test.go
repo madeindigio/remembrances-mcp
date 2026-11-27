@@ -1,0 +1,309 @@
+//go:build integration
+
+package storage
+
+import (
+	"context"
+	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
+)
+
+// legacyKV is one pre-v13 kv row: its user_id label ("" for none) and key.
+type legacyKV struct{ uid, key string }
+
+// seedLegacyKV brings a datastore to v12 and writes legacy kv rows with
+// distinct values, so the dedup pass leaves them all live.
+func seedLegacyKV(t *testing.T, st *SurrealDBStorage, rows []legacyKV) {
+	t.Helper()
+	ctx := context.Background()
+	for version := 1; version <= 12; version++ {
+		if err := st.applyMigration(ctx, version); err != nil {
+			t.Fatalf("v%d failed: %v", version, err)
+		}
+	}
+	for _, r := range rows {
+		stmt := "CREATE kv_memories SET user_id = $uid, key = $key, value = $key;"
+		if r.uid == "" {
+			stmt = "CREATE kv_memories SET key = $key, value = $key;"
+		}
+		if _, err := st.query(ctx, stmt, map[string]interface{}{"uid": r.uid, "key": r.key}); err != nil {
+			t.Fatalf("failed to seed %s: %v", r.key, err)
+		}
+	}
+}
+
+// legacyRows is more than two rows per user plus several unlabelled ones, so a
+// batch size of 2 needs several batches for every pass.
+func legacyRows() []legacyKV {
+	var out []legacyKV
+	for i := 0; i < 5; i++ {
+		out = append(out, legacyKV{"alice", fmt.Sprintf("alice-%d", i)})
+	}
+	for i := 0; i < 4; i++ {
+		out = append(out, legacyKV{"bob", fmt.Sprintf("bob-%d", i)})
+	}
+	for i := 0; i < 3; i++ {
+		out = append(out, legacyKV{"", fmt.Sprintf("orphan-%d", i)})
+	}
+	return out
+}
+
+// assertLegacyKVScoped asserts every seeded row carries the scope, visibility
+// and version the v13 mapping specifies.
+func assertLegacyKVScoped(t *testing.T, st *SurrealDBStorage, want []legacyKV) {
+	t.Helper()
+	rows, err := st.Query(context.Background(),
+		"SELECT key, <string> scope AS scope, <string> org_id AS org, visibility, version FROM kv_memories WHERE valid_to = NONE;", nil)
+	if err != nil {
+		t.Fatalf("failed to read back: %v", err)
+	}
+	got := map[string]map[string]interface{}{}
+	for _, r := range rows {
+		got[fmt.Sprint(r["key"])] = r
+	}
+	for _, w := range want {
+		r, ok := got[w.key]
+		if !ok {
+			t.Errorf("row %s is missing or not live", w.key)
+			continue
+		}
+		scope, wantScope, wantVis := fmt.Sprint(r["scope"]), migrations.LegacyUnassignedScopeID, "org"
+		if w.uid != "" {
+			wantScope, wantVis = "mem_scope:legacy_personal_"+w.uid, "private"
+		}
+		if scope != wantScope {
+			t.Errorf("row %s landed in %s, expected %s", w.key, scope, wantScope)
+		}
+		if fmt.Sprint(r["org"]) != migrations.LegacyOrgID {
+			t.Errorf("row %s has org_id %v", w.key, r["org"])
+		}
+		if fmt.Sprint(r["visibility"]) != wantVis {
+			t.Errorf("row %s has visibility %v, expected %s", w.key, r["visibility"], wantVis)
+		}
+		if toIntValue(r["version"]) < 1 {
+			t.Errorf("row %s has version %v", w.key, r["version"])
+		}
+	}
+	n, err := st.Query(context.Background(), "SELECT count() AS n FROM kv_memories WHERE org_id = NONE GROUP ALL;", nil)
+	if err != nil {
+		t.Fatalf("failed to count stranded rows: %v", err)
+	}
+	if len(n) > 0 && toIntValue(n[0]["n"]) != 0 {
+		t.Errorf("%v rows are still without org_id", n[0]["n"])
+	}
+}
+
+func indexNames(t *testing.T, st *SurrealDBStorage, table string) []string {
+	t.Helper()
+	rows, err := st.Query(context.Background(),
+		fmt.Sprintf("RETURN [{ names: object::keys((INFO FOR TABLE %s).indexes) }];", table), nil)
+	if err != nil {
+		t.Fatalf("INFO FOR TABLE %s failed: %v", table, err)
+	}
+	var out []string
+	for _, r := range rows {
+		names, _ := r["names"].([]interface{})
+		for _, n := range names {
+			out = append(out, fmt.Sprint(n))
+		}
+	}
+	return out
+}
+
+func hasIndexNamed(t *testing.T, st *SurrealDBStorage, table, index string) bool {
+	for _, n := range indexNames(t, st, table) {
+		if n == index {
+			return true
+		}
+	}
+	return false
+}
+
+// strandKV reproduces what the defective v2.4.0 backfill left behind: rows at
+// org_id, scope and version NONE under the tightened schema. The columns are
+// loosened only long enough to write NONE, as no current write path can.
+func strandKV(t *testing.T, st *SurrealDBStorage, keys []string) {
+	t.Helper()
+	ctx := context.Background()
+	for _, stmt := range []string{
+		"DEFINE FIELD OVERWRITE org_id ON kv_memories TYPE option<record<org>>;",
+		"DEFINE FIELD OVERWRITE scope ON kv_memories TYPE option<record<mem_scope>>;",
+		"DEFINE FIELD OVERWRITE version ON kv_memories TYPE option<int>;",
+		"DEFINE FIELD OVERWRITE content_hash ON kv_memories TYPE option<string>;",
+	} {
+		if _, err := st.query(ctx, stmt, nil); err != nil {
+			t.Fatalf("failed to loosen: %v", err)
+		}
+	}
+	if _, err := st.query(ctx,
+		"UPDATE kv_memories SET org_id = NONE, scope = NONE, version = NONE, content_hash = NONE WHERE key IN $keys;",
+		map[string]interface{}{"keys": keys}); err != nil {
+		t.Fatalf("failed to strand rows: %v", err)
+	}
+	for _, stmt := range []string{
+		"DEFINE FIELD OVERWRITE org_id ON kv_memories TYPE record<org>;",
+		"DEFINE FIELD OVERWRITE scope ON kv_memories TYPE record<mem_scope>;",
+		"DEFINE FIELD OVERWRITE version ON kv_memories TYPE int DEFAULT 0;",
+		"DEFINE FIELD OVERWRITE content_hash ON kv_memories TYPE string;",
+	} {
+		if _, err := st.query(ctx, stmt, nil); err != nil {
+			t.Fatalf("failed to re-tighten: %v", err)
+		}
+	}
+	n, _ := st.Query(ctx, "SELECT count() AS n FROM kv_memories WHERE org_id = NONE GROUP ALL;", nil)
+	if len(n) == 0 || toIntValue(n[0]["n"]) != len(keys) {
+		t.Fatalf("expected %d stranded rows, got %v", len(keys), n)
+	}
+}
+
+// TestV13BackfillCompletesAcrossBatches is the regression test for the
+// v2.4.0 defect: with more rows than the batch size, every row must be scoped.
+func TestV13BackfillCompletesAcrossBatches(t *testing.T) {
+	ctx := context.Background()
+	st := newIntegrationStorage(t)
+	rows := legacyRows()
+	seedLegacyKV(t, st, rows)
+
+	if err := st.applyMigrationWithData(ctx, 13, migrations.V13Options{BatchSize: 2}); err != nil {
+		t.Fatalf("v13 failed: %v", err)
+	}
+	assertLegacyKVScoped(t, st, rows)
+}
+
+// TestV13StartupRepairRecoversABuggyStore simulates a store migrated by the
+// defective v13: rows stranded at NONE and the kv hash index missing. The
+// ordinary startup path must put the rows back in their scopes and rebuild the
+// index, and a second startup must find nothing to do.
+func TestV13StartupRepairRecoversABuggyStore(t *testing.T) {
+	ctx := context.Background()
+	st := newIntegrationStorage(t)
+	rows := legacyRows()
+	seedLegacyKV(t, st, rows)
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("migration failed: %v", err)
+	}
+
+	strandKV(t, st, []string{"alice-0", "alice-3", "alice-4", "bob-1", "bob-2", "orphan-0", "orphan-2"})
+	if _, err := st.query(ctx, "REMOVE INDEX idx_kv_hash ON kv_memories;", nil); err != nil {
+		t.Fatalf("failed to drop the index: %v", err)
+	}
+
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("startup failed: %v", err)
+	}
+	assertLegacyKVScoped(t, st, rows)
+	if !hasIndexNamed(t, st, "kv_memories", "idx_kv_hash") {
+		t.Error("idx_kv_hash was not rebuilt")
+	}
+
+	report, err := st.RepairV13(ctx)
+	if err != nil {
+		t.Fatalf("second repair failed: %v", err)
+	}
+	if report.NeedsRepair() {
+		t.Errorf("a repaired store must need nothing more: %+v", report)
+	}
+}
+
+// TestV13StartupRepairResolvesARestoredDuplicate covers the likely real case:
+// a memory looked lost, so the user stored it again, and the live copy now
+// shares its content hash with the stranded one while the UNIQUE index is in
+// place. The repair must land the stranded row without tripping the index and
+// leave exactly one live row with that content.
+func TestV13StartupRepairResolvesARestoredDuplicate(t *testing.T) {
+	ctx := context.Background()
+	st := newIntegrationStorage(t)
+	rows := legacyRows()
+	seedLegacyKV(t, st, rows)
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("migration failed: %v", err)
+	}
+	strandKV(t, st, []string{"alice-1", "alice-2"})
+
+	// The re-saved copy of alice-1, under another key, in alice's scope.
+	if _, err := st.query(ctx, `
+CREATE kv_memories SET user_id = 'alice', key = 'alice-1-again', value = 'alice-1',
+	org_id = org:legacy, scope = mem_scope:legacy_personal_alice, visibility = 'private',
+	content_hash = crypto::sha256(string::trim(<string> 'alice-1')), version = 1;`, nil); err != nil {
+		t.Fatalf("failed to write the re-saved copy: %v", err)
+	}
+	if !hasIndexNamed(t, st, "kv_memories", "idx_kv_hash") {
+		t.Fatal("the scenario needs idx_kv_hash in place")
+	}
+
+	report, err := st.RepairV13(ctx)
+	if err != nil {
+		t.Fatalf("repair failed: %v", err)
+	}
+	if report.StrandedRows["kv_memories"] != 2 {
+		t.Errorf("expected 2 stranded kv rows reported, got %+v", report.StrandedRows)
+	}
+	if report.DuplicateClusters["kv_memories"] != 1 {
+		t.Errorf("expected one duplicate cluster, got %+v", report.DuplicateClusters)
+	}
+	if !hasIndexNamed(t, st, "kv_memories", "idx_kv_hash") {
+		t.Error("idx_kv_hash was not rebuilt")
+	}
+
+	live, err := st.Query(ctx, `
+SELECT key FROM kv_memories
+WHERE valid_to = NONE AND scope = mem_scope:legacy_personal_alice
+	AND content_hash = crypto::sha256(string::trim(<string> 'alice-1'));`, nil)
+	if err != nil {
+		t.Fatalf("failed to read the cluster: %v", err)
+	}
+	if len(live) != 1 {
+		t.Errorf("expected exactly one live row for the duplicated content, got %d", len(live))
+	}
+	n, _ := st.Query(ctx, "SELECT count() AS n FROM kv_memories WHERE org_id = NONE GROUP ALL;", nil)
+	if len(n) > 0 && toIntValue(n[0]["n"]) != 0 {
+		t.Errorf("%v rows are still without org_id", n[0]["n"])
+	}
+}
+
+// TestV13StartupRepairIsANoOpOnAHealthyStore asserts the repair writes nothing
+// to a correctly migrated store: every row's version and updated_at, and the
+// index set, are the same before and after.
+func TestV13StartupRepairIsANoOpOnAHealthyStore(t *testing.T) {
+	ctx := context.Background()
+	st := newIntegrationStorage(t)
+	seedLegacyKV(t, st, legacyRows())
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("migration failed: %v", err)
+	}
+
+	snapshot := func() []string {
+		var out []string
+		for _, table := range []string{"kv_memories", "vector_memories", "org", "app_user", "mem_scope"} {
+			rows, err := st.Query(ctx, fmt.Sprintf(
+				"SELECT <string> id AS id, <string> updated_at AS u, version, <string> scope AS s FROM %s ORDER BY id;", table), nil)
+			if err != nil {
+				t.Fatalf("failed to snapshot %s: %v", table, err)
+			}
+			for _, r := range rows {
+				out = append(out, fmt.Sprintf("%v|%v|%v|%v", r["id"], r["u"], r["version"], r["s"]))
+			}
+			out = append(out, table+":"+strings.Join(indexNames(t, st, table), ","))
+		}
+		return out
+	}
+
+	before := snapshot()
+	report, err := st.RepairV13(ctx)
+	if err != nil {
+		t.Fatalf("repair failed: %v", err)
+	}
+	if report.NeedsRepair() {
+		t.Errorf("a healthy store reported a repair: %+v", report)
+	}
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("a second startup failed: %v", err)
+	}
+	if after := snapshot(); !reflect.DeepEqual(before, after) {
+		t.Errorf("the repair changed a healthy store:\nbefore %v\nafter  %v", before, after)
+	}
+}

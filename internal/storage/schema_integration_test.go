@@ -269,6 +269,9 @@ func toIntValue(v interface{}) int {
 		return n
 	case int64:
 		return int(n)
+	case uint64:
+		// The remote client decodes CBOR integers as uint64.
+		return int(n)
 	case float64:
 		return int(n)
 	default:
