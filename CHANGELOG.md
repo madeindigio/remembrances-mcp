@@ -133,9 +133,11 @@
     globally unique `project_id`, so the duplicate it updated could belong to
     another tenant, and its `root_path` and name were overwritten
   - a `project_id` held by a row the caller cannot see (another org, or a
-    scope the caller cannot read) is now refused with "code project not
-    found", the same error a missing project gives, and nothing is written;
-    the caller's own project is updated through the tenant predicate
+    scope the caller cannot read) is now refused with the fixed error "code
+    project unavailable", which neither echoes the id nor claims absence and
+    is also what a missing project, or a check that cannot run, returns;
+    nothing is written, and no database error reaches the caller. The
+    caller's own project is updated through the tenant predicate
   - `SaveCodeFile`, `SaveCodeSymbol(s)` and `SaveCodeChunk(s)` resolve the
     project under the caller's tenancy before writing and refuse the same
     way, so nothing can be written under a foreign `project_id`
@@ -186,7 +188,7 @@
 * **storage:** `code_projects.project_id`, `code_files (project_id,
   file_path)` and `code_symbols (project_id, name_path)` are unique across
   the whole datastore, not per org. Two orgs cannot index the same
-  `project_id`: the second is refused with "code project not found". The
+  `project_id`: the second is refused with "code project unavailable". The
   indexes are to be re-scoped per org after v1
 * **mcp:** The code editing tools (`code_replace_symbol`,
   `code_insert_after_symbol`, `code_insert_before_symbol`,

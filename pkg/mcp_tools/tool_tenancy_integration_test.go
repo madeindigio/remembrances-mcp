@@ -465,13 +465,13 @@ func TestAnotherOrgCannotTakeOverAProjectID(t *testing.T) {
 		LanguageStats:  map[treesitter.Language]int{},
 		IndexingStatus: treesitter.IndexingStatusPending,
 	})
-	if !errors.Is(err, storage.ErrCodeProjectNotFound) {
+	if !errors.Is(err, storage.ErrCodeProjectUnavailable) {
 		t.Fatalf("org b indexing org a's project id returned %v", err)
 	}
 	if err := tn.st.SaveCodeSymbol(bob, &treesitter.CodeSymbol{
 		ProjectID: "aproj", FilePath: "main.go", Language: "go", SymbolType: "function",
 		Name: "Mine", NamePath: "/Mine", StartByte: 0, EndByte: 1, SourceCode: "x",
-	}); !errors.Is(err, storage.ErrCodeProjectNotFound) {
+	}); !errors.Is(err, storage.ErrCodeProjectUnavailable) {
 		t.Fatalf("org b writing a symbol under org a's project id returned %v", err)
 	}
 

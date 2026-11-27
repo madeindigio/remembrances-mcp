@@ -13,14 +13,21 @@ import (
 
 // ===== PROJECT OPERATIONS =====
 
-// ErrCodeProjectNotFound is the one answer for a code project the caller
+// ErrCodeProjectUnavailable is the one answer for a code project the caller
 // cannot use: one that does not exist, one in a scope the caller cannot read,
-// and one that belongs to another org. The three are indistinguishable on
-// purpose, so a refused write tells the caller nothing about who owns the id.
-var ErrCodeProjectNotFound = errors.New("code project not found")
+// one that belongs to another org, and one whose check could not be run. It
+// is returned bare: it echoes no id and does not claim the project is absent,
+// so a refused write tells the caller nothing about who holds the id, and no
+// database error (which can name the conflicting record) reaches the caller.
+var ErrCodeProjectUnavailable = errors.New("code project unavailable")
 
-func codeProjectNotFound(projectID string) error {
-	return fmt.Errorf("%w: %s", ErrCodeProjectNotFound, projectID)
+// codeProjectUnavailable logs why a code project was refused, by error type
+// only (database errors can carry record ids), and returns the fixed refusal.
+func codeProjectUnavailable(stage string, cause error) error {
+	if cause != nil {
+		slog.Debug("code project refused", "stage", stage, "error_type", fmt.Sprintf("%T", cause))
+	}
+	return ErrCodeProjectUnavailable
 }
 
 // codeProjectTaken reports whether a row with this project_id exists anywhere
@@ -33,7 +40,7 @@ func (s *SurrealDBStorage) codeProjectTaken(ctx context.Context, projectID strin
 	result, err := s.query(ctx, "SELECT id FROM code_projects WHERE project_id = $project_id LIMIT 1;",
 		map[string]interface{}{"project_id": projectID})
 	if err != nil {
-		return false, fmt.Errorf("failed to check project: %w", err)
+		return false, err
 	}
 	if result == nil || len(*result) == 0 {
 		return false, nil
@@ -45,16 +52,16 @@ func (s *SurrealDBStorage) codeProjectTaken(ctx context.Context, projectID strin
 // code_files, code_symbols or code_chunks write. Those tables are unique on
 // project-qualified keys across the whole datastore, so a write under a
 // project the caller cannot see would either collide with another tenant's
-// row or plant rows under another tenant's id; both are refused here, with
-// the same error a missing project gives.
+// row or plant rows under another tenant's id; both are refused here with
+// ErrCodeProjectUnavailable, as is a check that could not run.
 func (s *SurrealDBStorage) requireCodeProject(ctx context.Context, t *tenancy, projectID string) error {
 	query := fmt.Sprintf("SELECT id FROM code_projects %s LIMIT 1;", t.where("project_id = $project_id"))
 	result, err := s.query(ctx, query, t.params(map[string]interface{}{"project_id": projectID}))
 	if err != nil {
-		return fmt.Errorf("failed to check project: %w", err)
+		return codeProjectUnavailable("require", err)
 	}
 	if result == nil || len(*result) == 0 || len((*result)[0].Result) == 0 {
-		return codeProjectNotFound(projectID)
+		return codeProjectUnavailable("require", nil)
 	}
 	return nil
 }
@@ -68,8 +75,10 @@ func (s *SurrealDBStorage) requireCodeProject(ctx context.Context, t *tenancy, p
 // root_path and name. Now an existing visible row is updated through the
 // tenant predicate, a new id is created with a plain CREATE (the unique index
 // guarantees it can never land on someone else's row), and an id held by a
-// row the caller cannot see is refused with ErrCodeProjectNotFound, writing
-// nothing.
+// row the caller cannot see is refused, writing nothing.
+//
+// Every failure after the principal is resolved, refusals and database
+// errors alike, returns ErrCodeProjectUnavailable.
 func (s *SurrealDBStorage) CreateCodeProject(ctx context.Context, project *treesitter.CodeProject) error {
 	t, err := s.scope(ctx, "")
 	if err != nil {
@@ -79,17 +88,17 @@ func (s *SurrealDBStorage) CreateCodeProject(ctx context.Context, project *trees
 
 	existing, err := s.GetCodeProject(ctx, project.ProjectID)
 	if err != nil {
-		return err
+		return codeProjectUnavailable("lookup", err)
 	}
 	if existing != nil {
 		return s.updateCodeProject(ctx, t, project)
 	}
 	taken, err := s.codeProjectTaken(ctx, project.ProjectID)
 	if err != nil {
-		return err
+		return codeProjectUnavailable("taken", err)
 	}
 	if taken {
-		return codeProjectNotFound(project.ProjectID)
+		return codeProjectUnavailable("taken", nil)
 	}
 
 	createErr := s.createCodeProject(ctx, t, project)
@@ -97,18 +106,14 @@ func (s *SurrealDBStorage) CreateCodeProject(ctx context.Context, project *trees
 		return nil
 	}
 
-	// The CREATE lost a race for the id. If the winner is the caller's own
-	// row (two indexing runs of the same project) this is an update; if it is
-	// anyone else's, the answer is the same as for any foreign id, and the
-	// database's own error, which names the conflicting record, is not
-	// passed on.
+	// The CREATE lost a race for the id, or failed. If the caller's own row
+	// is there now (two indexing runs of the same project) this is an
+	// update; anything else, including a re-check that cannot run, is the
+	// fixed refusal.
 	if existing, err := s.GetCodeProject(ctx, project.ProjectID); err == nil && existing != nil {
 		return s.updateCodeProject(ctx, t, project)
 	}
-	if taken, err := s.codeProjectTaken(ctx, project.ProjectID); err == nil && taken {
-		return codeProjectNotFound(project.ProjectID)
-	}
-	return fmt.Errorf("failed to create project: %w", createErr)
+	return codeProjectUnavailable("create", createErr)
 }
 
 // codeProjectLanguageStats converts language_stats to a plain map. An empty
@@ -176,7 +181,7 @@ func (s *SurrealDBStorage) updateCodeProject(ctx context.Context, t *tenancy, pr
 	query := fmt.Sprintf("UPDATE code_projects SET\n\t\t\t%s%s\n\t\t%s;",
 		t.updateSet(), assignments, t.where("project_id = $project_id"))
 	if _, err := s.query(ctx, query, params); err != nil {
-		return fmt.Errorf("failed to update project: %w", err)
+		return codeProjectUnavailable("update", err)
 	}
 	return nil
 }

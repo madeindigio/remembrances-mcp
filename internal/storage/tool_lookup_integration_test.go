@@ -222,7 +222,7 @@ func TestForeignProjectIDCannotBeWrittenThrough(t *testing.T) {
 
 	// What a project that exists nowhere answers.
 	missing := tn.st.SaveCodeFile(bob, &treesitter.CodeFile{ProjectID: "nowhere", FilePath: "x.go"})
-	if !errors.Is(missing, ErrCodeProjectNotFound) {
+	if !errors.Is(missing, ErrCodeProjectUnavailable) {
 		t.Fatalf("a write under a missing project returned %v", missing)
 	}
 
@@ -257,12 +257,12 @@ func TestForeignProjectIDCannotBeWrittenThrough(t *testing.T) {
 					SymbolID: "code_symbols:y", ProjectID: "taken", FilePath: "main.go", Content: "evil", Embedding: vec(2)}}),
 			}
 			for name, err := range writes {
-				if !errors.Is(err, ErrCodeProjectNotFound) {
-					t.Errorf("%s under a foreign project_id returned %v, want ErrCodeProjectNotFound", name, err)
+				if !errors.Is(err, ErrCodeProjectUnavailable) {
+					t.Errorf("%s under a foreign project_id returned %v, want ErrCodeProjectUnavailable", name, err)
 					continue
 				}
-				if err.Error() != "code project not found: taken" {
-					t.Errorf("%s error %q says more than not found", name, err)
+				if err.Error() != "code project unavailable" {
+					t.Errorf("%s error %q says more than the fixed refusal", name, err)
 				}
 			}
 		})
