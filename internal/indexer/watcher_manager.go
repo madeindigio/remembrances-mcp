@@ -18,6 +18,14 @@ import (
 // that org's business.
 var ErrAnotherWatchActive = errors.New("another watch is active")
 
+// ErrActivationInProgress is the answer to the caller's own second
+// activation while its first is still building the watcher.
+var ErrActivationInProgress = errors.New("a watch activation is already in progress")
+
+// ErrActivationCancelled is returned to an activation whose reservation was
+// cancelled (by a deactivation or a shutdown) while its watcher was built.
+var ErrActivationCancelled = errors.New("watch activation was cancelled")
+
 // WatcherManager manages a single active code watcher.
 // Only ONE code project can be actively monitored at a time.
 // This is a resource constraint to prevent system overload.
@@ -30,9 +38,21 @@ type WatcherManager struct {
 	activeWatcher *CodeWatcher
 	activeProject string
 	activeOrg     string
-	indexer       *Indexer
-	storage       storage.FullStorage
+	// An activation in flight holds a reservation: the slot is the
+	// reserving org's while its watcher is built outside the lock. The
+	// token tells the activation whether its reservation survived (a
+	// Deactivate or Stop in between cancels it).
+	reserved    bool
+	reservedOrg string
+	reservedFor string
+	reservation uint64
+	indexer     *Indexer
+	storage     storage.FullStorage
 }
+
+// startCodeWatcher is StartCodeWatcher, as a variable so a test can hold the
+// build open and observe the manager meanwhile.
+var startCodeWatcher = StartCodeWatcher
 
 // NewWatcherManager creates a new watcher manager.
 func NewWatcherManager(indexer *Indexer, storage storage.FullStorage) *WatcherManager {
@@ -200,45 +220,69 @@ func (wm *WatcherManager) takeSlot(ctx context.Context, requested string) (*Code
 		return nil, projectID, "", fmt.Errorf("project is not properly indexed (status: %s)", project.IndexingStatus)
 	}
 
+	// Reserve the slot under the lock. Building the watcher walks the whole
+	// tree to register its directories, so it runs after the lock is
+	// released; the reservation keeps the slot the caller's meanwhile.
 	wm.mu.Lock()
-	defer wm.mu.Unlock()
-
-	var previousProject string
-
-	// The slot belongs to whoever holds it.
-	if wm.activeWatcher != nil && wm.activeOrg != org {
+	if (wm.activeWatcher != nil && wm.activeOrg != org) || (wm.reserved && wm.reservedOrg != org) {
+		wm.mu.Unlock()
 		return nil, projectID, "", ErrAnotherWatchActive
+	}
+	if wm.reserved {
+		wm.mu.Unlock()
+		return nil, projectID, "", ErrActivationInProgress
 	}
 
 	// Check if the same project is already active
 	if wm.activeProject == projectID && wm.activeWatcher != nil {
+		wm.mu.Unlock()
 		return nil, projectID, "", nil // Already active
 	}
 
 	// Stop the caller's current watcher before a new one replaces it. The
 	// same project was answered above, so this is always a switch; the
 	// condition is unconditional so that no path can leave two watchers.
+	var previousProject string
 	if wm.activeWatcher != nil {
 		previousProject = wm.activeProject
 		wm.activeWatcher.Stop()
-		// Update the previous project's watcher status
-		if err := wm.storage.UpdateProjectWatcher(ctx, wm.activeProject, false); err != nil {
-			slog.Warn("failed to update previous project watcher status", "project_id", wm.activeProject, "error", err)
-		}
 		wm.activeWatcher = nil
 		wm.activeProject = ""
 		wm.activeOrg = ""
 	}
+	wm.reservation++
+	token := wm.reservation
+	wm.reserved, wm.reservedOrg, wm.reservedFor = true, org, projectID
+	wm.mu.Unlock()
 
-	// Start new watcher
-	watcher, err := StartCodeWatcher(ctx, project, wm.indexer, wm.storage)
-	if err != nil {
-		return nil, projectID, previousProject, fmt.Errorf("failed to start watcher: %w", err)
+	if previousProject != "" {
+		if err := wm.storage.UpdateProjectWatcher(ctx, previousProject, false); err != nil {
+			slog.Warn("failed to update previous project watcher status", "project_id", previousProject, "error", err)
+		}
 	}
 
+	// Build the watcher, outside the lock.
+	watcher, err := startCodeWatcher(ctx, project, wm.indexer, wm.storage)
+
+	// Publish, or roll the reservation back.
+	wm.mu.Lock()
+	if !wm.reserved || wm.reservation != token {
+		// Cancelled while the watcher was being built.
+		wm.mu.Unlock()
+		if watcher != nil {
+			watcher.Stop()
+		}
+		return nil, projectID, previousProject, ErrActivationCancelled
+	}
+	wm.reserved, wm.reservedOrg, wm.reservedFor = false, "", ""
+	if err != nil {
+		wm.mu.Unlock()
+		return nil, projectID, previousProject, fmt.Errorf("failed to start watcher: %w", err)
+	}
 	wm.activeWatcher = watcher
 	wm.activeProject = projectID
 	wm.activeOrg = org
+	wm.mu.Unlock()
 
 	// Update project watcher status in storage
 	if err := wm.storage.UpdateProjectWatcher(ctx, projectID, true); err != nil {
@@ -255,6 +299,17 @@ func (wm *WatcherManager) DeactivateProject(ctx context.Context, projectID strin
 
 	wm.mu.Lock()
 	defer wm.mu.Unlock()
+
+	// An activation of the caller's still being built is cancelled: its
+	// watcher is stopped as soon as it is ready instead of being published.
+	if wm.reserved && wm.reservedOrg == org && (projectID == "" || projectID == wm.reservedFor) {
+		cancelled := wm.reservedFor
+		wm.reserved, wm.reservedOrg, wm.reservedFor = false, "", ""
+		return cancelled, nil
+	}
+	if wm.reserved && wm.reservedOrg != org && projectID != "" {
+		return "", ErrAnotherWatchActive
+	}
 
 	ownsSlot := wm.activeWatcher != nil && wm.activeOrg == org
 
@@ -341,6 +396,7 @@ func (wm *WatcherManager) Stop() error {
 	}
 	wm.activeProject = ""
 	wm.activeOrg = ""
+	wm.reserved, wm.reservedOrg, wm.reservedFor = false, "", ""
 
 	slog.Info("watcher manager stopped")
 	return nil
