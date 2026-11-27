@@ -75,10 +75,14 @@ func (s *SurrealDBStorage) UpdateIndexingJob(ctx context.Context, jobID string, 
 		UPDATE code_indexing_jobs SET
 			%s%s
 		%s;
-	`, t.updateSet(), assignments, t.where("id = type::record($job_id)"))
+	`, t.updateSet(), assignments, t.where("id = type::record('code_indexing_jobs', $job_key)"))
 
+	key, ok := keyOfTable(jobID, "code_indexing_jobs")
+	if !ok {
+		return fmt.Errorf("invalid indexing job id %q", jobID)
+	}
 	params := t.params(map[string]interface{}{
-		"job_id":        jobID,
+		"job_key":       key,
 		"status":        string(status),
 		"progress":      progress,
 		"files_indexed": filesIndexed,
@@ -96,9 +100,13 @@ func (s *SurrealDBStorage) GetIndexingJob(ctx context.Context, jobID string) (*C
 		return nil, err
 	}
 
+	key, ok := keyOfTable(jobID, "code_indexing_jobs")
+	if !ok {
+		return nil, nil
+	}
 	query := fmt.Sprintf("SELECT * FROM code_indexing_jobs %s LIMIT 1;",
-		t.where("id = type::record($job_id)"))
-	params := t.params(map[string]interface{}{"job_id": jobID})
+		t.where("id = type::record('code_indexing_jobs', $job_key)"))
+	params := t.params(map[string]interface{}{"job_key": key})
 
 	result, err := s.query(ctx, query, params)
 	if err != nil {

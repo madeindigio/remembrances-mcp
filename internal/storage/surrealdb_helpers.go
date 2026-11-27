@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -193,70 +192,17 @@ func normalizeSurrealDBDatetimes(data interface{}) interface{} {
 	}
 }
 
-// convertToInt safely converts various numeric types to int
-func convertToInt(value interface{}) int {
-	if value == nil {
-		return 0
-	}
-
-	switch v := value.(type) {
-	case int:
-		return v
-	case int64:
-		return int(v)
-	case int32:
-		return int(v)
-	case uint64:
-		return int(v)
-	case uint32:
-		return int(v)
-	case float64:
-		return int(v)
-	case float32:
-		return int(v)
-	case string:
-		if parsed, err := strconv.Atoi(v); err == nil {
-			return parsed
-		}
-	}
-	return 0
-}
-
-// extractRecordID extracts a SurrealDB record ID from various formats
+// extractRecordID returns the "table:key" form of an optional record id
+// through RecordIDString. A kind RecordIDString does not know is logged and
+// read as absent; callers that need the id use RecordIDString and handle the
+// error.
 func extractRecordID(id interface{}) string {
-	if id == nil {
+	str, err := RecordIDString(id)
+	if err != nil {
+		slog.Warn("unreadable record id", "error", err)
 		return ""
 	}
-
-	if str, ok := id.(string); ok {
-		return str
-	}
-
-	if idMap, ok := id.(map[string]interface{}); ok {
-		if table, hasTable := idMap["Table"]; hasTable {
-			if tableStr, ok := table.(string); ok {
-				if recordID, hasID := idMap["ID"]; hasID {
-					if idStr, ok := recordID.(string); ok {
-						return tableStr + ":" + idStr
-					}
-				}
-			}
-		}
-	}
-
-	idStr := fmt.Sprintf("%v", id)
-
-	if strings.HasPrefix(idStr, "{") && strings.Contains(idStr, " ") && strings.HasSuffix(idStr, "}") {
-		inner := idStr[1 : len(idStr)-1]
-		parts := strings.SplitN(inner, " ", 2)
-		if len(parts) == 2 {
-			table := parts[0]
-			recordID := parts[1]
-			return table + ":" + recordID
-		}
-	}
-
-	return idStr
+	return str
 }
 
 func getMapKeys(m map[string]interface{}) []string {
@@ -274,14 +220,18 @@ func getString(m map[string]interface{}, key string) string {
 	return ""
 }
 
-func getFloat64(m map[string]interface{}, key string) float64 {
-	if val, ok := m[key].(float64); ok {
-		return val
+// getFloat64 reads an optional number: an absent or NONE field is 0, any
+// numeric kind is converted through ToFloat64, anything else is an error.
+func getFloat64(m map[string]interface{}, key string) (float64, error) {
+	val, ok := m[key]
+	if !ok || val == nil {
+		return 0, nil
 	}
-	if val, ok := m[key].(float32); ok {
-		return float64(val)
+	f, err := ToFloat64(val)
+	if err != nil {
+		return 0, fmt.Errorf("field %q: %w", key, err)
 	}
-	return 0
+	return f, nil
 }
 
 func getMap(m map[string]interface{}, key string) map[string]interface{} {
@@ -341,4 +291,35 @@ func getTime(m map[string]interface{}, key string) time.Time {
 // there is one dimension authority rather than a copy of the rule per file.
 func convertEmbeddingToFloat64(embedding []float32) []float64 {
 	return normalizeEmbedding(embedding)
+}
+
+// keyOfTable returns the key part of id when id names a record of table, in
+// the "table:key" form the storage layer hands out (the key optionally
+// wrapped in ⟨⟩ or backticks, as escaped record ids print). The second result
+// is false for anything else: a name, an id of another table, an empty key.
+//
+// Queries match the key with type::record('<table>', $key) rather than
+// casting the whole string with type::record($id). SurrealDB 4 refuses the
+// one-argument cast on any string that is not a well-formed record id (a
+// name, a key with a hyphen), and 3.x silently truncated such keys
+// ("x:john-doe" became x:john); the two-argument form takes the key verbatim
+// on both majors. Deciding "is this an id of that table" in Go keeps a name
+// from ever reaching type::record.
+func keyOfTable(id, table string) (string, bool) {
+	prefix := table + ":"
+	if !strings.HasPrefix(id, prefix) {
+		return "", false
+	}
+	key := strings.TrimPrefix(id, prefix)
+	switch {
+	case strings.HasPrefix(key, "⟨") && strings.HasSuffix(key, "⟩"):
+		key = strings.TrimSuffix(strings.TrimPrefix(key, "⟨"), "⟩")
+		key = strings.ReplaceAll(key, `\⟩`, "⟩")
+	case len(key) >= 2 && strings.HasPrefix(key, "`") && strings.HasSuffix(key, "`"):
+		key = key[1 : len(key)-1]
+	}
+	if key == "" {
+		return "", false
+	}
+	return key, true
 }

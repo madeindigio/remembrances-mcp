@@ -59,6 +59,22 @@ const livePredicate = scopePredicate + " AND valid_to = NONE"
 // build parameters are, and matches the EFC the indexes are built with.
 const knnEF = 150
 
+// knnCondition renders the KNN predicate on table.field against $param.
+//
+// The HNSW spelling `<|k,ef|>` is used only on a field migrations.VectorIndexes
+// declares an index for: SurrealDB 4 refuses it on a field without an HNSW
+// index ("needs an HNSW or DiskANN index"), and 3.3 silently returns no rows,
+// which is worse. Any other field gets the brute-force `<|k,COSINE|>` form,
+// which both majors run without an index.
+func knnCondition(table, field, param string, k int) string {
+	for _, vi := range migrations.VectorIndexes {
+		if vi.Table == table && vi.Field == field {
+			return fmt.Sprintf("%s <|%d,%d|> $%s", field, k, knnEF, param)
+		}
+	}
+	return fmt.Sprintf("%s <|%d,COSINE|> $%s", field, k, param)
+}
+
 // changeFeedSequence is the org-wide monotonic counter every write draws its
 // `version` from. A per-row counter would make (org_id, version) useless as a
 // feed order; a shared sequence makes it a total order and turns

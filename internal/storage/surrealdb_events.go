@@ -83,7 +83,10 @@ func (s *SurrealDBStorage) SaveEvent(ctx context.Context, userID, subject, conte
 		queryResult := (*result)[0]
 		if queryResult.Status == "OK" && len(queryResult.Result) > 0 {
 			rec := queryResult.Result[0]
-			eventID := extractRecordID(rec["id"])
+			eventID, err := RecordIDString(rec["id"])
+			if err != nil {
+				return "", time.Time{}, fmt.Errorf("failed to read the saved event id: %w", err)
+			}
 			createdAt := getTime(rec, "created_at")
 			if createdAt.IsZero() {
 				createdAt = time.Now()
@@ -243,9 +246,11 @@ func (s *SurrealDBStorage) parseEventResults(result *[]QueryResult) ([]EventSear
 		for _, rec := range qr.Result {
 			event := Event{}
 
-			if id, ok := rec["id"]; ok {
-				event.ID = fmt.Sprintf("%v", id)
+			id, err := RecordIDString(rec["id"])
+			if err != nil {
+				return nil, fmt.Errorf("event id: %w", err)
 			}
+			event.ID = id
 			if userID, ok := rec["user_id"].(string); ok {
 				event.UserID = userID
 			}
@@ -258,13 +263,15 @@ func (s *SurrealDBStorage) parseEventResults(result *[]QueryResult) ([]EventSear
 			if metadata, ok := rec["metadata"].(map[string]interface{}); ok {
 				event.Metadata = metadata
 			}
-			if createdAt, ok := rec["created_at"].(string); ok {
-				event.CreatedAt, _ = time.Parse(time.RFC3339Nano, createdAt)
-			}
+			// A string on the embedded (JSON) path, a time.Time on the remote one.
+			event.CreatedAt = getTime(rec, "created_at")
 
-			var relevance float64 = 1.0
-			if rel, ok := rec["relevance"].(float64); ok {
-				relevance = rel
+			// A search without a relevance column ranks every hit equally.
+			relevance := 1.0
+			if raw, ok := rec["relevance"]; ok && raw != nil {
+				if relevance, err = ToFloat64(raw); err != nil {
+					return nil, fmt.Errorf("event %s: relevance: %w", id, err)
+				}
 			}
 
 			results = append(results, EventSearchResult{
@@ -286,9 +293,13 @@ func (s *SurrealDBStorage) DeleteEvent(ctx context.Context, eventID, userID stri
 		return err
 	}
 
+	key, ok := keyOfTable(eventID, "events")
+	if !ok {
+		return fmt.Errorf("invalid event id %q: expected events:<key>", eventID)
+	}
 	query := fmt.Sprintf("UPDATE events SET %s %s", t.invalidateSet(),
-		t.where("id = type::record($id)"))
-	if _, err := s.query(ctx, query, t.params(map[string]interface{}{"id": eventID})); err != nil {
+		t.where("id = type::record('events', $id_key)"))
+	if _, err := s.query(ctx, query, t.params(map[string]interface{}{"id_key": key})); err != nil {
 		return fmt.Errorf("failed to delete event: %w", err)
 	}
 

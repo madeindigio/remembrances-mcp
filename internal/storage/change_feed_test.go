@@ -43,7 +43,10 @@ func TestATombstoneNamesTheClientsOwnRecord(t *testing.T) {
 			}
 			result := &[]QueryResult{{Status: "OK", Result: []map[string]interface{}{row}}}
 
-			changes := changesFromResult(result, "vector")
+			changes, err := changesFromResult(result, "vector")
+			if err != nil {
+				t.Fatal(err)
+			}
 			if len(changes) != 1 {
 				t.Fatalf("changes = %+v", changes)
 			}
@@ -64,7 +67,10 @@ func TestATombstoneNamesTheClientsOwnRecord(t *testing.T) {
 		result := &[]QueryResult{{Status: "OK", Result: []map[string]interface{}{
 			{"id": "vector_memories:two", "valid_to": "2026-09-06T00:00:00Z"},
 		}}}
-		changes := changesFromResult(result, "vector")
+		changes, err := changesFromResult(result, "vector")
+		if err != nil {
+			t.Fatal(err)
+		}
 		if len(changes) != 1 || changes[0].LocalID != "" {
 			t.Errorf("changes = %+v, want one entry with no local id", changes)
 		}
@@ -74,7 +80,10 @@ func TestATombstoneNamesTheClientsOwnRecord(t *testing.T) {
 		result := &[]QueryResult{{Status: "OK", Result: []map[string]interface{}{
 			{"id": "vector_memories:three", "source": map[string]interface{}{"local_id": "L-2"}},
 		}}}
-		changes := changesFromResult(result, "vector")
+		changes, err := changesFromResult(result, "vector")
+		if err != nil {
+			t.Fatal(err)
+		}
 		if len(changes) != 1 {
 			t.Fatalf("changes = %+v", changes)
 		}

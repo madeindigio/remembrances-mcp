@@ -24,7 +24,7 @@ func (s *SurrealDBStorage) ListUserIDs(ctx context.Context, table string) ([]str
 		return values, fmt.Errorf("unknown memory table %q", table)
 	}
 
-	query := fmt.Sprintf("SELECT array::distinct(user_id) AS user_ids FROM %s %s",
+	query := fmt.Sprintf("SELECT array::distinct(array::group(user_id)) AS user_ids FROM %s %s GROUP ALL",
 		table, t.where("user_id != NONE"))
 	result, err := s.query(ctx, query, t.params(nil))
 	if err != nil {
@@ -44,7 +44,7 @@ func (s *SurrealDBStorage) ListFactKeys(ctx context.Context, userID string) ([]s
 		return nil, err
 	}
 
-	query := fmt.Sprintf("SELECT array::distinct(key) AS keys FROM kv_memories %s", t.where())
+	query := fmt.Sprintf("SELECT array::distinct(array::group(key)) AS keys FROM kv_memories %s GROUP ALL", t.where())
 	result, err := s.query(ctx, query, t.params(nil))
 	if err != nil {
 		return nil, fmt.Errorf("failed to list fact keys: %w", err)
@@ -63,7 +63,7 @@ func (s *SurrealDBStorage) ListEntityIDs(ctx context.Context) ([]string, error) 
 	}
 
 	result, err := s.query(ctx,
-		fmt.Sprintf("SELECT array::distinct(id) AS ids FROM entities %s", t.where()), t.params(nil))
+		fmt.Sprintf("SELECT array::distinct(array::group(id)) AS ids FROM entities %s GROUP ALL", t.where()), t.params(nil))
 	if err != nil {
 		return nil, fmt.Errorf("failed to list entity ids: %w", err)
 	}
@@ -82,7 +82,7 @@ func (s *SurrealDBStorage) ListDocumentPaths(ctx context.Context) ([]string, err
 	}
 
 	result, err := s.query(ctx,
-		fmt.Sprintf("SELECT array::distinct(file_path) AS paths FROM knowledge_base %s", t.where()), t.params(nil))
+		fmt.Sprintf("SELECT array::distinct(array::group(file_path)) AS paths FROM knowledge_base %s GROUP ALL", t.where()), t.params(nil))
 	if err != nil {
 		return nil, fmt.Errorf("failed to list document paths: %w", err)
 	}
@@ -93,6 +93,8 @@ func (s *SurrealDBStorage) ListDocumentPaths(ctx context.Context) ([]string, err
 }
 
 // extractStringArray pulls a []string from a query result field, normalizing any value type.
+// The queries feeding it aggregate with GROUP ALL: array::distinct over a
+// per-row scalar is a type error as soon as one row matches.
 func extractStringArray(results *[]QueryResult, field string) []string {
 	values := []string{}
 	if results == nil || len(*results) == 0 {
@@ -113,13 +115,13 @@ func extractStringArray(results *[]QueryResult, field string) []string {
 	case []interface{}:
 		for _, item := range v {
 			if item != nil {
-				values = append(values, fmt.Sprint(item))
+				values = append(values, extractRecordID(item))
 			}
 		}
 	case []string:
 		values = append(values, v...)
 	default:
-		values = append(values, fmt.Sprint(v))
+		values = append(values, extractRecordID(v))
 	}
 
 	return values

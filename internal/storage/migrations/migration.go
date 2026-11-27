@@ -35,35 +35,25 @@ func NewMigrationBase(db *surrealdb.DB) *MigrationBase {
 
 // CheckTableExists checks if a table exists
 func (m *MigrationBase) CheckTableExists(ctx context.Context, tableName string) (bool, error) {
-	// The INFO FOR DB; command returns a QueryResult array. Use array-based unmarshalling.
-	result, err := surrealdb.Query[[]map[string]interface{}](ctx, m.db, `INFO FOR DB;`, nil)
+	// INFO FOR DB returns one object, not an array of rows: decoding it into
+	// a slice failed on every server, which made this report every table as
+	// missing.
+	result, err := surrealdb.Query[map[string]interface{}](ctx, m.db, `INFO FOR DB;`, nil)
 	if err != nil {
-		// If unmarshalling fails, it might be because the DB is empty or returning a different format
-		// In this case, assume the table doesn't exist and let the caller create it
-		slog.Debug("Failed to query DB info (likely empty database)", "error", err)
+		slog.Debug("Failed to query DB info", "error", err)
 		return false, nil
 	}
-
 	if result == nil || len(*result) == 0 {
 		return false, nil
 	}
-
-	// Get the QueryResult wrapper and its typed Result map
 	qr := (*result)[0]
-	if qr.Status != "OK" {
+	if qr.Status != "OK" || qr.Result == nil {
 		return false, nil
 	}
 
-	resMap := qr.Result
-	if len(resMap) == 0 {
-		return false, nil
-	}
-
-	// Extract the result data from the first element
-	resultData := resMap[0]
-
-	// Expect a "tables" key in the returned map
-	tablesRaw, ok := resultData["tables"]
+	// 3.x and 4.x both carry a "tables" object keyed by table name; 4.x adds
+	// keys (compatibility, extensions, types) this does not read.
+	tablesRaw, ok := qr.Result["tables"]
 	if !ok || tablesRaw == nil {
 		return false, nil
 	}

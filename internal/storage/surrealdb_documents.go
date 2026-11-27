@@ -83,7 +83,7 @@ func (s *SurrealDBStorage) SearchDocuments(ctx context.Context, queryEmbedding [
 		%s
 		ORDER BY similarity DESC
 		LIMIT %d
-	`, t.where(fmt.Sprintf("embedding <|%d,%d|> $query_embedding", limit, knnEF)), limit)
+	`, t.where(knnCondition("knowledge_base", "embedding", "query_embedding", limit)), limit)
 
 	result, err := s.query(ctx, query, t.params(map[string]interface{}{
 		"query_embedding": normalizeEmbedding(queryEmbedding),
@@ -141,16 +141,20 @@ func (s *SurrealDBStorage) GetDocument(ctx context.Context, filePath string) (*D
 		return nil, nil
 	}
 
-	return documentFromRow(queryResult.Result[0]), nil
+	return documentFromRow(queryResult.Result[0])
 }
 
 // documentFromRow decodes one knowledge_base row.
-func documentFromRow(row map[string]interface{}) *Document {
+func documentFromRow(row map[string]interface{}) (*Document, error) {
+	embedding, err := embeddingFromRow(row["embedding"])
+	if err != nil {
+		return nil, fmt.Errorf("document %v: embedding: %w", row["id"], err)
+	}
 	doc := &Document{
 		ID:        getString(row, "id"),
 		FilePath:  getString(row, "file_path"),
 		Content:   getString(row, "content"),
-		Embedding: embeddingFromRow(row["embedding"]),
+		Embedding: embedding,
 		Metadata:  getMap(row, "metadata"),
 		CreatedAt: getTime(row, "created_at"),
 		UpdatedAt: getTime(row, "updated_at"),
@@ -158,25 +162,26 @@ func documentFromRow(row map[string]interface{}) *Document {
 	if uid := getString(row, "user_id"); uid != "" {
 		doc.UserID = &uid
 	}
-	return doc
+	return doc, nil
 }
 
-// embeddingFromRow converts a decoded SurrealDB float array back to []float32.
-func embeddingFromRow(raw interface{}) []float32 {
+// embeddingFromRow converts a decoded SurrealDB number array back to
+// []float32. An absent embedding is nil; an element that is not a number is
+// an error rather than a silent 0 in the vector.
+func embeddingFromRow(raw interface{}) ([]float32, error) {
 	slice, ok := raw.([]interface{})
 	if !ok {
-		return nil
+		return nil, nil
 	}
 	out := make([]float32, len(slice))
 	for i, v := range slice {
-		switch f := v.(type) {
-		case float64:
-			out[i] = float32(f)
-		case float32:
-			out[i] = f
+		f, err := ToFloat64(v)
+		if err != nil {
+			return nil, fmt.Errorf("element %d: %w", i, err)
 		}
+		out[i] = float32(f)
 	}
-	return out
+	return out, nil
 }
 
 func (s *SurrealDBStorage) parseDocumentResults(result *[]QueryResult) ([]DocumentResult, error) {
@@ -186,9 +191,16 @@ func (s *SurrealDBStorage) parseDocumentResults(result *[]QueryResult) ([]Docume
 		queryResult := (*result)[0]
 		if queryResult.Status == "OK" && queryResult.Result != nil {
 			for _, itemMap := range queryResult.Result {
-				similarity := getFloat64(itemMap, "similarity")
+				similarity, err := getFloat64(itemMap, "similarity")
+				if err != nil {
+					return nil, err
+				}
+				doc, err := documentFromRow(itemMap)
+				if err != nil {
+					return nil, err
+				}
 				results = append(results, DocumentResult{
-					Document:   documentFromRow(itemMap),
+					Document:   doc,
 					Similarity: similarity,
 					Score:      similarity,
 				})

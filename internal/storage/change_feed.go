@@ -195,7 +195,11 @@ func (s *SurrealDBStorage) ListChanges(ctx context.Context, scope, since string,
 			}
 			return nil, "", fmt.Errorf("failed to read the change feed of %s: %w", tbl.Table, err)
 		}
-		all = append(all, changesFromResult(result, tbl.Kind)...)
+		changes, err := changesFromResult(result, tbl.Kind)
+		if err != nil {
+			return nil, "", fmt.Errorf("failed to decode the change feed of %s: %w", tbl.Table, err)
+		}
+		all = append(all, changes...)
 	}
 
 	// Each table was ordered and bounded on its own; the merge restores the
@@ -222,14 +226,17 @@ func (s *SurrealDBStorage) ListChanges(ctx context.Context, scope, since string,
 	return all, next, nil
 }
 
-// changesFromResult converts one table's rows into feed entries.
-func changesFromResult(result *[]QueryResult, kind string) []Change {
+// changesFromResult converts one table's rows into feed entries. A row whose
+// id, scope or version cannot be decoded is an error: the feed is a sync
+// protocol, and an entry with an empty id or a zero version would corrupt the
+// client's cursor instead of failing.
+func changesFromResult(result *[]QueryResult, kind string) ([]Change, error) {
 	if result == nil || len(*result) == 0 {
-		return nil
+		return nil, nil
 	}
 	qr := (*result)[0]
 	if qr.Status != "OK" {
-		return nil
+		return nil, nil
 	}
 
 	out := make([]Change, 0, len(qr.Result))
@@ -237,11 +244,28 @@ func changesFromResult(result *[]QueryResult, kind string) []Change {
 		validTo := getTime(row, "valid_to")
 		deleted := !validTo.IsZero()
 
+		id, err := RecordIDString(row["id"])
+		if err != nil {
+			return nil, err
+		}
+		scope, err := RecordIDString(row["scope"])
+		if err != nil {
+			return nil, fmt.Errorf("row %s: scope: %w", id, err)
+		}
+		// version is DEFINE FIELD ... TYPE int DEFAULT 0, so only a row
+		// written before v13 lacks it.
+		var version int64
+		if raw, ok := row["version"]; ok && raw != nil {
+			if version, err = ToInt64(raw); err != nil {
+				return nil, fmt.Errorf("row %s: version: %w", id, err)
+			}
+		}
+
 		change := Change{
-			ID:        extractRecordID(row["id"]),
+			ID:        id,
 			Kind:      kind,
-			Scope:     extractRecordID(row["scope"]),
-			Version:   int64(convertToInt(row["version"])),
+			Scope:     scope,
+			Version:   version,
 			UpdatedAt: getTime(row, "updated_at"),
 			Deleted:   deleted,
 			LocalID:   localIDOfRow(row),
@@ -258,7 +282,7 @@ func changesFromResult(result *[]QueryResult, kind string) []Change {
 		}
 		out = append(out, change)
 	}
-	return out
+	return out, nil
 }
 
 // localIDOfRow recovers the pushing client's own record id from a stored row.

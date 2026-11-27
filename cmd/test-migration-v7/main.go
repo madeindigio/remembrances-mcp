@@ -50,7 +50,7 @@ func main() {
 		version := result[0]["version"]
 		fmt.Printf("✓ Current schema version: %v\n\n", version)
 
-		if v, ok := version.(float64); ok && v >= 7 {
+		if v, err := storage.ToInt64(version); err == nil && v >= 7 {
 			fmt.Println("✅ Migration V7 has been applied successfully!")
 		} else {
 			fmt.Printf("⚠️  Still at version %v\n", version)
