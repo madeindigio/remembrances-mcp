@@ -649,6 +649,11 @@ var errNotCommitted = errors.New("the write was not committed")
 // confirm checks that a record exists. Every multi-statement write here is
 // confirmed this way, because the embedded engine wrapper reports success for
 // a transaction the engine cancelled.
+//
+// Known bug: the embedded wrapper drops THROW inside BEGIN..COMMIT, see
+// feat/surrealdb-4 in surrealdb-embedded. Keep this read-back until that fix
+// ships in the prebuilt library, and keep it afterwards for remote engines
+// that report a cancelled transaction ambiguously.
 func (s *Service) confirm(ctx context.Context, rec string) error {
 	rows, err := s.db.Query(ctx, `SELECT id FROM type::record($rec);`, map[string]interface{}{"rec": rec})
 	if err != nil {
