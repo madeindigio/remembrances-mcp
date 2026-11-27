@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+	"github.com/madeindigio/remembrances-mcp/v2/internal/pathguard"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/treesitter"
 )
@@ -298,6 +299,12 @@ func (w *CodeWatcher) ScanOutdatedFiles(ctx context.Context) ([]OutdatedFile, er
 
 		// Check if it's a code file
 		if !w.isCodeFile(path) {
+			return nil
+		}
+
+		// Hashing a symlink reads its target: one that escapes the root is
+		// not a file of this project.
+		if d.Type()&os.ModeSymlink != 0 && !pathguard.ContainedTarget(w.rootPath, path) {
 			return nil
 		}
 

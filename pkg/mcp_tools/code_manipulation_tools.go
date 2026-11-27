@@ -9,10 +9,10 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/ThinkInAIXYZ/go-mcp/protocol"
+	"github.com/madeindigio/remembrances-mcp/v2/internal/pathguard"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/treesitter"
 )
@@ -179,6 +179,14 @@ func (cmtm *CodeManipulationToolManager) resolveSymbol(ctx context.Context, proj
 		return nil, fmt.Errorf("project not found: %s", projectID)
 	}
 
+	// The stored file_path is joined to the project root only if it stays
+	// inside it, and the file is reached through no symlink: this path is
+	// about to be rewritten.
+	absPath, err := pathguard.WritePath(project.RootPath, sym.FilePath)
+	if err != nil {
+		return nil, fmt.Errorf("symbol file cannot be edited: %w", err)
+	}
+
 	return &symbolInfo{
 		ID:           sym.ID,
 		ProjectID:    projectID,
@@ -189,7 +197,7 @@ func (cmtm *CodeManipulationToolManager) resolveSymbol(ctx context.Context, proj
 		StartLine:    sym.StartLine,
 		EndLine:      sym.EndLine,
 		Language:     sym.Language,
-		AbsolutePath: filepath.Join(project.RootPath, sym.FilePath),
+		AbsolutePath: absPath,
 	}, nil
 }
 

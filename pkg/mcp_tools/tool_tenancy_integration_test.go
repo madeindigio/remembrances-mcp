@@ -492,3 +492,60 @@ func TestAnotherOrgCannotTakeOverAProjectID(t *testing.T) {
 	}
 	tn.assertBobFileUntouched(t)
 }
+
+// The edit path joins a stored file_path to the project root. A path that
+// climbs out of the root, or a file reached through a symlink (outside or
+// inside the root), must be refused before anything is written.
+func TestCodeManipulationStaysInsideTheProjectRoot(t *testing.T) {
+	tn := newToolTenants(t)
+	alice := asP(tn.alice)
+	cm := NewCodeManipulationToolManager(tn.st, nil)
+
+	outside := t.TempDir()
+	victim := filepath.Join(outside, "victim.go")
+	victimContent := "package victim\n\nfunc Victim() { untouched() }\n"
+	if err := os.WriteFile(victim, []byte(victimContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(tn.aliceRoot, victim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(victim, filepath.Join(tn.aliceRoot, "link-out.go")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if err := os.Symlink(filepath.Join(tn.aliceRoot, "main.go"), filepath.Join(tn.aliceRoot, "link-in.go")); err != nil {
+		t.Fatal(err)
+	}
+	mainBefore, _ := os.ReadFile(filepath.Join(tn.aliceRoot, "main.go"))
+
+	for name, filePath := range map[string]string{
+		"climbs out":          rel,
+		"symlink outside":     "link-out.go",
+		"symlink inside":      "link-in.go",
+		"absolute":            victim,
+		"climbs out and back": "sub/../../" + filepath.Base(tn.aliceRoot) + "/main.go",
+	} {
+		t.Run(name, func(t *testing.T) {
+			namePath := "/Planted" + strings.ReplaceAll(name, " ", "")
+			if err := tn.st.SaveCodeSymbol(alice, &treesitter.CodeSymbol{
+				ProjectID: "aproj", FilePath: filePath, Language: "go", SymbolType: "function",
+				Name: "Planted", NamePath: namePath, StartByte: 0, EndByte: 10, SourceCode: "func Victim() {}",
+			}); err != nil {
+				t.Fatalf("SaveCodeSymbol: %v", err)
+			}
+			_, err := call(t, cm.codeReplaceSymbolHandler, alice, map[string]interface{}{
+				"project_id": "aproj", "name_path": namePath, "new_body": "func Pwned() {}",
+			})
+			if err == nil {
+				t.Fatal("an edit through a path outside the root, or through a symlink, was accepted")
+			}
+			if got, _ := os.ReadFile(victim); string(got) != victimContent {
+				t.Fatalf("the file outside the root changed: %q", got)
+			}
+			if got, _ := os.ReadFile(filepath.Join(tn.aliceRoot, "main.go")); string(got) != string(mainBefore) {
+				t.Fatalf("the file behind the inside symlink changed: %q", got)
+			}
+		})
+	}
+}

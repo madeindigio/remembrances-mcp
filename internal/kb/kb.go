@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+	"github.com/madeindigio/remembrances-mcp/v2/internal/pathguard"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/embedder"
 )
@@ -208,6 +209,15 @@ func (w *Watcher) processFile(ctx context.Context, fullPath string) {
 
 	startTime := time.Now()
 	slog.Debug("processing kb file", "file", rel)
+
+	// The event names a path under the knowledge base; a symlink there is
+	// followed only to a target inside it.
+	if resolved, err := pathguard.ReadPath(w.path, rel); err != nil {
+		slog.Warn("skipping kb file outside the knowledge base", "file", rel)
+		return
+	} else {
+		fullPath = resolved
+	}
 
 	// Get file info to check modification time
 	fileInfo, err := os.Stat(fullPath)

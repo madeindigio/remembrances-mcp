@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/madeindigio/remembrances-mcp/v2/internal/pathguard"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/embedder"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/treesitter"
@@ -340,7 +341,13 @@ func (idx *Indexer) ReindexFile(ctx context.Context, projectID, filePath string)
 		return fmt.Errorf("project not found: %s", projectID)
 	}
 
-	absPath := filepath.Join(project.RootPath, filePath)
+	// The path is caller-supplied (code_reindex_file) or comes from the
+	// watcher; either way it must stay inside the project root, and a
+	// symlink may only be followed to a target inside it.
+	absPath, err := pathguard.ReadPath(project.RootPath, filePath)
+	if err != nil {
+		return fmt.Errorf("file not found: %w", err)
+	}
 
 	// Check file exists
 	info, err := os.Stat(absPath)

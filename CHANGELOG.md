@@ -141,6 +141,19 @@
   - `SaveCodeFile`, `SaveCodeSymbol(s)` and `SaveCodeChunk(s)` resolve the
     project under the caller's tenancy before writing and refuse the same
     way, so nothing can be written under a foreign `project_id`
+* **mcp:** File paths can no longer reach outside a project root or the
+  knowledge base directory (ALCH-T-0104)
+  - `code_reindex_file`, the code editing tools and the `kb_*` tools joined a
+    caller-supplied or stored path to the root as given, so `../`, an
+    absolute path or a symlink read or rewrote files anywhere the server
+    could
+  - every such join now goes through `internal/pathguard`: absolute paths
+    and any `..` component are refused, the resolved target must stay inside
+    the resolved root, reads follow a symlink only to a target inside it,
+    and writes (the code editing tools, `kb_add_document`,
+    `kb_delete_document`) go through no symlink at all
+  - the indexer's scanner, the code watcher and the knowledge base watcher
+    skip a symlink whose target leaves the root
 * **transport:** `/health` answered 200 to every method, including POST and
   DELETE. It answers GET and replies 405 with an `Allow` header otherwise.
 
