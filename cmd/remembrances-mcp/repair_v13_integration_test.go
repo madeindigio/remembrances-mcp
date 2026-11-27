@@ -147,7 +147,7 @@ func TestRepairV13Subcommand(t *testing.T) {
 		if !storage.V13RepairNeeded() || storage.DegradedReason() != storage.DegradedV13RepairNeeded {
 			t.Errorf("startup must report v13-repair-needed, got %q", storage.DegradedReason())
 		}
-		const notice = "7 hidden memories need manual attention: run remembrances-mcp repair-v13 --dry-run"
+		const notice = "7 hidden rows found from an older version: run remembrances-mcp repair-v13 --dry-run"
 		if got := storage.StartupNotice(); got != notice {
 			t.Errorf("startup notice = %q, want %q", got, notice)
 		}

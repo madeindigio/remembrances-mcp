@@ -1365,7 +1365,7 @@ func TestAQuarantineOnlyStoreIsStillReported(t *testing.T) {
 		t.Errorf("expected %q, got %q", DegradedV13RepairNeeded, got)
 	}
 	notice := StartupNotice()
-	if notice != "3 hidden memories need manual attention: run remembrances-mcp repair-v13 --dry-run" {
+	if notice != "3 hidden rows found from an older version: run remembrances-mcp repair-v13 --dry-run (3 need manual attention)" {
 		t.Errorf("unexpected notice %q", notice)
 	}
 	if strings.Contains(notice, "alice") {

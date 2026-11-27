@@ -60,8 +60,9 @@
     first 5000 per user and table (and every legacy memory on the remote
     SurrealDB backend, where row counts read as zero) kept no org or scope and
     every tenancy filter hid them. They were never deleted
-  - **what to do after upgrading:** if the server prints "N hidden memories
-    need manual attention: run remembrances-mcp repair-v13 --dry-run" (it
+  - **what to do after upgrading:** if the server prints "N hidden rows found
+    from an older version: run remembrances-mcp repair-v13 --dry-run" (with
+    " (Q need manual attention)" when some belong to quarantined labels) (it
     also appears in the MCP server instructions, and `/health` reports
     `{"status":"degraded: v13-repair-needed"}` with HTTP 200), stop every
     server that writes to the datastore (embedded or remote; a repair with

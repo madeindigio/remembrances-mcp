@@ -71,8 +71,11 @@ When this happens the server says so at startup, on stderr and at the end of
 the MCP server instructions, with the number of rows:
 
 ```
-N hidden memories need manual attention: run remembrances-mcp repair-v13 --dry-run
+N hidden rows found from an older version: run remembrances-mcp repair-v13 --dry-run
 ```
+
+followed by " (Q need manual attention)" when Q of them belong to quarantined
+labels, which the repair leaves alone.
 
 and `GET /health` answers `{"status":"degraded: v13-repair-needed"}` (HTTP
 200). Startup does not change any data, and what the server writes never

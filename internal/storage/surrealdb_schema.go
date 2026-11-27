@@ -109,11 +109,13 @@ func ClearDegraded() {
 	defer degradedMu.Unlock()
 	degradedCodes = map[string]bool{}
 	v13HiddenCount.Store(0)
+	v13QuarantinedCount.Store(0)
 }
 
 // v13HiddenCount is what startup's detection counted: the rows the repair
-// would recover plus the quarantined rows it would leave for an operator.
-var v13HiddenCount atomic.Int64
+// would recover plus the quarantined rows it would leave for an operator;
+// v13QuarantinedCount is the quarantined part.
+var v13HiddenCount, v13QuarantinedCount atomic.Int64
 
 // StartupNotice is the one line an operator sees when startup found the v13
 // repair owed, or could not check: on stderr and at the end of the MCP server
@@ -127,7 +129,11 @@ func StartupNotice() string {
 	case failed:
 		return "Could not check for hidden memories; see the log"
 	case needed && v13HiddenCount.Load() > 0:
-		return fmt.Sprintf("%d hidden memories need manual attention: run remembrances-mcp repair-v13 --dry-run", v13HiddenCount.Load())
+		notice := fmt.Sprintf("%d hidden rows found from an older version: run remembrances-mcp repair-v13 --dry-run", v13HiddenCount.Load())
+		if q := v13QuarantinedCount.Load(); q > 0 {
+			notice += fmt.Sprintf(" (%d need manual attention)", q)
+		}
+		return notice
 	case needed:
 		return "The v13 memory repair has unfinished steps: run remembrances-mcp repair-v13 --dry-run"
 	}
@@ -153,11 +159,13 @@ func (s *SurrealDBStorage) detectV13RepairAtStartup(ctx context.Context) {
 	if !plan.Needed() {
 		return
 	}
-	hidden := plan.Total()
+	quarantined := 0
 	for _, n := range plan.Quarantined {
-		hidden += n
+		quarantined += n
 	}
+	hidden := plan.Total() + quarantined
 	v13HiddenCount.Store(int64(hidden))
+	v13QuarantinedCount.Store(int64(quarantined))
 	MarkDegraded(DegradedV13RepairNeeded)
 	slog.Warn("memories from an older version are hidden; run remembrances-mcp repair-v13 --dry-run",
 		"hidden_rows", hidden, "recoverable_rows", plan.Total(), "quarantined_labels", len(plan.Quarantined),
