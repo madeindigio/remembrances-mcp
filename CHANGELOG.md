@@ -154,6 +154,17 @@
     `kb_delete_document`) go through no symlink at all
   - the indexer's scanner, the code watcher and the knowledge base watcher
     skip a symlink whose target leaves the root
+* **mcp:** In multi-tenant mode (`require-principal` on) the code tools work
+  only inside the operator's `code-tools-roots` (ALCH-T-0104)
+  - `code_index_project`, `code_reindex_file`, the watch tools and the code
+    editing tools accept a project root only inside one of the configured
+    absolute directories, after resolving symlinks; anything else gets one
+    generic "project root is not allowed", whether or not the path exists
+  - with no roots configured those tools answer "code tools are disabled in
+    multi-tenant mode; set code-tools-roots"
+  - new option `code-tools-roots` (`--code-tools-roots`,
+    `GOMEM_CODE_TOOLS_ROOTS`, comma-separated, or a YAML list); default
+    empty. Local mode is unchanged
 * **transport:** `/health` answered 200 to every method, including POST and
   DELETE. It answers GET and replies 405 with an `Allow` header otherwise.
 

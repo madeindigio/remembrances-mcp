@@ -109,6 +109,11 @@ func (jm *JobManager) SubmitJob(ctx context.Context, projectPath, projectName st
 	if _, ok := principal.FromContext(ctx); !ok && storage.RequirePrincipal() {
 		return nil, fmt.Errorf("%w: an indexing job needs the identity of whoever submits it", storage.ErrNoPrincipal)
 	}
+	// Refused here, synchronously, so the caller gets the answer rather than
+	// a failed job; IndexProject checks again.
+	if err := CheckCodeToolsRoot(projectPath); err != nil {
+		return nil, err
+	}
 
 	// Generate job ID
 	jobID := fmt.Sprintf("job_%d", time.Now().UnixNano())

@@ -192,6 +192,27 @@ Remembrances-MCP includes a powerful **Code Indexing System** that uses Tree-sit
 | **Search** | `code_semantic_search`, `code_find_symbol`, `code_find_references`, `code_find_implementations`, `code_get_call_hierarchy`, `code_hybrid_search` |
 | **Manipulation** | `code_rename_symbol`, `code_get_symbol_body`, `code_replace_symbol_body`, `code_insert_symbol` |
 
+### Code tools in multi-tenant mode
+
+The code tools work on directories of the server's own disk. In local mode
+(`--require-principal` off, the stdio default) any directory can be indexed,
+watched and edited, as before. In multi-tenant mode (`--require-principal`
+on) a project root is accepted only inside one of the operator's
+`code-tools-roots`, after resolving symlinks:
+
+```bash
+remembrances-mcp --require-principal --code-tools-roots /srv/code,/home/shared/src
+# or GOMEM_CODE_TOOLS_ROOTS=/srv/code,/home/shared/src
+```
+
+This applies to `code_index_project`, `code_reindex_file`, the watch tools
+and the code editing tools. A root outside the list gets one generic refusal,
+whether or not the path exists. With no roots configured those tools answer
+"code tools are disabled in multi-tenant mode; set code-tools-roots".
+
+File paths inside a project are always confined to its root: absolute paths
+and `..` are refused, and the editing tools never write through a symlink.
+
 ### Supported Languages
 
 Go, TypeScript, JavaScript, TSX, Python, Rust, Java, Kotlin, Swift, C, C++, Objective-C, PHP, Ruby, C#, Scala, Bash, YAML
@@ -274,6 +295,8 @@ If no configuration file is found, the server will use environment variables and
 - `--openai-url`: OpenAI base URL (default: https://api.openai.com/v1)
 - `--openai-model`: OpenAI model for embeddings (default: text-embedding-3-large)
 
+- `--code-tools-roots`: Comma-separated absolute directories code projects may live under when `--require-principal` is on. Empty (the default) disables the code indexing, watch and edit tools in that mode; ignored in local mode. Can also be set via `GOMEM_CODE_TOOLS_ROOTS`.
+
 - `--surrealdb-start-cmd`: Optional command to start an external SurrealDB instance when an initial connection cannot be established. Can also be set via `GOMEM_SURREALDB_START_CMD`.
 
 ### Environment Variables
@@ -306,6 +329,7 @@ All flags can be set via environment variables prefixed with `GOMEM_` and dashes
 - `GOMEM_CODE_GGUF_MODEL_PATH` - GGUF model for code embeddings
 - `GOMEM_CODE_OLLAMA_MODEL` - Ollama model for code embeddings
 - `GOMEM_CODE_OPENAI_MODEL` - OpenAI model for code embeddings
+- `GOMEM_CODE_TOOLS_ROOTS` - comma-separated absolute directories for the code tools in multi-tenant mode
 
 Additionally, there is an optional environment variable/flag to help auto-start a local SurrealDB when the server cannot connect at startup:
 

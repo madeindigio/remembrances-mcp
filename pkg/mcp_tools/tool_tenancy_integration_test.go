@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ThinkInAIXYZ/go-mcp/protocol"
+	"github.com/madeindigio/remembrances-mcp/v2/internal/indexer"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/principal"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/treesitter"
@@ -603,4 +604,43 @@ func TestCodeManipulationRunsAsTheResolvedPrincipal(t *testing.T) {
 		t.Fatalf("the context principal (org b) was overridden by the resolver (%v)", err)
 	}
 	tn.assertBobFileUntouched(t)
+}
+
+// In multi-tenant mode the editing tools work only on projects inside
+// code-tools-roots, and not at all without them; local mode is unchanged.
+func TestCodeManipulationHonoursCodeToolsRoots(t *testing.T) {
+	tn := newToolTenants(t)
+	cm := NewCodeManipulationToolManager(tn.st, nil)
+	alice := asP(tn.alice)
+	editTo := func(body string) error {
+		_, err := call(t, cm.codeReplaceSymbolHandler, alice, map[string]interface{}{
+			"project_id": "aproj", "name_path": "/Mine", "relative_path": "main.go", "new_body": body,
+		})
+		return err
+	}
+	mainGo := filepath.Join(tn.aliceRoot, "main.go")
+	has := func(s string) bool { got, _ := os.ReadFile(mainGo); return strings.Contains(string(got), s) }
+
+	prevRequire, prevRoots := storage.RequirePrincipal(), indexer.CodeToolsRoots()
+	t.Cleanup(func() { storage.SetRequirePrincipal(prevRequire); indexer.SetCodeToolsRoots(prevRoots) })
+	storage.SetRequirePrincipal(true)
+
+	indexer.SetCodeToolsRoots(nil)
+	if err := editTo("func Mine() { a() }"); !errors.Is(err, indexer.ErrCodeToolsDisabled) || has("a()") {
+		t.Fatalf("with no roots in multi-tenant mode the edit returned %v", err)
+	}
+	indexer.SetCodeToolsRoots([]string{tn.bobRoot})
+	if err := editTo("func Mine() { b() }"); !errors.Is(err, indexer.ErrProjectRootNotAllowed) || has("b()") {
+		t.Fatalf("a project outside the roots was edited (%v)", err)
+	}
+	indexer.SetCodeToolsRoots([]string{filepath.Dir(tn.aliceRoot)})
+	if err := editTo("func Mine() { c() }"); err != nil || !has("c()") {
+		t.Fatalf("a project inside the roots could not be edited: %v", err)
+	}
+
+	storage.SetRequirePrincipal(false)
+	indexer.SetCodeToolsRoots(nil)
+	if err := editTo("func Mine() { d() }"); err != nil || !has("d()") {
+		t.Fatalf("local mode refused the edit: %v", err)
+	}
 }

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/ThinkInAIXYZ/go-mcp/protocol"
+	"github.com/madeindigio/remembrances-mcp/v2/internal/indexer"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/pathguard"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/treesitter"
@@ -189,6 +190,12 @@ func (cmtm *CodeManipulationToolManager) resolveSymbol(ctx context.Context, proj
 	}
 	if project == nil {
 		return nil, fmt.Errorf("project not found: %s", projectID)
+	}
+
+	// In multi-tenant mode the project root itself must be inside one of
+	// the operator's code-tools-roots.
+	if err := indexer.CheckCodeToolsRoot(project.RootPath); err != nil {
+		return nil, err
 	}
 
 	// The stored file_path is joined to the project root only if it stays

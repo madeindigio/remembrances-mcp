@@ -124,12 +124,23 @@ func (s *scopedStorage) GetIndexingJob(ctx context.Context, jobID string) (*stor
 }
 
 // requirePrincipalOn turns the fail-closed switch on for one test, which is
-// the state a commercial build runs in.
+// the state a commercial build runs in. Multi-tenant mode also needs
+// code-tools-roots for the code tools to run at all; the system temporary
+// directory, where every test's t.TempDir() lives, is allowed.
 func requirePrincipalOn(t *testing.T) {
 	t.Helper()
 	previous := storage.RequirePrincipal()
 	storage.SetRequirePrincipal(true)
 	t.Cleanup(func() { storage.SetRequirePrincipal(previous) })
+	withCodeToolsRoots(t, os.TempDir())
+}
+
+// withCodeToolsRoots installs code-tools-roots for one test.
+func withCodeToolsRoots(t *testing.T, roots ...string) {
+	t.Helper()
+	previous := CodeToolsRoots()
+	SetCodeToolsRoots(roots)
+	t.Cleanup(func() { SetCodeToolsRoots(previous) })
 }
 
 func testPrincipal() *principal.Principal {

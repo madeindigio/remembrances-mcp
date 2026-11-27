@@ -36,11 +36,11 @@ func TestJobsAreVisibleToTheirOrgOnly(t *testing.T) {
 	alice := principal.NewContext(context.Background(), testPrincipal())
 	bob := principal.NewContext(context.Background(), otherOrgPrincipal())
 
-	aliceJob, err := jm.SubmitJob(alice, "/srv/alice", "alice")
+	aliceJob, err := jm.SubmitJob(alice, t.TempDir(), "alice")
 	if err != nil {
 		t.Fatalf("SubmitJob: %v", err)
 	}
-	bobJob, err := jm.SubmitJob(bob, "/srv/bob", "bob")
+	bobJob, err := jm.SubmitJob(bob, t.TempDir(), "bob")
 	if err != nil {
 		t.Fatalf("SubmitJob: %v", err)
 	}
@@ -71,7 +71,7 @@ func TestJobsAreVisibleToTheirOrgOnly(t *testing.T) {
 func TestGetJobStatusCopiesUnderTheLock(t *testing.T) {
 	jm, _ := idleJobManager(t)
 	ctx := principal.NewContext(context.Background(), testPrincipal())
-	job, err := jm.SubmitJob(ctx, "/srv/alice", "alice")
+	job, err := jm.SubmitJob(ctx, t.TempDir(), "alice")
 	if err != nil {
 		t.Fatalf("SubmitJob: %v", err)
 	}

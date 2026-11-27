@@ -132,6 +132,10 @@ func (wm *WatcherManager) ActivateProject(ctx context.Context, projectID string)
 		}
 	}
 
+	if err := CheckCodeToolsRoot(project.RootPath); err != nil {
+		return 0, "", err
+	}
+
 	// Check if project is properly indexed (not pending or failed)
 	if project.IndexingStatus == "pending" || project.IndexingStatus == "failed" {
 		return 0, "", fmt.Errorf("project is not properly indexed (status: %s)", project.IndexingStatus)

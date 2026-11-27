@@ -253,6 +253,9 @@ func Main() {
 	// supplies one; without it those calls have no principal and, with
 	// require_principal on, fail closed rather than borrowing an identity.
 	storage.SetRequirePrincipal(cfg.RequirePrincipal)
+	// In multi-tenant mode the code tools only work under these roots, and
+	// not at all without them (see indexer.CheckCodeToolsRoot).
+	indexer.SetCodeToolsRoots(cfg.GetCodeToolsRoots())
 	if !cfg.MCPStreamableHTTP && !cfg.SSE {
 		mcp_tools.SetDefaultPrincipalResolver(func(context.Context, *protocol.CallToolRequest) (*principal.Principal, error) {
 			return storage.LocalPrincipal(), nil
@@ -260,7 +263,8 @@ func Main() {
 	}
 	slog.Info("Tenancy configured",
 		"require_principal", storage.RequirePrincipal(),
-		"tool_principal_resolver", mcp_tools.DefaultPrincipalResolver() != nil)
+		"tool_principal_resolver", mcp_tools.DefaultPrincipalResolver() != nil,
+		"code_tools_roots", len(indexer.CodeToolsRoots()))
 	// RM-10's notice, where the operator of a legacy deployment actually meets
 	// it. Silent once the deployment is on the supported line.
 	if notice := storage.LegacyLineNotice(); notice != "" {
