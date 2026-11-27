@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -74,5 +76,26 @@ func TestRepairFailuresPrintAFixedCodeUnlessVerbose(t *testing.T) {
 	}
 	if !strings.Contains(loud.String(), "legacy_alice") {
 		t.Errorf("--verbose must print the full error, got %q", loud.String())
+	}
+}
+
+// TestRepairV13RefusesAMissingEmbeddedStore asserts a dry run (or a repair)
+// against a --db-path that holds no datastore refuses before opening it, so
+// it never creates one.
+func TestRepairV13RefusesAMissingEmbeddedStore(t *testing.T) {
+	path := t.TempDir() + "/does-not-exist.db"
+	for _, args := range [][]string{
+		{"--db-path", path, "--dry-run"},
+		{"--db-path", "surrealkv://" + path, "--dry-run"},
+		{"--db-path", path, "--yes"},
+	} {
+		var out, errOut bytes.Buffer
+		code := runRepairV13(context.Background(), args, strings.NewReader(""), &out, &errOut)
+		if code != 1 || !strings.Contains(errOut.String(), "no datastore at "+path) {
+			t.Errorf("%v: expected exit 1 and \"no datastore at\", got %d %q", args, code, errOut.String())
+		}
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("%v: a store was created at %s", args, path)
+		}
 	}
 }

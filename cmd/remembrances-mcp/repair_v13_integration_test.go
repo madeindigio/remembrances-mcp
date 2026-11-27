@@ -223,3 +223,21 @@ func TestRepairV13Subcommand(t *testing.T) {
 		t.Errorf("a second run must find nothing to do, got %d:\n%s", code, out)
 	}
 }
+
+// TestRepairV13ReportsAStoreInUse holds an embedded store open, as a running
+// server does, and asserts the subcommand exits 2 saying it is in use.
+func TestRepairV13ReportsAStoreInUse(t *testing.T) {
+	if os.Getenv("SURREALDB_URL") != "" {
+		t.Skip("the one-process lock is a property of the embedded store")
+	}
+	target := newRepairTarget(t)
+	target.with(t, func(st *storage.SurrealDBStorage) {
+		if err := st.InitializeSchema(context.Background()); err != nil {
+			t.Fatalf("migration failed: %v", err)
+		}
+		code, _, errOut := runRepair(t, target, "", "--dry-run")
+		if code != 2 || !strings.Contains(errOut, "is in use (is the server running?)") {
+			t.Errorf("expected exit 2 and the in-use message, got %d %q", code, errOut)
+		}
+	})
+}

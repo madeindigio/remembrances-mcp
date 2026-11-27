@@ -34,10 +34,15 @@ given them: personal to their old user_id, or org-wide when they had none.
   --verbose   on failure, print the full error, which can name legacy
               labels, orgs and record ids
 
-Run it with the server stopped when the datastore is embedded: the embedded
-store allows one process at a time. It can be interrupted and run again; it
-resumes where it stopped. Exit codes: 0 done (or nothing to do), 1 failed or
-refused, 2 another process is repairing (retry later) or bad flags.
+Stop every server that writes to this datastore first, embedded or remote:
+a repair while servers are running is not supported. An embedded store also
+allows one process at a time, so it cannot even be opened while a server
+holds it. The repair can be interrupted and run again; it resumes where it
+stopped.
+
+Exit codes: 0 done (or nothing to do); 1 failed, refused, or no datastore at
+--db-path; 2 the datastore is in use (is the server running?), another
+process is repairing (retry later), or bad flags.
 
 Flags:
 `
@@ -72,6 +77,16 @@ func runRepairV13(ctx context.Context, args []string, stdin io.Reader, out, errO
 		fmt.Fprintln(errOut, "either --db-path or --surrealdb-url must be provided")
 		return repairExitBusy
 	}
+	// A dry run must never create a store, and a repair must not run against
+	// a path that holds none: refuse a missing embedded path before opening.
+	if *url == "" {
+		if p, ok := embeddedStorePath(*dbPath); ok {
+			if _, err := os.Stat(p); err != nil {
+				fmt.Fprintf(errOut, "no datastore at %s\n", p)
+				return repairExitFailed
+			}
+		}
+	}
 	storage.SetEmbeddingDimension(*dimension)
 
 	st := storage.NewSurrealDBStorage(&storage.ConnectionConfig{
@@ -86,11 +101,18 @@ func runRepairV13(ctx context.Context, args []string, stdin io.Reader, out, errO
 	})
 	if err := connectWithRetry(ctx, st, *url == ""); err != nil {
 		if *url == "" {
-			fmt.Fprintf(errOut, "could not open the embedded datastore at %s: %v\n"+
-				"If a remembrances-mcp server is running against it, stop the server first: the embedded store allows one process at a time.\n",
-				*dbPath, err)
-		} else {
-			fmt.Fprintf(errOut, "could not connect to %s: %v\n", *url, err)
+			// The store exists (checked above) and still does not open after
+			// the retries: the embedded engine allows one process at a time,
+			// so it is almost always a running server.
+			fmt.Fprintf(errOut, "the datastore at %s is in use (is the server running?); stop every server that uses it and run repair-v13 again\n", *dbPath)
+			if *verbose {
+				fmt.Fprintf(errOut, "details: %v\n", err)
+			}
+			return repairExitBusy
+		}
+		fmt.Fprintf(errOut, "could not connect to %s\n", *url)
+		if *verbose {
+			fmt.Fprintf(errOut, "details: %v\n", err)
 		}
 		return repairExitFailed
 	}
@@ -131,7 +153,7 @@ func runRepairV13(ctx context.Context, args []string, stdin io.Reader, out, errO
 			fmt.Fprintln(errOut, "stdin is not a terminal: pass --yes to run the repair")
 			return repairExitFailed
 		}
-		fmt.Fprint(out, "Apply this repair? [y/N] ")
+		fmt.Fprint(out, "Stop every server that writes to this datastore first. Apply this repair? [y/N] ")
 		answer, _ := bufio.NewReader(stdin).ReadString('\n')
 		if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
 			fmt.Fprintln(out, "Not applied.")
@@ -175,6 +197,19 @@ func reportFailure(w io.Writer, verbose bool, code string, err error) {
 		return
 	}
 	fmt.Fprintf(w, "repair-v13 failed: %s (details: run with --verbose)\n", code)
+}
+
+// embeddedStorePath returns the filesystem path an embedded --db-path names,
+// and false for the in-memory store, which has none.
+func embeddedStorePath(dbPath string) (string, bool) {
+	p := strings.TrimSpace(dbPath)
+	if p == "" || p == "memory" || p == "memory://" {
+		return "", false
+	}
+	if i := strings.Index(p, "://"); i >= 0 {
+		p = p[i+len("://"):]
+	}
+	return p, p != ""
 }
 
 // connectWithRetry connects, retrying an embedded open for a couple of
