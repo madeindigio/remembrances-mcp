@@ -174,7 +174,14 @@ onto a 4.x server, follow this runbook:
      --source-user root --target-user root --i-have-a-backup
    ```
 
-The passwords are read only from those variables, never from argv.
+`--source-pass` and `--target-pass` name where a password is, `env:<VAR>`
+or `file:<path>`, and the file must be mode 0600. The two variables above are
+the defaults. A literal password on the command line is refused.
+
+A local store that already defines root users, for example one that ran under
+`surreal start --user ... --pass ...` as the Docker image does, refuses the
+temporary credentials. Pass `--source-user` and `--source-pass` with one of its
+root users. migrate-v4 never falls back to `--unauthenticated`.
 
 **After the move.** Schema migration v16 records the engine in `schema_version`
 and, on the first start under 4.x, rebuilds the full-text index. SurrealDB 4

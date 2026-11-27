@@ -126,6 +126,9 @@ type SQL interface {
 // Endpoint is a server and its credentials.
 type Endpoint struct {
 	URL, User, Pass string
+	// Generated marks credentials migrate-v4 made up for a server it started
+	// on a store with no root user; only those are removed afterwards.
+	Generated bool
 }
 
 // Deps are the external effects of a run.
@@ -188,6 +191,7 @@ var (
 	ErrNeedsBackupFlag  = errors.New("a remote source needs --i-have-a-backup")
 	ErrBinaryTooOld     = errors.New("surreal binary too old")
 	ErrInPlaceForRemote = errors.New("--in-place-experimental applies to a local datastore only")
+	ErrSourceAuth       = errors.New("authentication with the source store failed")
 )
 
 // IsRemote reports whether s is a server endpoint rather than a local store.
@@ -482,7 +486,7 @@ type tableRows struct {
 }
 
 func exportFrom3x(ctx context.Context, deps Deps, opts Options, rep *Report, storeURL, work string, out io.Writer) (*snapshot, error) {
-	ep, proc, err := startServer(ctx, deps, opts, opts.Surreal3Binary, storeURL, nil)
+	ep, proc, err := startServer(ctx, deps, opts, opts.Surreal3Binary, storeURL, nil, sourceCreds(opts))
 	if err != nil {
 		return nil, fmt.Errorf("failed to start the 3.x server: %w", err)
 	}
@@ -499,7 +503,12 @@ func exportFrom3x(ctx context.Context, deps Deps, opts Options, rep *Report, sto
 }
 
 func importInto4x(ctx context.Context, deps Deps, opts Options, rep *Report, storeURL string, env []string, src *snapshot, out io.Writer) (*snapshot, error) {
-	ep, proc, err := startServer(ctx, deps, opts, opts.Surreal4Binary, storeURL, env)
+	creds := Endpoint{}
+	if src == nil {
+		// In place: the server opens the source store itself.
+		creds = sourceCreds(opts)
+	}
+	ep, proc, err := startServer(ctx, deps, opts, opts.Surreal4Binary, storeURL, env, creds)
 	if err != nil {
 		return nil, fmt.Errorf("failed to start the 4.x server: %w", err)
 	}
@@ -521,8 +530,10 @@ func importInto4x(ctx context.Context, deps Deps, opts Options, rep *Report, sto
 	// none). Leaving it would hand the operator a datastore with a root user
 	// whose password nobody knows, so it is removed: the next server start
 	// creates the operator's own.
-	if _, err := deps.SQL.Query(ctx, ep, "", "", fmt.Sprintf("REMOVE USER IF EXISTS %s ON ROOT;", ep.User)); err != nil {
-		return nil, fmt.Errorf("failed to remove the temporary migration user from the target: %w", err)
+	if ep.Generated {
+		if _, err := deps.SQL.Query(ctx, ep, "", "", fmt.Sprintf("REMOVE USER IF EXISTS %s ON ROOT;", ep.User)); err != nil {
+			return nil, fmt.Errorf("failed to remove the temporary migration user from the target: %w", err)
+		}
 	}
 	if err := proc.Stop(); err != nil {
 		return nil, fmt.Errorf("failed to stop the 4.x server: %w", err)
@@ -753,12 +764,19 @@ func (s *snapshot) namespaces() [][2]string {
 
 // startServer launches binary on storeURL on a free loopback port with fresh
 // random root credentials, and waits until it answers.
-func startServer(ctx context.Context, deps Deps, opts Options, binary, storeURL string, extraEnv []string) (Endpoint, Process, error) {
+// startServer launches binary on storeURL. With empty creds it makes up a
+// random root user, which `surreal start` creates only when the store has no
+// root user yet; a store that already has one needs the operator's
+// credentials (--source-user, --source-pass).
+func startServer(ctx context.Context, deps Deps, opts Options, binary, storeURL string, extraEnv []string, creds Endpoint) (Endpoint, Process, error) {
 	port, err := freePort()
 	if err != nil {
 		return Endpoint{}, nil, err
 	}
-	ep := Endpoint{URL: fmt.Sprintf("http://127.0.0.1:%d", port), User: "migrate_" + randomHex(6), Pass: randomHex(24)}
+	ep := Endpoint{URL: fmt.Sprintf("http://127.0.0.1:%d", port), User: creds.User, Pass: creds.Pass}
+	if ep.User == "" {
+		ep.User, ep.Pass, ep.Generated = "migrate_"+randomHex(6), randomHex(24), true
+	}
 	env := append([]string{
 		"SURREAL_USER=" + ep.User,
 		"SURREAL_PASS=" + ep.Pass,
@@ -774,6 +792,19 @@ func startServer(ctx context.Context, deps Deps, opts Options, binary, storeURL 
 	if err := deps.SQL.Ready(readyCtx, ep); err != nil {
 		_ = proc.Stop()
 		return ep, nil, fmt.Errorf("the server on %s did not become ready: %w", storeURL, err)
+	}
+	// Prove the credentials before any work: a store with its own root
+	// users ignores the ones passed to `surreal start`.
+	if _, err := deps.SQL.Query(ctx, ep, "", "", "INFO FOR ROOT;"); err != nil {
+		_ = proc.Stop()
+		if isAuthError(err) {
+			if ep.Generated {
+				return ep, nil, fmt.Errorf("%w: the store already defines root users, so the temporary credentials were refused; "+
+					"pass --source-user <user> and --source-pass env:<VAR> or file:<0600 file> with one of them", ErrSourceAuth)
+			}
+			return ep, nil, fmt.Errorf("%w: the store refused --source-user %q and the given --source-pass", ErrSourceAuth, ep.User)
+		}
+		return ep, nil, fmt.Errorf("the server on %s does not answer queries: %w", storeURL, err)
 	}
 	return ep, proc, nil
 }
@@ -1044,4 +1075,20 @@ func (e sqlExecutor) Query(ctx context.Context, query string, _ map[string]inter
 		}
 	}
 	return rows, nil
+}
+
+// sourceCreds returns the operator's credentials for a local source, or an
+// empty Endpoint to have random ones made up.
+func sourceCreds(opts Options) Endpoint {
+	if opts.SourceUser == "" || IsRemote(opts.Source) {
+		return Endpoint{}
+	}
+	return Endpoint{User: opts.SourceUser, Pass: opts.SourcePass}
+}
+
+// isAuthError reports whether err is the server refusing credentials.
+func isAuthError(err error) bool {
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "http 401") || strings.Contains(msg, "http 403") ||
+		strings.Contains(msg, "authentication") || strings.Contains(msg, "not allowed")
 }

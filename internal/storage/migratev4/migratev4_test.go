@@ -91,6 +91,8 @@ type fakeSQL struct {
 	targetIDs []interface{}
 	removed   []string
 	defined   []string
+	// rootUser simulates a source store that already defines a root user.
+	rootUser string
 }
 
 func (s *fakeSQL) side(ep Endpoint) string {
@@ -118,6 +120,8 @@ func (s *fakeSQL) Query(ctx context.Context, ep Endpoint, ns, db, sql string) ([
 	case strings.HasPrefix(sql, "REMOVE USER"):
 		s.removed = append(s.removed, sql)
 		return []interface{}{nil}, nil
+	case strings.HasPrefix(sql, "INFO FOR ROOT") && s.rootUser != "" && ep.User != s.rootUser && s.side(ep) == "surreal3":
+		return nil, errors.New("HTTP 401: There was a problem with authentication")
 	case strings.HasPrefix(sql, "INFO FOR ROOT"):
 		return []interface{}{map[string]interface{}{"namespaces": map[string]interface{}{"test": "DEFINE NAMESPACE test"}}}, nil
 	case strings.HasPrefix(sql, "INFO FOR NS"):
@@ -573,6 +577,59 @@ func TestTheWorkingCopyIsGoneBeforeTheImportAndTheTargetIsRechecked(t *testing.T
 	for _, c := range r.calls {
 		if c.args[0] == "import" {
 			t.Fatal("an import ran after the failed re-check")
+		}
+	}
+}
+
+func TestASourceWithRootUsersNeedsItsCredentials(t *testing.T) {
+	src := rocksSource(t)
+	r := newRunner()
+	deps, sql := newDeps(r)
+	sql.rootUser = "root"
+	_, err := Migrate(context.Background(), deps, baseOpts(src), &bytes.Buffer{})
+	if !errors.Is(err, ErrSourceAuth) || !strings.Contains(err.Error(), "--source-user") || !strings.Contains(err.Error(), "--source-pass") {
+		t.Fatalf("got %v", err)
+	}
+	for _, c := range r.calls {
+		if c.args[0] == "export" {
+			t.Fatal("an export ran with refused credentials")
+		}
+	}
+
+	r = newRunner()
+	deps, sql = newDeps(r)
+	sql.rootUser = "root"
+	opts := baseOpts(src)
+	opts.Target += "-2"
+	opts.Now = func() time.Time { return fixedNow().Add(time.Minute) }
+	opts.SourceUser, opts.SourcePass = "root", "hunter2"
+	if _, err := Migrate(context.Background(), deps, opts, &bytes.Buffer{}); err != nil {
+		t.Fatalf("with the store's credentials: %v", err)
+	}
+	for _, c := range r.calls {
+		if strings.Contains(strings.Join(c.args, " "), "hunter2") {
+			t.Fatal("the source password reached argv")
+		}
+	}
+}
+
+func TestResolveSecret(t *testing.T) {
+	t.Setenv("MV4_TEST_PASS", "from-env")
+	t.Setenv("MV4_FALLBACK", "from-fallback")
+	dir := t.TempDir()
+	good := filepath.Join(dir, "good")
+	_ = os.WriteFile(good, []byte("from-file\nignored\n"), 0o600)
+	loose := filepath.Join(dir, "loose")
+	_ = os.WriteFile(loose, []byte("x"), 0o644)
+
+	for spec, want := range map[string]string{"env:MV4_TEST_PASS": "from-env", "file:" + good: "from-file", "": "from-fallback"} {
+		if got, err := ResolveSecret(spec, "MV4_FALLBACK"); err != nil || got != want {
+			t.Errorf("ResolveSecret(%q) = %q, %v", spec, got, err)
+		}
+	}
+	for _, spec := range []string{"hunter2", "file:" + loose, "env:MV4_UNSET_VAR"} {
+		if _, err := ResolveSecret(spec, ""); err == nil {
+			t.Errorf("ResolveSecret(%q) accepted it", spec)
 		}
 	}
 }

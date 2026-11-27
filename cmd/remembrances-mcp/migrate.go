@@ -206,8 +206,10 @@ func runMigrateV4(ctx context.Context, args []string) int {
 	target := fs.String("target", "", "a new directory for the SurrealKV 4 datastore (must not exist), or a 4.x endpoint")
 	s3 := fs.String("surreal3-binary", "surreal", "SurrealDB 3.x binary (>= "+migratev4.MinSurreal3+"), used to export")
 	s4 := fs.String("surreal4-binary", "surreal", "SurrealDB 4.x binary (>= "+migratev4.MinSurreal4+"), used to import")
-	sourceUser := fs.String("source-user", "root", "remote source user (password in $"+envMigrateSourcePass+")")
-	targetUser := fs.String("target-user", "root", "remote target user (password in $"+envMigrateTargetPass+")")
+	sourceUser := fs.String("source-user", "", "root user of the source: a remote server (default root), or a local store that already defines root users")
+	sourcePass := fs.String("source-pass", "", "where the source password is: env:<VAR> or file:<0600 file>; never the password itself (default $"+envMigrateSourcePass+")")
+	targetUser := fs.String("target-user", "root", "remote target user")
+	targetPass := fs.String("target-pass", "", "where the remote target password is: env:<VAR> or file:<0600 file> (default $"+envMigrateTargetPass+")")
 	haveBackup := fs.Bool("i-have-a-backup", false, "confirm a server-side backup of a remote source")
 	workDir := fs.String("work-dir", "", "directory for the dumps and the working copy (default: next to the target)")
 	report := fs.String("report", "", "JSON report path (default: <target>.migrate-v4-report.json)")
@@ -229,15 +231,29 @@ func runMigrateV4(ctx context.Context, args []string) int {
 		return 2
 	}
 
+	srcPass, err := migratev4.ResolveSecret(*sourcePass, envMigrateSourcePass)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "--source-pass: %v\n", err)
+		return 2
+	}
+	tgtPass, err := migratev4.ResolveSecret(*targetPass, envMigrateTargetPass)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "--target-pass: %v\n", err)
+		return 2
+	}
+	if *sourceUser == "" && migratev4.IsRemote(*source) {
+		*sourceUser = "root"
+	}
+
 	rep, err := migratev4.Migrate(ctx, migratev4.Deps{Runner: migratev4.ExecRunner{}, SQL: migratev4.HTTPSQL{}}, migratev4.Options{
 		Source:              *source,
 		Target:              *target,
 		Surreal3Binary:      *s3,
 		Surreal4Binary:      *s4,
 		SourceUser:          *sourceUser,
-		SourcePass:          os.Getenv(envMigrateSourcePass),
+		SourcePass:          srcPass,
 		TargetUser:          *targetUser,
-		TargetPass:          os.Getenv(envMigrateTargetPass),
+		TargetPass:          tgtPass,
 		IHaveABackup:        *haveBackup,
 		WorkDir:             *workDir,
 		ReportPath:          *report,
