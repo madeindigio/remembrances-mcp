@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
+	"time"
 
 	"github.com/surrealdb/surrealdb.go"
+	"github.com/surrealdb/surrealdb.go/pkg/models"
 )
 
 // QueryResult mimics the structure returned by surrealdb.Query
@@ -161,10 +164,14 @@ func (s *SurrealDBStorage) queryRemote(ctx context.Context, query string, params
 	queryResults := make([]QueryResult, 0)
 	if result != nil {
 		for _, qr := range *result {
+			rows := make([]map[string]interface{}, len(qr.Result))
+			for i, row := range qr.Result {
+				rows[i] = normalizeRemoteRow(row)
+			}
 			queryResults = append(queryResults, QueryResult{
 				Status: qr.Status,
 				Time:   qr.Time,
-				Result: qr.Result,
+				Result: rows,
 			})
 		}
 	}
@@ -229,4 +236,88 @@ func unmarshalResult(result interface{}, target interface{}) error {
 	}
 
 	return nil
+}
+
+// normalizeRemoteRow and normalizeRemoteValue bring what surrealdb.go (v1)
+// decodes into an interface back to the small set of kinds the storage layer
+// switches on, so the remote path and the embedded (JSON) path agree:
+//
+//   - a record id becomes its "table:key" string, as the embedded path returns
+//     it and as type::record() accepts it back;
+//   - a datetime becomes a time.Time;
+//   - every sized integer (cbor.2 decodes int8..uint32 and uint64 into their
+//     own kinds) becomes an int64, and every float a float64.
+//
+// Doing it once at the query boundary keeps the type switches across the
+// package from each having to learn the cbor.2 kinds.
+func normalizeRemoteRow(row map[string]interface{}) map[string]interface{} {
+	if row == nil {
+		return nil
+	}
+	out := make(map[string]interface{}, len(row))
+	for k, v := range row {
+		out[k] = normalizeRemoteValue(v)
+	}
+	return out
+}
+
+func normalizeRemoteValue(v interface{}) interface{} {
+	switch x := v.(type) {
+	case nil:
+		return nil
+	case map[string]interface{}:
+		return normalizeRemoteRow(x)
+	case []interface{}:
+		out := make([]interface{}, len(x))
+		for i, e := range x {
+			out[i] = normalizeRemoteValue(e)
+		}
+		return out
+	case models.RecordID:
+		return x.String()
+	case *models.RecordID:
+		if x == nil {
+			return nil
+		}
+		return x.String()
+	case models.CustomDateTime:
+		return x.Time
+	case *models.CustomDateTime:
+		if x == nil {
+			return nil
+		}
+		return x.Time
+	case models.CustomDuration:
+		return x.Duration
+	case int8:
+		return int64(x)
+	case int16:
+		return int64(x)
+	case int32:
+		return int64(x)
+	case int:
+		return int64(x)
+	case uint8:
+		return int64(x)
+	case uint16:
+		return int64(x)
+	case uint32:
+		return int64(x)
+	case uint:
+		if uint64(x) <= math.MaxInt64 {
+			return int64(x)
+		}
+		return uint64(x)
+	case uint64:
+		if x <= math.MaxInt64 {
+			return int64(x)
+		}
+		return x
+	case float32:
+		return float64(x)
+	case time.Time:
+		return x
+	default:
+		return v
+	}
 }

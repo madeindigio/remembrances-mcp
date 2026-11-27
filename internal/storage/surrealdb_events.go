@@ -258,9 +258,8 @@ func (s *SurrealDBStorage) parseEventResults(result *[]QueryResult) ([]EventSear
 			if metadata, ok := rec["metadata"].(map[string]interface{}); ok {
 				event.Metadata = metadata
 			}
-			if createdAt, ok := rec["created_at"].(string); ok {
-				event.CreatedAt, _ = time.Parse(time.RFC3339Nano, createdAt)
-			}
+			// A string on the embedded (JSON) path, a time.Time on the remote one.
+			event.CreatedAt = getTime(rec, "created_at")
 
 			var relevance float64 = 1.0
 			if rel, ok := rec["relevance"].(float64); ok {
