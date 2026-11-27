@@ -242,10 +242,8 @@ func recoverStranded(ctx context.Context, exec Executor, lock *repairLock, state
 			report.LeftAfterCutoff[table] = n
 		}
 	}
-	if len(report.LeftAfterCutoff) > 0 {
-		warnOnce("after-cutoff", "rows without org_id created after the v13 repair cutoff are left alone; only a rollback or an older binary writing to this store can produce them",
-			"rows_per_table", report.LeftAfterCutoff, "cutoff", state.cutoff)
-	}
+	// LeftAfterCutoff is unreachable in practice (from v13 on the engine
+	// refuses an org-less write); the count is kept for the dry run only.
 
 	userIDs, err := collectStrandedUserIDs(ctx, exec, swept)
 	if err != nil {
@@ -352,17 +350,22 @@ func countSweepable(ctx context.Context, exec Executor, tables []string, f sweep
 	return total, nil
 }
 
-// reportQuarantine counts a quarantined label's rows and warns, once per
-// process per label.
+// reportQuarantine counts the quarantined labels' rows and warns once per
+// process. The log carries counts only: a label is a person's legacy
+// user_id, and only the operator's repair-v13 plan on stdout may name it.
 func reportQuarantine(ctx context.Context, exec Executor, quarantine map[string]string, f sweepFilter, report *V13RepairReport) error {
+	rows := 0
 	for _, uid := range sortedKeys(quarantine) {
 		n, err := countQuarantined(ctx, exec, uid, f)
 		if err != nil {
 			return err
 		}
 		report.Quarantined[uid] = n
-		warnOnce("quarantine:"+uid, "v13 repair left a legacy user's rows untouched",
-			"user_id", uid, "rows", n, "reason", quarantine[uid])
+		rows += n
+	}
+	if len(quarantine) > 0 {
+		warnOnce("quarantine", "v13 repair left the rows of some legacy labels untouched; run remembrances-mcp repair-v13 --dry-run to see them",
+			"reason", "label-quarantined", "labels", len(quarantine), "rows", rows)
 	}
 	return nil
 }
@@ -460,7 +463,7 @@ func (l *repairLock) release(ctx context.Context) {
 	if _, err := l.exec.Query(rctx, fmt.Sprintf(
 		"UPDATE %s SET lock_owner = NONE, lock_until = NONE WHERE lock_owner = $owner;", RepairStateRecord),
 		map[string]interface{}{"owner": l.owner}); err != nil {
-		slog.Warn("could not release the v13 repair lock; it expires on its own", "ttl", repairLockTTL, "error", err)
+		slog.Warn("could not release the v13 repair lock; it expires on its own", "ttl", repairLockTTL)
 	}
 	l.held = false
 }
@@ -903,8 +906,8 @@ func ensureLegacyPrincipals(ctx context.Context, exec Executor, userIDs []string
 			// The core does not gate reads on org status, so this changes
 			// nothing about who can see the recovered rows; it is reported
 			// so an operator who suspended the org knows rows were added.
-			slog.Warn("v13 repair reuses org:legacy whose name or status differs from v13's; the core does not gate reads on org status, so recovered rows are visible as they were before v2.4.0 hid them",
-				"name", rec.name, "status", rec.status)
+			slog.Warn("v13 repair reuses the legacy org although its name or status differs from v13's; the core does not gate reads on org status, so recovered rows are visible as they were before v2.4.0 hid them",
+				"reason", "legacy-org-changed")
 		}
 		return nil
 	}); err != nil {

@@ -31,6 +31,8 @@ given them: personal to their old user_id, or org-wide when they had none.
   --dry-run   print what would be repaired, per table and target scope, and
               write nothing
   --yes       run without asking; required when stdin is not a terminal
+  --verbose   on failure, print the full error, which can name legacy
+              labels, orgs and record ids
 
 Run it with the server stopped when the datastore is embedded: the embedded
 store allows one process at a time. It can be interrupted and run again; it
@@ -55,6 +57,7 @@ func runRepairV13(ctx context.Context, args []string, stdin io.Reader, out, errO
 	dimension := fs.Int("embedding-dimension", storage.DefaultEmbeddingDimension, "embedding vector width for the schema")
 	dryRun := fs.Bool("dry-run", false, "print what would be repaired and write nothing")
 	yes := fs.Bool("yes", false, "run without asking for confirmation")
+	verbose := fs.Bool("verbose", false, "print the full error on failure (it can name legacy labels, orgs and records)")
 	fs.Usage = func() {
 		fmt.Fprint(errOut, repairUsageHeader)
 		fs.PrintDefaults()
@@ -106,7 +109,7 @@ func runRepairV13(ctx context.Context, args []string, stdin io.Reader, out, errO
 
 	plan, err := st.PlanV13Repair(ctx)
 	if err != nil {
-		fmt.Fprintf(errOut, "could not plan the repair: %v\n", err)
+		reportFailure(errOut, *verbose, "plan-failed", err)
 		return repairExitFailed
 	}
 	printRepairPlan(out, plan)
@@ -135,14 +138,15 @@ func runRepairV13(ctx context.Context, args []string, stdin io.Reader, out, errO
 
 	if factWork {
 		if _, err := migrations.RepairFactIndex(ctx, st); err != nil {
-			fmt.Fprintf(errOut, "the fact index re-cut failed: %v\n", err)
+			reportFailure(errOut, *verbose, "fact-index-repair-failed", err)
 			return repairExitFailed
 		}
 	}
 	report, err := st.RepairV13(ctx)
 	if err != nil {
 		storage.MarkDegraded(storage.DegradedV13Repair)
-		fmt.Fprintf(errOut, "the repair failed: %v\nIt can be run again: it resumes where it stopped.\n", err)
+		reportFailure(errOut, *verbose, "repair-failed", err)
+		fmt.Fprintln(errOut, "It can be run again: it resumes where it stopped.")
 		return repairExitFailed
 	}
 	if report.Busy {
@@ -159,6 +163,17 @@ func runRepairV13(ctx context.Context, args []string, stdin io.Reader, out, errO
 		fmt.Fprintf(out, "%d labels were left untouched (quarantined); see the plan above.\n", len(report.Quarantined))
 	}
 	return repairExitOK
+}
+
+// reportFailure prints a fixed failure code and, only with --verbose, the
+// full error: an error can name legacy labels, orgs and record ids, so it is
+// shown only when the operator asks for it.
+func reportFailure(w io.Writer, verbose bool, code string, err error) {
+	if verbose {
+		fmt.Fprintf(w, "repair-v13 failed: %s: %v\n", code, err)
+		return
+	}
+	fmt.Fprintf(w, "repair-v13 failed: %s (details: run with --verbose)\n", code)
 }
 
 // connectWithRetry connects, retrying an embedded open for a couple of

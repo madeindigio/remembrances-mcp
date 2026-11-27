@@ -229,8 +229,10 @@ func ApplyV13Data(ctx context.Context, exec Executor, opts V13Options) (*V13Repo
 		delete(report.LegacyUsers, uid)
 	}
 	filter := sweepFilter{quarantine: sortedKeys(quarantine)}
-	for _, uid := range filter.quarantine {
-		slog.Warn("migration v13 left a legacy user's rows untouched", "user_id", uid, "reason", quarantine[uid])
+	if len(filter.quarantine) > 0 {
+		// Counts only: a label is a person's legacy user_id.
+		slog.Warn("migration v13 left the rows of some legacy labels untouched; run remembrances-mcp repair-v13 --dry-run to see them",
+			"reason", "label-quarantined", "labels", len(filter.quarantine))
 	}
 
 	// Phase 3c: the per-table passes. A table whose rows are all attributed

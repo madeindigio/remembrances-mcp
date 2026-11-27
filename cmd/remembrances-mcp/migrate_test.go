@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 
@@ -45,5 +46,20 @@ func TestInstructionsCarryTheRepairNotice(t *testing.T) {
 	storage.MarkDegraded(storage.DegradedV13RepairNeeded)
 	if got := withStartupNotices("base"); got != "base\n\n"+storage.V13RepairNotice {
 		t.Errorf("the instructions must end with the notice, got %q", got)
+	}
+}
+
+// TestRepairFailuresPrintAFixedCodeUnlessVerbose asserts the raw error,
+// which can name labels, orgs and records, reaches stderr only on --verbose.
+func TestRepairFailuresPrintAFixedCodeUnlessVerbose(t *testing.T) {
+	err := errors.New("app_user:legacy_alice exists and belongs to org \"org:a\"")
+	var quiet, loud bytes.Buffer
+	reportFailure(&quiet, false, "repair-failed", err)
+	reportFailure(&loud, true, "repair-failed", err)
+	if strings.Contains(quiet.String(), "alice") || !strings.Contains(quiet.String(), "repair-failed (details: run with --verbose)") {
+		t.Errorf("without --verbose only the code may be printed, got %q", quiet.String())
+	}
+	if !strings.Contains(loud.String(), "legacy_alice") {
+		t.Errorf("--verbose must print the full error, got %q", loud.String())
 	}
 }

@@ -61,7 +61,7 @@ func normalizeSurrealDBDatetimes(data interface{}) interface{} {
 	// Log the type we're processing for debugging
 	dataType := fmt.Sprintf("%T", data)
 	if strings.Contains(dataType, "RecordID") {
-		slog.Debug("NORMALIZE: processing RecordID type", "type", dataType, "value", data)
+		slog.Debug("NORMALIZE: processing RecordID type", "type", dataType)
 
 		// Direct check for RecordID struct (and pointers to it) - it has Table and ID fields
 		val := reflect.ValueOf(data)
@@ -92,7 +92,7 @@ func normalizeSurrealDBDatetimes(data interface{}) interface{} {
 				tableStr := fmt.Sprintf("%v", tableField.Interface())
 				idStr := fmt.Sprintf("%v", idField.Interface())
 				result := tableStr + ":" + idStr
-				slog.Debug("NORMALIZE: Converting RecordID", "from", data, "to", result)
+				slog.Debug("NORMALIZE: Converting RecordID")
 				return result
 			}
 		}
@@ -136,7 +136,7 @@ func normalizeSurrealDBDatetimes(data interface{}) interface{} {
 		// Log what we're processing
 		if _, hasTable := v["Table"]; hasTable {
 			if _, hasID := v["ID"]; hasID {
-				slog.Debug("NORMALIZE: Processing map with Table and ID", "map", v, "len", len(v))
+				slog.Debug("NORMALIZE: Processing map with Table and ID", "len", len(v))
 			}
 		}
 
@@ -169,11 +169,11 @@ func normalizeSurrealDBDatetimes(data interface{}) interface{} {
 		// Handle uppercase format (external SurrealDB)
 		if id, hasID := v["ID"]; hasID {
 			if tb, hasTB := v["Table"]; hasTB {
-				slog.Debug("NORMALIZE: Found potential Record ID with uppercase", "keys", len(v), "id", id, "table", tb, "map", v)
+				slog.Debug("NORMALIZE: Found potential Record ID with uppercase", "keys", len(v))
 				if idStr, ok := id.(string); ok {
 					if tbStr, ok := tb.(string); ok {
 						result := tbStr + ":" + idStr
-						slog.Debug("NORMALIZE: Converting Record ID", "from", v, "to", result)
+						slog.Debug("NORMALIZE: Converting Record ID")
 						return result
 					}
 				}

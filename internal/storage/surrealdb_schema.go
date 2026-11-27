@@ -71,7 +71,10 @@ func (s *SurrealDBStorage) InitializeSchema(ctx context.Context) error {
 const (
 	DegradedV13Repair       = "v13-repair"
 	DegradedV13RepairNeeded = "v13-repair-needed"
-	DegradedFactIndexRepair = "fact-index-repair"
+	// DegradedV13RepairCheckFailed: startup could not tell whether memories
+	// are hidden.
+	DegradedV13RepairCheckFailed = "v13-repair-check-failed"
+	DegradedFactIndexRepair      = "fact-index-repair"
 )
 
 var (
@@ -120,7 +123,10 @@ const V13RepairNotice = "Some memories from an older version are hidden. Run: re
 func (s *SurrealDBStorage) detectV13RepairAtStartup(ctx context.Context) {
 	plan, err := migrations.PlanV13Repair(ctx, s, false)
 	if err != nil {
-		slog.Error("could not check whether memories from v2.4.0 are hidden; run remembrances-mcp repair-v13 --dry-run", "error", err)
+		// No error text: it can name a legacy label, an org or a record.
+		// repair-v13 --dry-run --verbose shows it to the operator.
+		slog.Error("could not check whether memories from v2.4.0 are hidden; run remembrances-mcp repair-v13 --dry-run --verbose",
+			"reason", DegradedV13RepairCheckFailed)
 		MarkDegraded(DegradedV13RepairNeeded)
 		return
 	}
@@ -152,10 +158,10 @@ func (s *SurrealDBStorage) PlanV13Repair(ctx context.Context) (*migrations.V13Re
 func (s *SurrealDBStorage) repairFactIndexAtStartup(ctx context.Context) {
 	report, err := migrations.RepairFactIndex(ctx, s)
 	if err != nil {
+		// No error text: an index build error can quote record ids.
 		slog.Error("fact index startup repair failed; until a start succeeds a second save of a fact key may be refused by the old index",
-			"missing_constraint", migrations.FactIndexStatement,
-			"legacy_constraint", migrations.LegacyFactIndex+" ON kv_memories FIELDS user_id, key UNIQUE",
-			"error", err)
+			"reason", DegradedFactIndexRepair,
+			"missing_constraint", migrations.FactIndex, "legacy_constraint", migrations.LegacyFactIndex)
 		MarkDegraded(DegradedFactIndexRepair)
 		return
 	}
