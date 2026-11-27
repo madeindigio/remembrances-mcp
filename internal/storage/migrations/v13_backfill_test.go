@@ -40,6 +40,8 @@ type fakeExecutor struct {
 	duplicates map[string][]map[string]interface{}
 	// failOn makes a statement containing this substring return an error.
 	failOn string
+	// failWith is that error's text; "injected failure" when empty.
+	failWith string
 }
 
 func newFakeExecutor() *fakeExecutor {
@@ -58,6 +60,9 @@ func newFakeExecutor() *fakeExecutor {
 func (f *fakeExecutor) Query(ctx context.Context, query string, params map[string]interface{}) ([]map[string]interface{}, error) {
 	f.statements = append(f.statements, query)
 	if f.failOn != "" && strings.Contains(query, f.failOn) {
+		if f.failWith != "" {
+			return nil, errors.New(f.failWith)
+		}
 		return nil, errors.New("injected failure")
 	}
 
@@ -404,8 +409,19 @@ func TestMissingTableIsNotAFailure(t *testing.T) {
 	if !isMissingTableError(errors.New("The table 'kv_memories' does not exist")) {
 		t.Error("the 3.x missing-table error must be recognised")
 	}
-	if isMissingTableError(errors.New("some other failure")) {
-		t.Error("an unrelated error must not be treated as a missing table")
+	if !isMissingTableError(errors.New("query error: The table 'nosuchtable' does not exist")) {
+		t.Error("the wrapped 3.x missing-table error must be recognised")
+	}
+	for _, msg := range []string{
+		"some other failure",
+		"query error: The sequence 'mem_version' does not exist",
+		"The record 'org:legacy' was not found",
+		"namespace not found",
+		"The index 'idx_kv_hash' does not exist",
+	} {
+		if isMissingTableError(errors.New(msg)) {
+			t.Errorf("an unrelated error was treated as a missing table: %s", msg)
+		}
 	}
 }
 
@@ -867,5 +883,20 @@ func TestRepairV13RecordsItsCutoffOnceAndSweepsOnlyOlderRows(t *testing.T) {
 		if strings.HasPrefix(stmt, "CREATE "+RepairCutoffRecord) {
 			t.Error("a later repair recorded the cutoff again")
 		}
+	}
+}
+
+// TestAMissingSequenceFailsTheRepair asserts an error that only looks like a
+// missing table, here the change feed sequence, aborts the repair instead of
+// skipping work.
+func TestAMissingSequenceFailsTheRepair(t *testing.T) {
+	f := newFakeExecutor()
+	healthyIndexes(f)
+	f.pending["kv_memories"] = 2
+	f.failOn = "LET $batch"
+	f.failWith = "The sequence 'mem_version' does not exist"
+
+	if _, err := RepairV13(context.Background(), f, V13Options{}); err == nil || !strings.Contains(err.Error(), "sequence") {
+		t.Fatalf("expected the missing sequence to fail the repair, got %v", err)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -278,13 +279,20 @@ func collectLegacyUserIDs(ctx context.Context, exec Executor) ([]string, error) 
 
 // isMissingTableError reports whether the error is 3.x complaining about a table
 // that was never defined. In 2.x this case returned an empty result set.
+//
+// It matches the engine's exact message, "The table 'x' does not exist", and
+// nothing looser: a missing sequence ("The sequence 'x' does not exist") or
+// any other "not found" must surface, because treating it as an absent table
+// skips that table's pass and lets the post-condition pass over rows that
+// were never attributed.
 func isMissingTableError(err error) bool {
 	if err == nil {
 		return false
 	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "does not exist") || strings.Contains(msg, "not found")
+	return missingTableRe.MatchString(err.Error())
 }
+
+var missingTableRe = regexp.MustCompile(`(?i)\bthe table '[^']+' does not exist\b`)
 
 // countPending counts the rows of a table that the backfill has yet to touch.
 func countPending(ctx context.Context, exec Executor, table string) (int, error) {
