@@ -177,8 +177,10 @@
 * **mcp:** The single code watcher slot belongs to the org that started it
   (ALCH-T-0104)
   - `code_activate_project_watch` from another org no longer stops or
-    replaces the running watch: it answers "another watch is active", which
-    names no project
+    replaces the running watch. The caller's project is resolved first: an
+    unknown project (another org's included) gets the not-found answer, and
+    only the caller's own valid project is told "another watch is active",
+    which names no project
   - `code_deactivate_project_watch` cannot stop another org's watch; with
     no `project_id` it stops only the caller's own
   - `code_get_watch_status` shows the active project, and
@@ -244,7 +246,9 @@
 * **indexer:** The code watcher is still one slot for the whole process, so
   while one org watches a project no other org can watch any. A watch
   re-activated at startup runs as the service principal and belongs to the
-  service's org. A per-org watcher is the redesign planned after v1
+  service's org. The single slot also inherently reveals that it is busy:
+  a caller activating its own valid project learns that some other org is
+  watching. A per-org watcher is the redesign planned after v1
 * **storage:** UNIQUE indexes that include `valid_to` (`idx_kv_hash`,
   `idx_vector_hash`, `idx_kv_scope_user_key`, `idx_kb_scope_path`) never
   refuse two live rows: SurrealDB 3.2 exempts a row from a UNIQUE index when

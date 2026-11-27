@@ -226,8 +226,10 @@ File paths inside a project are always confined to its root: absolute paths
 and `..` are refused, and the editing tools never write through a symlink.
 
 The watcher is a single slot for the whole server. It belongs to the org that
-started it: another org cannot stop or switch it (it is told "another watch
-is active") and does not see which project it watches.
+started it: another org cannot stop or switch it and does not see which
+project it watches. An org activating one of its own projects while the slot
+is held is told "another watch is active", which is all the single slot
+reveals; an unknown project gets the not-found answer.
 
 ### Supported Languages
 

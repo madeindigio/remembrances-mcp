@@ -145,55 +145,51 @@ func (wm *WatcherManager) ActivateProject(ctx context.Context, projectID string)
 	return len(outdatedFiles), previousProject, nil
 }
 
-// takeSlot does the locked half of ActivateProject: it checks ownership,
-// resolves the project, stops the caller's previous watch and starts the new
-// one. A nil watcher with a nil error means the project was already active.
-func (wm *WatcherManager) takeSlot(ctx context.Context, projectID string) (*CodeWatcher, string, string, error) {
-	org := callerOrg(ctx)
-
-	wm.mu.Lock()
-	defer wm.mu.Unlock()
-
-	var previousProject string
-
-	// The slot belongs to whoever holds it. Checked first, before anything
-	// about the requested project is resolved or reported.
-	if wm.activeWatcher != nil && wm.activeOrg != org {
-		return nil, projectID, "", ErrAnotherWatchActive
-	}
-
-	// Check if the same project is already active
-	if wm.activeProject == projectID && wm.activeWatcher != nil {
-		return nil, projectID, "", nil // Already active
-	}
-
-	// Get the project from storage
+// resolveWatchProject finds the caller's project by id, or by a unique close
+// name. It runs as the caller, so another org's project is not found, and an
+// unknown project gets the not-found answer before anything about the watch
+// slot is said.
+func (wm *WatcherManager) resolveWatchProject(ctx context.Context, projectID string) (*storage.CodeProject, error) {
 	project, err := wm.storage.GetCodeProject(ctx, projectID)
 	if err != nil {
-		return nil, projectID, "", fmt.Errorf("failed to get project: %w", err)
+		return nil, fmt.Errorf("failed to get project: %w", err)
+	}
+	if project != nil {
+		return project, nil
 	}
 
 	// If project not found by ID, try to find by name similarity
-	if project == nil {
-		similarProject, err := wm.findSimilarProject(ctx, projectID)
-		if err != nil {
-			return nil, projectID, "", fmt.Errorf("failed to search for similar projects: %w", err)
-		}
-
-		if similarProject != nil {
-			// Found exactly one similar project, use it
-			slog.Info("activating similar project instead",
-				"requested", projectID,
-				"activating", similarProject.ProjectID,
-				"name", similarProject.Name)
-			project = similarProject
-			projectID = similarProject.ProjectID // Update projectID to the found one
-		} else {
-			// No similar project found, return error with available projects list
-			projectsList := wm.formatProjectsList(ctx)
-			return nil, projectID, "", fmt.Errorf("project not found: %s\n\n%s", projectID, projectsList)
-		}
+	similarProject, err := wm.findSimilarProject(ctx, projectID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to search for similar projects: %w", err)
 	}
+	if similarProject == nil {
+		// No similar project found, return error with available projects list
+		projectsList := wm.formatProjectsList(ctx)
+		return nil, fmt.Errorf("project not found: %s\n\n%s", projectID, projectsList)
+	}
+	slog.Info("activating similar project instead",
+		"requested", projectID,
+		"activating", similarProject.ProjectID,
+		"name", similarProject.Name)
+	return similarProject, nil
+}
+
+// takeSlot does the locked half of ActivateProject: it resolves the
+// caller's project, checks ownership of the slot, stops the caller's
+// previous watch and starts the new one. A nil watcher with a nil error
+// means the project was already active.
+func (wm *WatcherManager) takeSlot(ctx context.Context, requested string) (*CodeWatcher, string, string, error) {
+	org := callerOrg(ctx)
+
+	// The caller's own project is resolved first: an unknown one gets the
+	// not-found answer, and only a valid project of the caller's learns that
+	// the slot is busy. The single slot cannot help revealing that much.
+	project, err := wm.resolveWatchProject(ctx, requested)
+	if err != nil {
+		return nil, requested, "", err
+	}
+	projectID := project.ProjectID
 
 	if err := CheckCodeToolsRoot(ctx, project.RootPath); err != nil {
 		return nil, projectID, "", err
@@ -202,6 +198,21 @@ func (wm *WatcherManager) takeSlot(ctx context.Context, projectID string) (*Code
 	// Check if project is properly indexed (not pending or failed)
 	if project.IndexingStatus == "pending" || project.IndexingStatus == "failed" {
 		return nil, projectID, "", fmt.Errorf("project is not properly indexed (status: %s)", project.IndexingStatus)
+	}
+
+	wm.mu.Lock()
+	defer wm.mu.Unlock()
+
+	var previousProject string
+
+	// The slot belongs to whoever holds it.
+	if wm.activeWatcher != nil && wm.activeOrg != org {
+		return nil, projectID, "", ErrAnotherWatchActive
+	}
+
+	// Check if the same project is already active
+	if wm.activeProject == projectID && wm.activeWatcher != nil {
+		return nil, projectID, "", nil // Already active
 	}
 
 	// Deactivate current watcher if different project
