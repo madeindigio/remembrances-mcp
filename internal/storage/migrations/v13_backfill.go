@@ -219,6 +219,14 @@ func ApplyV13Data(ctx context.Context, exec Executor, opts V13Options) (*V13Repo
 		}
 	}
 
+	// Post-condition: a row still lacking an org_id after the passes is
+	// invisible to every tenancy filter. Refusing here, before the version
+	// bumps, turns a silent loss of visibility into a failed migration that a
+	// re-run finishes.
+	if err := verifyNoStrandedRows(ctx, exec); err != nil {
+		return nil, err
+	}
+
 	// Phase 4: dedup, then tighten.
 	for _, table := range HashUniqueTables {
 		clusters, err := dedupTable(ctx, exec, table)
@@ -294,6 +302,16 @@ func toInt(v interface{}) int {
 	case int:
 		return n
 	case int64:
+		return int(n)
+	case int32:
+		return int(n)
+	case uint:
+		return int(n)
+	case uint64:
+		// The remote client decodes CBOR integers as uint64. Without this case
+		// every count read 0 on the remote path and v13 skipped every table.
+		return int(n)
+	case uint32:
 		return int(n)
 	case float64:
 		return int(n)
@@ -387,30 +405,88 @@ func scopeAssignments(table, scopeID, createdBy, visibility string) string {
 // runBatches repeats a bounded UPDATE until no row matches the guard any more.
 // Each batch is its own transaction, so a failure halfway leaves a partly
 // converged datastore that a re-run finishes.
+//
+// Progress is measured by counting the guard after each batch, never by the
+// rows the batch statement returns: what a multi-statement query hands back is
+// not the UPDATE's result on either engine (the embedded wrapper returns the
+// first statement's), and trusting it applied exactly one batch per call. A
+// batch that leaves the count unchanged is an error rather than a retry, so a
+// guard the SET clause cannot satisfy fails loudly instead of looping for ever.
 func runBatches(ctx context.Context, exec Executor, table, where, assignments string,
 	params map[string]interface{}, batch int) error {
-	for pass := 0; ; pass++ {
+	remaining, err := countWhere(ctx, exec, table, where, params)
+	if err != nil {
+		if isMissingTableError(err) {
+			return nil
+		}
+		return fmt.Errorf("failed to count the rows matching %q: %w", where, err)
+	}
+
+	for pass := 0; remaining > 0; pass++ {
 		stmt := fmt.Sprintf(`
 BEGIN TRANSACTION;
 LET $batch = (SELECT VALUE id FROM %s WHERE %s LIMIT %d);
 UPDATE $batch SET %s;
 COMMIT TRANSACTION;`, table, where, batch, assignments)
 
-		rows, err := exec.Query(ctx, stmt, params)
-		if err != nil {
-			if isMissingTableError(err) {
-				return nil
-			}
+		if _, err := exec.Query(ctx, stmt, params); err != nil {
 			return fmt.Errorf("batch %d failed: %w", pass, err)
 		}
-		if len(rows) == 0 {
-			return nil
+
+		after, err := countWhere(ctx, exec, table, where, params)
+		if err != nil {
+			return fmt.Errorf("failed to count the rows matching %q after batch %d: %w", where, pass, err)
 		}
-		slog.Debug("v13 backfill batch applied", "table", table, "rows", len(rows), "pass", pass)
-		if len(rows) < batch {
-			return nil
+		if after >= remaining {
+			return fmt.Errorf("backfill of %s made no progress on guard %q: %d rows still match after batch %d",
+				table, where, after, pass)
+		}
+		slog.Debug("v13 backfill batch applied", "table", table, "rows", remaining-after, "remaining", after, "pass", pass)
+		remaining = after
+	}
+	return nil
+}
+
+// countWhere counts the rows of a table matching a guard.
+func countWhere(ctx context.Context, exec Executor, table, where string, params map[string]interface{}) (int, error) {
+	rows, err := exec.Query(ctx, fmt.Sprintf(
+		"SELECT count() AS n FROM %s WHERE %s GROUP ALL;", table, where), params)
+	if err != nil {
+		return 0, err
+	}
+	if len(rows) == 0 {
+		return 0, nil
+	}
+	return toInt(rows[0]["n"]), nil
+}
+
+// verifyNoStrandedRows fails when any memory table still holds a row without an
+// org_id. It uses its own alias so a test double can tell it apart from the
+// per-batch progress count.
+func verifyNoStrandedRows(ctx context.Context, exec Executor) error {
+	var stranded []string
+	for _, table := range MemoryTables {
+		rows, err := exec.Query(ctx, fmt.Sprintf(
+			"SELECT count() AS stranded FROM %s WHERE org_id = NONE GROUP ALL;", table), nil)
+		if err != nil {
+			if isMissingTableError(err) {
+				continue
+			}
+			return fmt.Errorf("failed to verify the backfill of %s: %w", table, err)
+		}
+		if len(rows) == 0 {
+			continue
+		}
+		if n := toInt(rows[0]["stranded"]); n > 0 {
+			stranded = append(stranded, fmt.Sprintf("%s=%d", table, n))
 		}
 	}
+	if len(stranded) > 0 {
+		return fmt.Errorf(
+			"migration v13 backfill incomplete: rows without org_id remain and would be hidden by every tenancy filter: %s",
+			strings.Join(stranded, ", "))
+	}
+	return nil
 }
 
 // dedupTable invalidates duplicate rows inside one scope rather than deleting
@@ -419,7 +495,7 @@ COMMIT TRANSACTION;`, table, where, batch, assignments)
 // number of duplicate clusters it resolved.
 func dedupTable(ctx context.Context, exec Executor, table string) (int, error) {
 	rows, err := exec.Query(ctx, fmt.Sprintf(`
-SELECT scope, content_hash, count() AS n FROM %s
+SELECT <string> scope AS scope, content_hash, count() AS n FROM %s
 WHERE org_id != NONE AND valid_to = NONE AND content_hash != NONE
 GROUP BY scope, content_hash;`, table), nil)
 	if err != nil {
@@ -442,9 +518,12 @@ GROUP BY scope, content_hash;`, table), nil)
 		clusters++
 
 		// Keep the newest, invalidate the rest. ORDER BY updated_at makes the
-		// choice deterministic instead of relying on record id ordering.
+		// choice deterministic instead of relying on record id ordering. The
+		// ids and the scope are cast to strings in SurrealQL: SELECT VALUE
+		// comes back empty through the embedded wrapper and the remote client
+		// decodes record ids into structs type::record cannot parse back.
 		ids, err := exec.Query(ctx, fmt.Sprintf(`
-SELECT VALUE id FROM %s
+SELECT <string> id AS id, updated_at FROM %s
 WHERE org_id != NONE AND valid_to = NONE AND content_hash = $hash AND scope = type::record($scope)
 ORDER BY updated_at ASC;`, table), map[string]interface{}{"hash": hash, "scope": scope})
 		if err != nil {
@@ -486,28 +565,35 @@ func idOf(row map[string]interface{}) interface{} {
 // here, before the version bumps, which is the correct outcome: a silently
 // skipped uniqueness constraint would let the same fact be stored twice for ever.
 func tightenColumns(ctx context.Context, exec Executor) error {
+	// One statement per call: the embedded wrapper reports only the first
+	// statement's error, so a failing second statement in a pair would pass
+	// unseen there.
 	for _, table := range MemoryTables {
-		stmt := fmt.Sprintf(`
-DEFINE FIELD OVERWRITE org_id ON %s TYPE record<org>;
-DEFINE FIELD OVERWRITE scope ON %s TYPE record<mem_scope>;`, table, table)
-		if _, err := exec.Query(ctx, stmt, nil); err != nil {
-			if isMissingTableError(err) {
-				continue
+		for _, stmt := range []string{
+			fmt.Sprintf(`DEFINE FIELD OVERWRITE org_id ON %s TYPE record<org>;`, table),
+			fmt.Sprintf(`DEFINE FIELD OVERWRITE scope ON %s TYPE record<mem_scope>;`, table),
+		} {
+			if _, err := exec.Query(ctx, stmt, nil); err != nil {
+				if isMissingTableError(err) {
+					break
+				}
+				return fmt.Errorf("failed to tighten the scope columns on %s: %w", table, err)
 			}
-			return fmt.Errorf("failed to tighten the scope columns on %s: %w", table, err)
 		}
 	}
 
 	for _, table := range HashUniqueTables {
 		p := tableIndexPrefix[table]
-		stmt := fmt.Sprintf(`
-DEFINE FIELD OVERWRITE content_hash ON %s TYPE string;
-DEFINE INDEX IF NOT EXISTS idx_%s_hash ON %s FIELDS org_id, scope, content_hash UNIQUE;`, table, p, table)
-		if _, err := exec.Query(ctx, stmt, nil); err != nil {
-			if isMissingTableError(err) {
-				continue
+		for _, stmt := range []string{
+			fmt.Sprintf(`DEFINE FIELD OVERWRITE content_hash ON %s TYPE string;`, table),
+			fmt.Sprintf(`DEFINE INDEX IF NOT EXISTS idx_%s_hash ON %s FIELDS org_id, scope, content_hash UNIQUE;`, p, table),
+		} {
+			if _, err := exec.Query(ctx, stmt, nil); err != nil {
+				if isMissingTableError(err) {
+					break
+				}
+				return fmt.Errorf("failed to build the content hash index on %s: %w", table, err)
 			}
-			return fmt.Errorf("failed to build the content hash index on %s: %w", table, err)
 		}
 	}
 	return nil
