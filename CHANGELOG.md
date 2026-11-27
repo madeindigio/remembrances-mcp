@@ -159,8 +159,11 @@
   - the rule follows the caller's provenance, not the `require-principal`
     switch: a caller is the local user only when the call did not come over
     HTTP from another machine (stdio, background work, or a loopback peer with
-    no forwarding header) and its principal is absent or minted by the core's
-    legacy path. A token principal is confined even when it names
+    no forwarding header while no HTTP authentication provider is
+    installed) and its principal is absent or minted by the core's legacy
+    path. A reverse proxy on the same host does not make a call local, and
+    with team mode, Alchemai Mem or any module auth provider installed every
+    HTTP caller is a tenant. A token principal is confined even when it names
     `org:legacy`, and so is an unauthenticated HTTP call from the network,
     including one passing `user_id: "local"`: **behaviour change** for code
     tools reached over HTTP from another machine without authentication,

@@ -35,3 +35,25 @@ func TestModuleRoutesCarryTheirProvenance(t *testing.T) {
 		}
 	}
 }
+
+// TestInstallingAnAuthProviderEndsLocalHTTPCalls: registering module routes
+// with an authentication provider marks HTTP callers as tenants.
+func TestInstallingAnAuthProviderEndsLocalHTTPCalls(t *testing.T) {
+	prev := requestinfo.HTTPAuthActive()
+	t.Cleanup(func() { requestinfo.SetHTTPAuthActive(prev) })
+	requestinfo.SetHTTPAuthActive(false)
+
+	tr := NewHTTPTransport(":0")
+	tr.RegisterModuleRoutes(nil)
+	if requestinfo.HTTPAuthActive() {
+		t.Fatal("registering routes without a provider marked auth active")
+	}
+	tr.RegisterModuleRoutes(nil, &authProvider{id: "test.auth.provenance"})
+	if !requestinfo.HTTPAuthActive() {
+		t.Fatal("an auth provider did not mark HTTP callers as tenants")
+	}
+	info := &requestinfo.Info{RemoteAddr: "127.0.0.1:1"}
+	if info.LocalCall() {
+		t.Error("a loopback call counts as local with an auth provider installed")
+	}
+}

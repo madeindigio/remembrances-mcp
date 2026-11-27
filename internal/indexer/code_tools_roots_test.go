@@ -233,6 +233,7 @@ func TestTheLocalCallerIsDecidedByProvenance(t *testing.T) {
 		{"non-loopback HTTP, user_id local", over("192.0.2.10:443", nil)(as(storage.PrincipalForUser("local"))), false},
 		{"loopback through a proxy", over("127.0.0.1:50000", http.Header{"X-Forwarded-For": {"198.51.100.7"}})(context.Background()), false},
 		{"loopback, Forwarded header", over("127.0.0.1:50000", http.Header{"Forwarded": {"for=198.51.100.7"}})(context.Background()), false},
+		{"loopback, X-Real-IP header", over("127.0.0.1:50000", http.Header{"X-Real-Ip": {"198.51.100.7"}})(context.Background()), false},
 		{"unparseable peer", over("somewhere", nil)(context.Background()), false},
 		{"token claiming org:legacy, stdio", none(as(tokenLegacy)), false},
 		{"token claiming org:legacy, loopback", over("127.0.0.1:1", nil)(as(tokenLegacy)), false},
@@ -258,5 +259,32 @@ func TestTheLocalCallerIsDecidedByProvenance(t *testing.T) {
 	_ = json.Unmarshal(raw, &decoded)
 	if decoded.FromLegacyPath() {
 		t.Error("a principal decoded from JSON carries the legacy-path flag")
+	}
+}
+
+// TestNoHTTPCallerIsLocalWhenAnAuthProviderIsInstalled: with team mode, Mem
+// or any module authentication provider installed, HTTP callers are tenants,
+// even on a plain loopback connection. stdio stays local.
+func TestNoHTTPCallerIsLocalWhenAnAuthProviderIsInstalled(t *testing.T) {
+	_, _, outside, _, _ := rootsFixture(t)
+	previous := storage.RequirePrincipal()
+	storage.SetRequirePrincipal(false)
+	t.Cleanup(func() { storage.SetRequirePrincipal(previous) })
+	withCodeToolsRoots(t)
+	prevAuth := requestinfo.HTTPAuthActive()
+	t.Cleanup(func() { requestinfo.SetHTTPAuthActive(prevAuth) })
+
+	loopback := requestinfo.NewContext(context.Background(), &requestinfo.Info{RemoteAddr: "127.0.0.1:50000"})
+
+	requestinfo.SetHTTPAuthActive(false)
+	if err := CheckCodeToolsRoot(loopback, outside); err != nil {
+		t.Errorf("plain loopback with no auth provider was confined: %v", err)
+	}
+	requestinfo.SetHTTPAuthActive(true)
+	if err := CheckCodeToolsRoot(loopback, outside); !errors.Is(err, ErrCodeToolsDisabled) {
+		t.Errorf("plain loopback with an auth provider installed: %v, want confined", err)
+	}
+	if err := CheckCodeToolsRoot(principal.NewContext(context.Background(), storage.LocalPrincipal()), outside); err != nil {
+		t.Errorf("stdio with an auth provider installed was confined: %v", err)
 	}
 }

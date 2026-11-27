@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync/atomic"
 )
 
 // The HTTP request behind an MCP tool call.
@@ -99,6 +100,31 @@ func (i *Info) BearerToken() string {
 		return ""
 	}
 	return strings.TrimSpace(value[len(prefix):])
+}
+
+// httpAuthActive records that an HTTP authentication provider is installed
+// (team mode, Alchemai Mem, any module HTTPAuthProvider). It is
+// process-wide because the providers are: once one guards the HTTP
+// transports, every HTTP caller is expected to be authenticated, and none is
+// the local user, wherever the connection appears to come from.
+var httpAuthActive atomic.Bool
+
+// SetHTTPAuthActive records whether an HTTP authentication provider is
+// installed. The transports and main set it when they install providers.
+func SetHTTPAuthActive(active bool) { httpAuthActive.Store(active) }
+
+// HTTPAuthActive reports whether an HTTP authentication provider is
+// installed.
+func HTTPAuthActive() bool { return httpAuthActive.Load() }
+
+// LocalCall reports whether an HTTP call may be treated as the machine's
+// local user: it came from a loopback peer with no forwarding header
+// (FromLoopback) and no HTTP authentication provider is installed. A reverse
+// proxy on the same host makes every remote request look like loopback, and
+// an installed provider means HTTP callers are tenants; either way the call
+// is not local.
+func (i *Info) LocalCall() bool {
+	return i.FromLoopback() && !HTTPAuthActive()
 }
 
 // proxyHeaders are the headers a forwarding proxy adds. Their presence means

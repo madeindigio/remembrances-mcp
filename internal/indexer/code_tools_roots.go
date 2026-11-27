@@ -108,8 +108,9 @@ func CheckCodeToolsRoot(ctx context.Context, path string) error {
 // by provenance, never by what a principal claims:
 //
 //  1. the call did not come over HTTP from another machine: there is no
-//     request in the context (stdio, background work) or the peer is a
-//     loopback address with no forwarding header (requestinfo.FromLoopback);
+//     request in the context (stdio, background work), or the peer is a
+//     loopback address with no forwarding header and no HTTP authentication
+//     provider is installed (requestinfo.Info.LocalCall);
 //  2. and the principal is absent, or was minted by the core's legacy path
 //     (principal.FromLegacyPath). A principal decoded from a token never is,
 //     even one naming org:legacy, and a legacy user label received over the
@@ -118,7 +119,7 @@ func CheckCodeToolsRoot(ctx context.Context, path string) error {
 // A context with no principal while require_principal is on is not local:
 // storage refuses it anyway, and nothing should touch the path before that.
 func isLocalCaller(ctx context.Context) bool {
-	if info, ok := requestinfo.FromContext(ctx); ok && !info.FromLoopback() {
+	if info, ok := requestinfo.FromContext(ctx); ok && !info.LocalCall() {
 		return false
 	}
 	p, ok := principal.FromContext(ctx)

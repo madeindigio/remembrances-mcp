@@ -200,9 +200,11 @@ user only by provenance, when both hold:
 
 - the call did not come over HTTP from another machine: stdio, background
   work, or an HTTP request whose peer is a loopback address (127.0.0.0/8,
-  `::1`) and that carries no forwarding header (`Forwarded`,
-  `X-Forwarded-For`, ...; there is no trusted-proxy setting, so a call
-  through any proxy counts as remote);
+  `::1`), that carries no forwarding header (`Forwarded`, `X-Forwarded-For`,
+  `X-Real-IP`, ...; there is no trusted-proxy setting, so a call through any
+  proxy, including one on the same host, counts as remote), and only while
+  no HTTP authentication provider is installed (team mode, Alchemai Mem, any
+  module provider): with one, every HTTP caller is a tenant;
 - and it has no principal, or the principal was minted by the core's legacy
   path (the local identity, a legacy `user_id`). A principal from a token is
   never local, even one naming `org:legacy`.

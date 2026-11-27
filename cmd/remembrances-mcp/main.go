@@ -17,6 +17,7 @@ import (
 	"github.com/madeindigio/remembrances-mcp/v2/internal/config"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/indexer"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/kb"
+	"github.com/madeindigio/remembrances-mcp/v2/internal/requestinfo"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/transport"
 	_ "github.com/madeindigio/remembrances-mcp/v2/modules/standard"
@@ -502,6 +503,11 @@ func Main() {
 			kbWatcher = w
 		}
 	}
+
+	// Any HTTP authentication provider (team mode, Alchemai Mem, a module)
+	// makes every HTTP caller a tenant for the code tools, wherever the
+	// connection appears to come from.
+	requestinfo.SetHTTPAuthActive(len(modManager.GetHTTPAuthProviders()) > 0)
 
 	// The MCP Streamable HTTP endpoint authenticates with the same providers
 	// the module HTTP routes use. They are only known now, once the modules
