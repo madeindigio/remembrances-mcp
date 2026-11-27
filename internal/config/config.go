@@ -91,6 +91,15 @@ type Config struct {
 	// configured they are disabled for tenants. Comma-separated, or a YAML
 	// list.
 	CodeToolsRoots string `mapstructure:"code-tools-roots"`
+	// TeamMode turns on OSS team mode: one shared memory for every holder of
+	// a valid team token. The team auth provider guards MCP Streamable HTTP
+	// and the HTTP API, and no other auth provider may be loaded next to it.
+	// Env: GOMEM_TEAM_MODE.
+	TeamMode bool `mapstructure:"team-mode"`
+	// InsecureNoAuth allows serving without any authentication on a
+	// non-loopback address, which is otherwise a startup error.
+	// Env: GOMEM_INSECURE_NO_AUTH.
+	InsecureNoAuth bool `mapstructure:"insecure-no-auth"`
 	// Module configuration
 	Modules        map[string]ModuleEntry `mapstructure:"modules"`
 	DisableModules []string               `mapstructure:"disable"`
@@ -126,6 +135,8 @@ func Load() (*Config, error) {
 	pflag.String("mcp-http-endpoint", "/mcp", "HTTP path for the MCP Streamable HTTP endpoint, can also be set via GOMEM_MCP_HTTP_ENDPOINT")
 
 	pflag.Bool("require-principal", false, "Refuse storage calls that carry no principal instead of falling back to the legacy user_id identity (RM-10; default true from v1)")
+	pflag.Bool("team-mode", false, "Enable OSS team mode: every holder of a valid team token shares one memory; requires --mcp-http or --http (env GOMEM_TEAM_MODE)")
+	pflag.Bool("insecure-no-auth", false, "Allow serving without authentication on a non-loopback address (env GOMEM_INSECURE_NO_AUTH); never use on a reachable network")
 	pflag.Bool("http", false, "Enable HTTP JSON API transport")
 	pflag.String("http-addr", ":8080", "Address to bind HTTP transport (host:port), can also be set via GOMEM_HTTP_ADDR")
 	pflag.Bool("rest-api-serve", false, "Enable REST API server")

@@ -112,6 +112,14 @@ func (h *HTTPTransport) SetupMCPRoutes(mcpServer *mcpserver.Server) error {
 }
 
 func (h *HTTPTransport) handleHealth(w http.ResponseWriter, r *http.Request) {
+	serveHealth(w, r)
+}
+
+// serveHealth is the liveness probe both listeners serve. It sits outside the
+// authentication layer on purpose: an orchestrator must be able to tell a live
+// process from a dead one without a credential, including a team mode server
+// that refuses everything else until a team exists.
+func serveHealth(w http.ResponseWriter, r *http.Request) {
 	// The document says this path answers GET, so the handler answers GET.
 	// It used to reply 200 to any method, including POST and DELETE, which the
 	// route parity test found the moment the document was generated.

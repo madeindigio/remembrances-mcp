@@ -94,6 +94,13 @@ func NewMCPHTTPServer(addr, endpoint string, stateMode mcptransport.StateMode, l
 
 	mux := http.NewServeMux()
 	mux.Handle(endpoint, s)
+	// The liveness probe, outside the authentication layer like the HTTP
+	// API's. A container running only --mcp-http has no other listener to
+	// probe. It is not in the API document, which describes the HTTP API
+	// listener, where the same path is already documented.
+	if endpoint != HealthPath {
+		mux.HandleFunc(HealthPath, serveHealth)
+	}
 	s.srv = &http.Server{
 		Addr:        addr,
 		Handler:     mux,
@@ -101,6 +108,11 @@ func NewMCPHTTPServer(addr, endpoint string, stateMode mcptransport.StateMode, l
 	}
 	return s, nil
 }
+
+// Handler returns the listener's whole handler: the MCP endpoint behind the
+// authentication chain and the unauthenticated liveness probe. Tests and
+// embedders drive it without binding a socket.
+func (s *MCPHTTPServer) Handler() http.Handler { return s.srv.Handler }
 
 // Transport returns the go-mcp transport to hand to mcpserver.NewServer.
 func (s *MCPHTTPServer) Transport() mcptransport.ServerTransport { return s.transport }
