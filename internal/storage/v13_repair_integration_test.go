@@ -164,8 +164,8 @@ func strandKV(t *testing.T, st *SurrealDBStorage, keys []string) {
 		}
 	}
 	n, _ := st.Query(ctx, "SELECT count() AS n FROM kv_memories WHERE org_id = NONE GROUP ALL;", nil)
-	if len(n) == 0 || toIntValue(n[0]["n"]) != len(keys) {
-		t.Fatalf("expected %d stranded rows, got %v", len(keys), n)
+	if len(n) == 0 || toIntValue(n[0]["n"]) < len(keys) {
+		t.Fatalf("expected at least %d stranded rows, got %v", len(keys), n)
 	}
 }
 
@@ -844,5 +844,58 @@ func TestStringCastOfNoneIsTheWordNONE(t *testing.T) {
 	}
 	if v, _ := rows[0]["rec"].(string); v != "org:legacy" {
 		t.Errorf("<string> org:legacy = %#v", rows[0]["rec"])
+	}
+}
+
+// TestV13RepairKeepsTheNewestOfTwoRecoveredFacts covers the case with no
+// non-recovered row: two hidden rows of one fact (possible where the v1
+// fact index never held, as on embedded stores). The repair must keep the
+// one with the newer updated_at and supersede the other.
+func TestV13RepairKeepsTheNewestOfTwoRecoveredFacts(t *testing.T) {
+	ctx := context.Background()
+	st := newIntegrationStorage(t)
+	seedLegacyKV(t, st, nil)
+	if _, err := st.query(ctx, "REMOVE INDEX idx_kv_user_key ON kv_memories;", nil); err != nil {
+		t.Fatalf("failed to drop the v1 fact index: %v", err)
+	}
+	for _, r := range []struct{ value, at string }{
+		{"older", "2025-01-01T00:00:00Z"},
+		{"newer", "2025-06-01T00:00:00Z"},
+	} {
+		if _, err := st.query(ctx,
+			"CREATE kv_memories SET user_id = 'carol', key = 'city', value = $v, updated_at = <datetime> $at, created_at = <datetime> $at;",
+			map[string]interface{}{"v": r.value, "at": r.at}); err != nil {
+			t.Fatalf("seed failed: %v", err)
+		}
+	}
+	// The store is at v12, so the chain resumes at v13 and does not rebuild
+	// the v1 index over the two rows.
+	if err := st.ensureSchemaVersionTable(ctx); err != nil {
+		t.Fatalf("schema_version: %v", err)
+	}
+	if err := st.setSchemaVersion(ctx, 12); err != nil {
+		t.Fatalf("set version: %v", err)
+	}
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("migration failed: %v", err)
+	}
+	if _, err := st.query(ctx, "REMOVE INDEX IF EXISTS idx_kv_scope_user_key ON kv_memories;", nil); err != nil {
+		t.Fatalf("fixture failed: %v", err)
+	}
+	strandKV(t, st, []string{"city"})
+
+	report, err := st.RepairV13(ctx)
+	if err != nil {
+		t.Fatalf("repair failed: %v", err)
+	}
+	if report.SupersededFacts != 1 {
+		t.Errorf("expected one superseded fact, got %d", report.SupersededFacts)
+	}
+	if got, err := st.GetFact(ctx, "carol", "city"); err != nil || fmt.Sprint(got) != "newer" {
+		t.Errorf("GetFact = %v, %v; want newer", got, err)
+	}
+	live, _ := st.Query(ctx, "SELECT `value` FROM kv_memories WHERE key = 'city' AND valid_to = NONE;", nil)
+	if len(live) != 1 {
+		t.Errorf("expected one live row, got %v", live)
 	}
 }
