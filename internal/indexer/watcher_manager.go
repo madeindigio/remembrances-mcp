@@ -123,13 +123,13 @@ func (wm *WatcherManager) ActivateProject(ctx context.Context, projectID string)
 
 	// Process outdated files in background.
 	//
-	// This used to pass context.Background(), which kept the work alive and
-	// threw the caller's identity away: every storage call the catch-up made
-	// ran with no principal. BackgroundContext is the same detachment without
-	// the loss, and it is derived here rather than inside the goroutine so the
-	// identity is captured while the caller's context is still the caller's.
+	// The catch-up runs on the watcher's own context: it outlives this call
+	// and keeps the activating principal (the defect this once had was
+	// context.Background(), which lost it), and it is cancelled when the
+	// watcher stops, so deactivating or switching the watch ends the
+	// catch-up instead of leaving it indexing a project nobody watches.
 	if len(outdatedFiles) > 0 {
-		catchUpCtx := storage.BackgroundContext(ctx)
+		catchUpCtx := watcher.Context()
 		go func() {
 			if err := watcher.ProcessOutdatedFiles(catchUpCtx, outdatedFiles); err != nil {
 				slog.Warn("failed to process outdated files", "project_id", projectID, "error", err)

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -26,9 +27,21 @@ type CodeWatcher struct {
 	indexer   *Indexer
 	storage   storage.FullStorage
 	watcher   *fsnotify.Watcher
-	cancel    context.CancelFunc
-	once      sync.Once
+	// ctx is the watcher's own context: the activating principal and the
+	// other values of the activation, cancelled by Stop. Work done on the
+	// watcher's behalf after activation runs on it, so Stop ends it.
+	ctx     context.Context
+	cancel  context.CancelFunc
+	once    sync.Once
+	stopped atomic.Bool
 }
+
+// Context returns the watcher's own context: it carries the activating
+// principal and is cancelled when the watcher stops.
+func (w *CodeWatcher) Context() context.Context { return w.ctx }
+
+// Stopped reports whether Stop has run.
+func (w *CodeWatcher) Stopped() bool { return w.stopped.Load() }
 
 // StartCodeWatcher creates and starts a new code watcher for a project.
 // It returns immediately after starting background goroutines for the initial scan and event loop.
@@ -63,6 +76,7 @@ func StartCodeWatcher(parentCtx context.Context, project *storage.CodeProject, i
 		indexer:   indexer,
 		storage:   st,
 		watcher:   fw,
+		ctx:       ctx,
 		cancel:    cancel,
 	}
 
@@ -111,6 +125,7 @@ func (w *CodeWatcher) Stop() {
 		return
 	}
 	w.once.Do(func() {
+		w.stopped.Store(true)
 		w.cancel()
 		_ = w.watcher.Close()
 		slog.Info("code watcher stopped", "project_id", w.projectID, "path", w.rootPath)
