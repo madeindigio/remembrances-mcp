@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"fmt"
-	"strconv"
 
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
 )
@@ -26,19 +25,32 @@ func (s *SurrealDBStorage) GetStats(ctx context.Context, userID string) (*Memory
 	where := t.where()
 	stats := &MemoryStats{}
 
-	stats.KeyValueCount = s.getCount(ctx, fmt.Sprintf("SELECT count() AS count FROM kv_memories %s GROUP ALL", where), params)
-	stats.VectorCount = s.getCount(ctx, fmt.Sprintf("SELECT count() AS count FROM vector_memories %s GROUP ALL", where), params)
-	stats.EntityCount = s.getCount(ctx, fmt.Sprintf("SELECT count() AS count FROM entities %s GROUP ALL", where), params)
-	stats.EventCount = s.getCount(ctx, fmt.Sprintf("SELECT count() AS count FROM events %s GROUP ALL", where), params)
+	for _, c := range []struct {
+		table string
+		dst   *int
+	}{
+		{"kv_memories", &stats.KeyValueCount},
+		{"vector_memories", &stats.VectorCount},
+		{"entities", &stats.EntityCount},
+		{"events", &stats.EventCount},
+	} {
+		n, err := s.getCount(ctx, fmt.Sprintf("SELECT count() AS count FROM %s %s GROUP ALL", c.table, where), params)
+		if err != nil {
+			return nil, fmt.Errorf("failed to count %s: %w", c.table, err)
+		}
+		*c.dst = n
+	}
 
-	relationshipCount := 0
-	for _, tbl := range migrations.EdgeTables {
-		relationshipCount += s.getCount(ctx, fmt.Sprintf("SELECT count() AS count FROM %s %s GROUP ALL", tbl, where), params)
+	relationshipCount, err := s.relationshipCount(ctx, where, params)
+	if err != nil {
+		return nil, err
 	}
 	stats.RelationshipCount = relationshipCount
 
 	// Count distinct documents, not individual chunks.
-	stats.DocumentCount = s.getDistinctDocumentCount(ctx, t)
+	if stats.DocumentCount, err = s.getDistinctDocumentCount(ctx, t); err != nil {
+		return nil, err
+	}
 
 	stats.TotalSize = s.contentBytes(ctx, t)
 	return stats, nil
@@ -94,20 +106,21 @@ func (s *SurrealDBStorage) updateUserStat(ctx context.Context, userID, statField
 	var newValue int
 	switch statField {
 	case "vector_count":
-		newValue = s.getCount(ctx, fmt.Sprintf("SELECT count() AS count FROM vector_memories %s GROUP ALL", where), params)
+		newValue, err = s.getCount(ctx, fmt.Sprintf("SELECT count() AS count FROM vector_memories %s GROUP ALL", where), params)
 	case "entity_count":
-		newValue = s.getCount(ctx, fmt.Sprintf("SELECT count() AS count FROM entities %s GROUP ALL", where), params)
+		newValue, err = s.getCount(ctx, fmt.Sprintf("SELECT count() AS count FROM entities %s GROUP ALL", where), params)
 	case "relationship_count":
-		for _, tbl := range migrations.EdgeTables {
-			newValue += s.getCount(ctx, fmt.Sprintf("SELECT count() AS count FROM %s %s GROUP ALL", tbl, where), params)
-		}
+		newValue, err = s.relationshipCount(ctx, where, params)
 	case "document_count":
 		// Count distinct documents, not individual chunks
-		newValue = s.getDistinctDocumentCount(ctx, t)
+		newValue, err = s.getDistinctDocumentCount(ctx, t)
 	case "key_value_count":
-		newValue = s.getCount(ctx, fmt.Sprintf("SELECT count() AS count FROM kv_memories %s GROUP ALL", where), params)
+		newValue, err = s.getCount(ctx, fmt.Sprintf("SELECT count() AS count FROM kv_memories %s GROUP ALL", where), params)
 	default:
 		return fmt.Errorf("invalid stat field: %s", statField)
+	}
+	if err != nil {
+		return fmt.Errorf("failed to recompute %s: %w", statField, err)
 	}
 
 	label := userID
@@ -141,51 +154,52 @@ func (s *SurrealDBStorage) updateUserStat(ctx context.Context, userID, statField
 // the caller. Chunked documents share the same source_file value while
 // non-chunked documents only have file_path set, so the coalesce operator (??)
 // picks the canonical identifier before the grouping.
-func (s *SurrealDBStorage) getDistinctDocumentCount(ctx context.Context, t *tenancy) int {
+func (s *SurrealDBStorage) getDistinctDocumentCount(ctx context.Context, t *tenancy) (int, error) {
 	query := fmt.Sprintf(
 		"SELECT count() AS count FROM (SELECT (source_file ?? file_path) AS doc_id FROM knowledge_base %s GROUP BY doc_id) GROUP ALL",
 		t.where())
 	return s.getCount(ctx, query, t.params(nil))
 }
 
-// getCount is a helper to run a count query and extract the count
-func (s *SurrealDBStorage) getCount(ctx context.Context, query string, params map[string]interface{}) int {
+// relationshipCount sums the visible edges across every edge table.
+func (s *SurrealDBStorage) relationshipCount(ctx context.Context, where string, params map[string]interface{}) (int, error) {
+	total := 0
+	for _, tbl := range migrations.EdgeTables {
+		n, err := s.getCount(ctx, fmt.Sprintf("SELECT count() AS count FROM %s %s GROUP ALL", tbl, where), params)
+		if err != nil {
+			return 0, fmt.Errorf("failed to count %s: %w", tbl, err)
+		}
+		total += n
+	}
+	return total, nil
+}
+
+// getCount runs a count query and sums its "count" column. A failed query
+// still reads as 0, as it always has (the stats are best effort and a table
+// may not exist yet), but a count that comes back in a kind ToInt cannot read
+// is an error: it used to be a silent 0 on the remote path.
+func (s *SurrealDBStorage) getCount(ctx context.Context, query string, params map[string]interface{}) (int, error) {
 	countResult, err := s.query(ctx, query, params)
 	if err != nil || countResult == nil || len(*countResult) == 0 {
-		return 0
+		return 0, nil
 	}
 	queryResult := (*countResult)[0]
-	if queryResult.Status == "OK" && len(queryResult.Result) > 0 {
-		total := 0
-		for _, row := range queryResult.Result {
-			val, ok := row["count"]
-			if !ok {
-				continue
-			}
-			switch v := val.(type) {
-			case float64:
-				total += int(v)
-			case float32:
-				total += int(v)
-			case int:
-				total += v
-			case int64:
-				total += int(v)
-			case uint64:
-				total += int(v)
-			case string:
-				if parsed, err := strconv.Atoi(v); err == nil {
-					total += parsed
-				}
-			default:
-				if parsed, err := strconv.Atoi(fmt.Sprint(v)); err == nil {
-					total += parsed
-				}
-			}
-		}
-		return total
+	if queryResult.Status != "OK" {
+		return 0, nil
 	}
-	return 0
+	total := 0
+	for _, row := range queryResult.Result {
+		val, ok := row["count"]
+		if !ok {
+			continue
+		}
+		n, err := ToInt(val)
+		if err != nil {
+			return 0, fmt.Errorf("count: %w", err)
+		}
+		total += n
+	}
+	return total, nil
 }
 
 // CountByUserID returns counts grouped by the legacy user_id label for a
@@ -229,26 +243,11 @@ func (s *SurrealDBStorage) CountByUserID(ctx context.Context, tableName string) 
 		if !ok {
 			continue
 		}
-		switch v := cntVal.(type) {
-		case float64:
-			counts[uid] = int(v)
-		case float32:
-			counts[uid] = int(v)
-		case int:
-			counts[uid] = v
-		case int64:
-			counts[uid] = int(v)
-		case uint64:
-			counts[uid] = int(v)
-		case string:
-			if parsed, err := strconv.Atoi(v); err == nil {
-				counts[uid] = parsed
-			}
-		default:
-			if parsed, err := strconv.Atoi(fmt.Sprint(v)); err == nil {
-				counts[uid] = parsed
-			}
+		n, err := ToInt(cntVal)
+		if err != nil {
+			return counts, fmt.Errorf("failed to count user_ids for table %s: %w", tableName, err)
 		}
+		counts[uid] = n
 	}
 
 	return counts, nil

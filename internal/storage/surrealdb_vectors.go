@@ -175,10 +175,14 @@ func (s *SurrealDBStorage) parseVectorResults(result *[]QueryResult) ([]VectorRe
 		if queryResult.Status == "OK" && queryResult.Result != nil {
 			resultSlice := queryResult.Result
 			for _, itemMap := range resultSlice {
+				similarity, err := getFloat64(itemMap, "similarity")
+				if err != nil {
+					return nil, err
+				}
 				vectorResult := VectorResult{
 					ID:         getString(itemMap, "id"),
 					Content:    getString(itemMap, "content"),
-					Similarity: getFloat64(itemMap, "similarity"),
+					Similarity: similarity,
 					Metadata:   getMap(itemMap, "metadata"),
 					CreatedAt:  getTime(itemMap, "created_at"),
 					UpdatedAt:  getTime(itemMap, "updated_at"),

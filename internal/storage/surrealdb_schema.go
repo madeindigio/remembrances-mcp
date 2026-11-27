@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -274,27 +273,11 @@ func (s *SurrealDBStorage) getCurrentSchemaVersion(ctx context.Context) (int, er
 		return 0, nil // No version set, start from 0
 	}
 
-	raw := queryResult.Result[0]["version"]
-	switch v := raw.(type) {
-	case float64:
-		return int(v), nil
-	case float32:
-		return int(v), nil
-	case int:
-		return v, nil
-	case int64:
-		return int(v), nil
-	case uint64:
-		return int(v), nil
-	case string:
-		// Try to parse numeric string
-		if parsed, err := strconv.Atoi(v); err == nil {
-			return parsed, nil
-		}
-		return 0, fmt.Errorf("invalid version format in schema_version table: non-numeric string")
-	default:
-		return 0, fmt.Errorf("invalid version format in schema_version table")
+	version, err := ToInt(queryResult.Result[0]["version"])
+	if err != nil {
+		return 0, fmt.Errorf("invalid version format in schema_version table: %w", err)
 	}
+	return version, nil
 }
 
 // setSchemaVersion updates the schema version

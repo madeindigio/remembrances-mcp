@@ -83,7 +83,10 @@ func (s *SurrealDBStorage) SaveEvent(ctx context.Context, userID, subject, conte
 		queryResult := (*result)[0]
 		if queryResult.Status == "OK" && len(queryResult.Result) > 0 {
 			rec := queryResult.Result[0]
-			eventID := extractRecordID(rec["id"])
+			eventID, err := RecordIDString(rec["id"])
+			if err != nil {
+				return "", time.Time{}, fmt.Errorf("failed to read the saved event id: %w", err)
+			}
 			createdAt := getTime(rec, "created_at")
 			if createdAt.IsZero() {
 				createdAt = time.Now()
@@ -243,9 +246,11 @@ func (s *SurrealDBStorage) parseEventResults(result *[]QueryResult) ([]EventSear
 		for _, rec := range qr.Result {
 			event := Event{}
 
-			if id, ok := rec["id"]; ok {
-				event.ID = fmt.Sprintf("%v", id)
+			id, err := RecordIDString(rec["id"])
+			if err != nil {
+				return nil, fmt.Errorf("event id: %w", err)
 			}
+			event.ID = id
 			if userID, ok := rec["user_id"].(string); ok {
 				event.UserID = userID
 			}
@@ -261,9 +266,12 @@ func (s *SurrealDBStorage) parseEventResults(result *[]QueryResult) ([]EventSear
 			// A string on the embedded (JSON) path, a time.Time on the remote one.
 			event.CreatedAt = getTime(rec, "created_at")
 
-			var relevance float64 = 1.0
-			if rel, ok := rec["relevance"].(float64); ok {
-				relevance = rel
+			// A search without a relevance column ranks every hit equally.
+			relevance := 1.0
+			if raw, ok := rec["relevance"]; ok && raw != nil {
+				if relevance, err = ToFloat64(raw); err != nil {
+					return nil, fmt.Errorf("event %s: relevance: %w", id, err)
+				}
 			}
 
 			results = append(results, EventSearchResult{

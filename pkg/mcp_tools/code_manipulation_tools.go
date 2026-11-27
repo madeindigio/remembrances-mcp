@@ -174,11 +174,19 @@ func (cmtm *CodeManipulationToolManager) resolveSymbol(ctx context.Context, proj
 	filePath, _ := r["file_path"].(string)
 	absPath := filepath.Join(project.RootPath, filePath)
 
-	// Extract byte positions
-	startByte, _ := r["start_byte"].(float64)
-	endByte, _ := r["end_byte"].(float64)
-	startLine, _ := r["start_line"].(float64)
-	endLine, _ := r["end_line"].(float64)
+	// Extract byte positions. They are float64 on the embedded path and
+	// int64 on the remote one; a position that does not decode must fail
+	// here, because a silent 0 would make the edit rewrite the file from
+	// its first byte.
+	var pos [4]int
+	for i, field := range []string{"start_byte", "end_byte", "start_line", "end_line"} {
+		n, err := storage.ToInt(r[field])
+		if err != nil {
+			return nil, fmt.Errorf("symbol %v: %s: %w", r["id"], field, err)
+		}
+		pos[i] = n
+	}
+	startByte, endByte, startLine, endLine := pos[0], pos[1], pos[2], pos[3]
 	id, _ := r["id"].(string)
 	namePathVal, _ := r["name_path"].(string)
 	lang, _ := r["language"].(string)
@@ -188,10 +196,10 @@ func (cmtm *CodeManipulationToolManager) resolveSymbol(ctx context.Context, proj
 		ProjectID:    projectID,
 		FilePath:     filePath,
 		NamePath:     namePathVal,
-		StartByte:    int(startByte),
-		EndByte:      int(endByte),
-		StartLine:    int(startLine),
-		EndLine:      int(endLine),
+		StartByte:    startByte,
+		EndByte:      endByte,
+		StartLine:    startLine,
+		EndLine:      endLine,
 		Language:     treesitter.Language(lang),
 		AbsolutePath: absPath,
 	}, nil

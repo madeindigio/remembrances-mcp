@@ -604,7 +604,7 @@ func TestChangeFeedIsMonotonicResumableAndCarriesTombstones(t *testing.T) {
 	if err != nil {
 		t.Fatalf("counting the invalidated row: %v", err)
 	}
-	if n := (*rows)[0].Result[0]["count"]; convertToInt(n) == 0 {
+	if n, err := ToInt((*rows)[0].Result[0]["count"]); err != nil || n == 0 {
 		t.Fatal("the delete removed the row instead of invalidating it")
 	}
 

@@ -98,7 +98,10 @@ func (s *SurrealDBStorage) resolveEntityID(ctx context.Context, t *tenancy, enti
 		return "", fmt.Errorf("entity not found: %s", entityNameOrID)
 	}
 
-	entityID := extractRecordID(queryResult.Result[0]["id"])
+	entityID, err := RecordIDString(queryResult.Result[0]["id"])
+	if err != nil {
+		return "", fmt.Errorf("failed to read the id of entity %q: %w", entityNameOrID, err)
+	}
 	if entityID == "" {
 		return "", fmt.Errorf("entity ID not found for: %s", entityNameOrID)
 	}
