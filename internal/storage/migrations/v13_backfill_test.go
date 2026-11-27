@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 )
@@ -551,6 +552,9 @@ func TestTightenColumnsIssuesOneStatementPerCall(t *testing.T) {
 }
 
 func TestToIntDecodesEveryIntegerShapeAndRefusesTheRest(t *testing.T) {
+	if got, err := toInt(-float64(1 << 63)); err != nil || got != math.MinInt64 {
+		t.Errorf("toInt(-2^63) = %d, %v; the lower bound is inclusive", got, err)
+	}
 	for _, v := range []interface{}{
 		int(42), int8(42), int16(42), int32(42), int64(42),
 		uint(42), uint8(42), uint16(42), uint32(42), uint64(42),
@@ -562,6 +566,7 @@ func TestToIntDecodesEveryIntegerShapeAndRefusesTheRest(t *testing.T) {
 	}
 	for _, v := range []interface{}{
 		nil, "forty-two", 42.5, json.Number("4.2"), map[string]interface{}{"n": 1}, true, uint64(1 << 63),
+		float64(1 << 63), float64(1e19), -float64(1<<63) * 2, float32(1e20),
 	} {
 		if _, err := toInt(v); err == nil {
 			t.Errorf("toInt(%T %v) must fail rather than read 0", v, v)

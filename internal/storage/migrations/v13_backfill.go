@@ -388,6 +388,10 @@ func floatToInt(f float64) (int, error) {
 	if f != math.Trunc(f) || math.IsInf(f, 0) || math.IsNaN(f) {
 		return 0, fmt.Errorf("%v is not an integer", f)
 	}
+	// float64(math.MaxInt64) rounds up to 2^63, so the bound is exclusive.
+	if f >= 1<<63 || f < -(1<<63) {
+		return 0, fmt.Errorf("%v overflows int", f)
+	}
 	return int(f), nil
 }
 
