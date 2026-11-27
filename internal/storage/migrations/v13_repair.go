@@ -107,7 +107,7 @@ func RepairV13(ctx context.Context, exec Executor, opts V13Options) (*V13RepairR
 		}
 
 		for _, table := range strandedTables {
-			if err := backfillTable(ctx, exec, table, userIDs, batch); err != nil {
+			if err := backfillTable(ctx, exec, table, userIDs, batch, sequenceVersionExpr); err != nil {
 				return nil, fmt.Errorf("failed to repair %s: %w", table, err)
 			}
 		}

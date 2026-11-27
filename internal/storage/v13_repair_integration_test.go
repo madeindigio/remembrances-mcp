@@ -331,3 +331,93 @@ func TestV13StartupRepairIsANoOpOnAHealthyStore(t *testing.T) {
 		t.Errorf("the repair changed a healthy store:\nbefore %v\nafter  %v", before, after)
 	}
 }
+
+// kvField reads one column, cast to a string, for the given keys.
+func kvField(t *testing.T, st *SurrealDBStorage, field string, keys []string) map[string]string {
+	t.Helper()
+	rows, err := st.Query(context.Background(), fmt.Sprintf(
+		"SELECT key, <string> %s AS f FROM kv_memories WHERE key IN $keys AND valid_to = NONE;", field),
+		map[string]interface{}{"keys": keys})
+	if err != nil {
+		t.Fatalf("failed to read %s: %v", field, err)
+	}
+	out := map[string]string{}
+	for _, r := range rows {
+		out[fmt.Sprint(r["key"])] = fmt.Sprint(r["f"])
+	}
+	return out
+}
+
+// drainFeed pages the change feed to its end and returns the last cursor and
+// the ids it saw.
+func drainFeed(t *testing.T, st *SurrealDBStorage, ctx context.Context, cursor string) (string, []Change) {
+	t.Helper()
+	var all []Change
+	for page := 0; page < 100; page++ {
+		changes, next, err := st.ListChanges(ctx, "", cursor, 50)
+		if err != nil {
+			t.Fatalf("ListChanges: %v", err)
+		}
+		all = append(all, changes...)
+		if len(changes) == 0 || next == cursor {
+			return cursor, all
+		}
+		cursor = next
+	}
+	t.Fatal("the feed did not end")
+	return cursor, all
+}
+
+// TestV13RepairedRowsReachTheChangeFeed asserts a row the startup repair
+// recovers on a v14 store draws its version from the change feed sequence,
+// so a consumer holding a cursor past every existing row still receives it,
+// and that the repair keeps the row's own updated_at.
+func TestV13RepairedRowsReachTheChangeFeed(t *testing.T) {
+	ctx := context.Background()
+	st := newIntegrationStorage(t)
+	seedLegacyKV(t, st, legacyRows())
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("migration failed: %v", err)
+	}
+	alice := as(legacyAlice())
+
+	stranded := []string{"alice-1", "alice-3"}
+	before := kvField(t, st, "updated_at", stranded)
+	ids := kvField(t, st, "id", stranded)
+	strandKV(t, st, stranded)
+
+	// A genuine write after the upgrade, then a consumer that has read it all.
+	if err := st.SaveFact(alice, "", "fresh", "new"); err != nil {
+		t.Fatalf("SaveFact: %v", err)
+	}
+	cursor, _ := drainFeed(t, st, alice, "")
+
+	if _, err := st.RepairV13(ctx); err != nil {
+		t.Fatalf("repair failed: %v", err)
+	}
+
+	_, changes := drainFeed(t, st, alice, cursor)
+	got := map[string]bool{}
+	for _, c := range changes {
+		for key, id := range ids {
+			if c.ID == id || strings.HasSuffix(id, ":"+c.ID) {
+				got[key] = true
+			}
+		}
+	}
+	for _, key := range stranded {
+		if !got[key] {
+			t.Errorf("recovered row %s did not reach a consumer whose cursor was past every existing row (got %d changes)", key, len(changes))
+		}
+	}
+
+	versions := kvField(t, st, "version", stranded)
+	for _, key := range stranded {
+		if versions[key] == "1" {
+			t.Errorf("recovered row %s kept the migration's version 1 instead of a sequence value", key)
+		}
+	}
+	if after := kvField(t, st, "updated_at", stranded); !reflect.DeepEqual(before, after) {
+		t.Errorf("the repair rewrote updated_at:\nbefore %v\nafter  %v", before, after)
+	}
+}

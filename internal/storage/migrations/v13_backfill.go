@@ -219,7 +219,7 @@ func ApplyV13Data(ctx context.Context, exec Executor, opts V13Options) (*V13Repo
 		if report.RowsPerTable[table] == 0 {
 			continue
 		}
-		if err := backfillTable(ctx, exec, table, userIDs, batch); err != nil {
+		if err := backfillTable(ctx, exec, table, userIDs, batch, v13VersionExpr); err != nil {
 			return nil, fmt.Errorf("failed to backfill %s: %w", table, err)
 		}
 	}
@@ -358,7 +358,11 @@ COMMIT TRANSACTION;`,
 // backfillTable runs the bounded batch passes for one table. Tables that carry a
 // legacy user_id are processed per user first, then the rows with no label; the
 // rest go straight to the org-wide unassigned scope.
-func backfillTable(ctx context.Context, exec Executor, table string, userIDs []string, batch int) error {
+//
+// versionExpr is the SurrealQL the row's version is set to: v13VersionExpr
+// during the migration, sequenceVersionExpr once the change feed sequence
+// exists.
+func backfillTable(ctx context.Context, exec Executor, table string, userIDs []string, batch int, versionExpr string) error {
 	hasUserID := false
 	for _, t := range userIDTables {
 		if t == table {
@@ -370,7 +374,7 @@ func backfillTable(ctx context.Context, exec Executor, table string, userIDs []s
 	if hasUserID {
 		for _, uid := range userIDs {
 			slug := Slug(uid)
-			assignments := scopeAssignments(table, legacyScopePrefix+slug, legacyUserPrefix+slug, "private")
+			assignments := scopeAssignments(table, legacyScopePrefix+slug, legacyUserPrefix+slug, "private", versionExpr)
 			where := "org_id = NONE AND user_id = $uid"
 			if err := runBatches(ctx, exec, table, where, assignments,
 				map[string]interface{}{"uid": uid}, batch); err != nil {
@@ -382,23 +386,39 @@ func backfillTable(ctx context.Context, exec Executor, table string, userIDs []s
 	// Rows with no attributable principal. Making them org-visible restores
 	// exactly the access the legacy instance already gave: these tables either
 	// never had a user filter, or the row never carried a label.
-	assignments := scopeAssignments(table, LegacyUnassignedScopeID, "NONE", "org")
+	assignments := scopeAssignments(table, LegacyUnassignedScopeID, "NONE", "org", versionExpr)
 	if err := runBatches(ctx, exec, table, "org_id = NONE", assignments, nil, batch); err != nil {
 		return err
 	}
 	return nil
 }
 
+// v13VersionExpr is the version the migration gives a backfilled row. The
+// change feed sequence does not exist until v14, and the feed orders the rows
+// that share it by id.
+const v13VersionExpr = "1"
+
+// sequenceVersionExpr allocates a version from the org-wide change feed
+// sequence, the same expression the storage write path uses, so a row the
+// startup repair recovers on a v14 store appears in the feed after every
+// cursor a consumer already holds.
+var sequenceVersionExpr = fmt.Sprintf("sequence::nextval('%s')", ChangeFeedSequence)
+
 // scopeAssignments renders the SET clause of a backfill pass.
-func scopeAssignments(table, scopeID, createdBy, visibility string) string {
+//
+// updated_at keeps the row's own time (its creation time when it never had
+// one) rather than the time of the backfill: the dedup pass keeps the newest
+// row of a cluster, and a recovered legacy row must not win over a genuinely
+// newer one.
+func scopeAssignments(table, scopeID, createdBy, visibility, versionExpr string) string {
 	parts := []string{
 		fmt.Sprintf("org_id = %s", LegacyOrgID),
 		fmt.Sprintf("scope = %s", scopeID),
 		fmt.Sprintf("created_by = %s", createdBy),
 		fmt.Sprintf("visibility = '%s'", visibility),
 		fmt.Sprintf("valid_from = %s", validFromExpr(table)),
-		"updated_at = time::now()",
-		"version = 1",
+		fmt.Sprintf("updated_at = updated_at ?? %s", validFromExpr(table)),
+		"version = " + versionExpr,
 		"source = { origin: 'legacy', instance_id: 'unknown' }",
 	}
 	if expr, ok := contentExpr[table]; ok {
