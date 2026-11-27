@@ -507,7 +507,9 @@ func Main() {
 	// Any HTTP authentication provider (team mode, Alchemai Mem, a module)
 	// makes every HTTP caller a tenant for the code tools, wherever the
 	// connection appears to come from.
-	requestinfo.SetHTTPAuthActive(len(modManager.GetHTTPAuthProviders()) > 0)
+	if len(modManager.GetHTTPAuthProviders()) > 0 {
+		requestinfo.MarkHTTPAuthActive()
+	}
 
 	// The MCP Streamable HTTP endpoint authenticates with the same providers
 	// the module HTTP routes use. They are only known now, once the modules

@@ -140,8 +140,15 @@ func (i *Info) BearerToken() string {
 // the local user, wherever the connection appears to come from.
 var httpAuthActive atomic.Bool
 
-// SetHTTPAuthActive records whether an HTTP authentication provider is
-// installed. The transports and main set it when they install providers.
+// MarkHTTPAuthActive records that an HTTP authentication provider is
+// installed. It only ever turns the flag on: modules.AuthMiddleware, the
+// transports and main call it whenever they are given providers, and
+// nothing in production turns it off.
+func MarkHTTPAuthActive() { httpAuthActive.Store(true) }
+
+// SetHTTPAuthActive sets the flag either way. It exists for tests, which
+// must restore the state they found; production code calls
+// MarkHTTPAuthActive.
 func SetHTTPAuthActive(active bool) { httpAuthActive.Store(active) }
 
 // HTTPAuthActive reports whether an HTTP authentication provider is

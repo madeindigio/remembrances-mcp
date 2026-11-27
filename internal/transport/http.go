@@ -192,7 +192,7 @@ type moduleRouteEntry struct {
 func (h *HTTPTransport) RegisterModuleRoutes(providers []modules.HTTPEndpointProvider, authProviders ...modules.HTTPAuthProvider) {
 	if len(authProviders) > 0 {
 		// With a provider installed no HTTP caller is the local user.
-		requestinfo.SetHTTPAuthActive(true)
+		requestinfo.MarkHTTPAuthActive()
 	}
 	auth := modules.AuthMiddleware(authProviders, slog.Default())
 	installPrincipal := PrincipalMiddleware(slog.Default())

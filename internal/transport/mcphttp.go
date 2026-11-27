@@ -118,7 +118,7 @@ func (s *MCPHTTPServer) Addr() string { return s.addr }
 func (s *MCPHTTPServer) SetAuthProviders(providers []modules.HTTPAuthProvider) {
 	if len(providers) > 0 {
 		// With a provider installed no HTTP caller is the local user.
-		requestinfo.SetHTTPAuthActive(true)
+		requestinfo.MarkHTTPAuthActive()
 	}
 	h := modules.AuthMiddleware(providers, s.logger)(s.inner)
 	s.chain.Store(&h)

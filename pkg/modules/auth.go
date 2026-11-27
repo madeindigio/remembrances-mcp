@@ -4,6 +4,8 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+
+	"github.com/madeindigio/remembrances-mcp/v2/internal/requestinfo"
 )
 
 // authInfoContextKey is the private key under which the authenticated
@@ -55,6 +57,11 @@ func AuthMiddleware(providers []HTTPAuthProvider, logger *slog.Logger) HTTPMiddl
 	if len(providers) == 0 {
 		return func(next http.Handler) http.Handler { return next }
 	}
+	// With a provider guarding HTTP, no HTTP caller is the machine's local
+	// user (the code tools' provenance rule). Marked here, where every
+	// transport builds its authentication layer, so no wiring order can
+	// leave it unset.
+	requestinfo.MarkHTTPAuthActive()
 
 	return func(next http.Handler) http.Handler {
 		var handler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
