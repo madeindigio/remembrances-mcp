@@ -344,7 +344,11 @@ func (idx *Indexer) generateProjectID(absPath string) string {
 var ErrFileNotFound = errors.New("file not found")
 
 func fileNotFound(stage string, cause error) error {
-	slog.Debug("reindex refused", "stage", stage, "error_type", fmt.Sprintf("%T", cause))
+	if cause != nil {
+		slog.Debug("reindex refused", "stage", stage, "error_type", fmt.Sprintf("%T", cause))
+	} else {
+		slog.Debug("reindex refused", "stage", stage)
+	}
 	return ErrFileNotFound
 }
 
@@ -371,6 +375,15 @@ func (idx *Indexer) ReindexFile(ctx context.Context, projectID, filePath string)
 	// same ErrFileNotFound: the path is the caller's, and telling those
 	// cases apart would let it probe the server's filesystem. The cause is
 	// logged at debug only, by type.
+	//
+	// The extension is checked first, on the requested name, and an
+	// unsupported one gets the same answer: otherwise an existing non-code
+	// file and a missing one would be told apart.
+	lang, ok := treesitter.GetLanguageByExtension(strings.TrimPrefix(filepath.Ext(filePath), "."))
+	if !ok {
+		return fileNotFound("extension", nil)
+	}
+
 	absPath, err := pathguard.ReadPath(project.RootPath, filePath)
 	if err != nil {
 		return fileNotFound("resolve", err)
@@ -383,14 +396,6 @@ func (idx *Indexer) ReindexFile(ctx context.Context, projectID, filePath string)
 	}
 	if !info.Mode().IsRegular() {
 		return fileNotFound("type", pathguard.ErrNotRegular)
-	}
-
-	// Get language from the requested name's extension, not the resolved
-	// target's (strip leading dot from filepath.Ext result)
-	ext := strings.TrimPrefix(filepath.Ext(filePath), ".")
-	lang, ok := treesitter.GetLanguageByExtension(ext)
-	if !ok {
-		return fmt.Errorf("unsupported file extension: %s", ext)
 	}
 
 	// Calculate hash

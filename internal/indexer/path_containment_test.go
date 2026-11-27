@@ -50,7 +50,11 @@ func TestReindexFileStaysInsideTheProjectRoot(t *testing.T) {
 	ctx := principal.NewContext(context.Background(), testPrincipal())
 
 	before, _ := os.ReadFile(secret)
-	for _, rel := range []string{"../outside/secret.go", secret, "escape.go", "sub/../../outside/secret.go", "missing.go"} {
+	if err := os.WriteFile(filepath.Join(root, "notes.txt"), []byte("not code"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// An existing non-code file answers exactly like a missing one.
+	for _, rel := range []string{"../outside/secret.go", secret, "escape.go", "sub/../../outside/secret.go", "missing.go", "notes.txt", "missing.txt"} {
 		err := idx.ReindexFile(ctx, "p", rel)
 		if !errors.Is(err, ErrFileNotFound) || err.Error() != "file not found" {
 			t.Errorf("ReindexFile(%q) returned %v, want exactly \"file not found\"", rel, err)
