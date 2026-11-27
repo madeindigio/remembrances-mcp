@@ -499,6 +499,26 @@ func Main() {
 		os.Exit(1)
 	}
 
+	// Team mode's invite tools (B6), on the MCP server only in team mode.
+	var memberInvites team.MemberInvites
+	if teamService != nil {
+		policy, err := team.ParseInvitePolicy(cfg.TeamInvites)
+		if err != nil {
+			slog.Error("invalid configuration", "error", err)
+			os.Exit(1)
+		}
+		memberInvites = team.MemberInvites{Service: teamService, Policy: policy}
+		tools, err := memberInvites.Tools()
+		if err != nil {
+			slog.Error("failed to build the team tools", "error", err)
+			os.Exit(1)
+		}
+		for _, def := range tools {
+			srv.RegisterTool(def.Tool, def.Handler)
+		}
+		slog.Info("Team invite tools registered", "team_invites", policy)
+	}
+
 	// Initialize embedder using the main config interface
 	embedderInstance, err := embedder.NewEmbedderFromMainConfig(cfg)
 	if err != nil {
@@ -641,6 +661,18 @@ func Main() {
 		if err != nil {
 			slog.Error("failed to create HTTP transport", "error", err)
 			os.Exit(1)
+		}
+
+		// Team mode's HTTP routes (B6). POST /team/invites sits behind the
+		// team auth layer like every other route. POST /team/redeem is the
+		// one deliberate exception: a newcomer has no token yet, so it is
+		// registered with no auth provider, rate limited per client IP.
+		if teamService != nil {
+			httpTransport.RegisterModuleRoutes(
+				[]modules.HTTPEndpointProvider{team.InviteRoutes{Invites: memberInvites}}, authProviders...)
+			httpTransport.RegisterModuleRoutes(
+				[]modules.HTTPEndpointProvider{team.RedeemRoutes{Service: teamService, Limiter: team.NewRateLimiter(cfg.TeamRedeemRate)}})
+			slog.Info("Team HTTP routes registered", "redeem_rate_per_minute", cfg.TeamRedeemRate)
 		}
 
 		// Register HTTP routes from modules

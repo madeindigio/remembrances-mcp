@@ -12,6 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/principal"
 )
@@ -531,5 +535,68 @@ func TestAdoptLegacyCopiesOnceAndLeavesTheOriginals(t *testing.T) {
 	got, err := st.GetFact(principal.NewContext(ctx, m.Principal()), "", "pet")
 	if err != nil || got != "cat" {
 		t.Fatalf("member reads %v, %v; want cat", got, err)
+	}
+}
+
+// TestInviteFlowOverHTTP is the B6 acceptance test against the real engine:
+// a member creates an invite over POST /team/invites, a newcomer redeems it
+// at POST /team/redeem, the new token works, and every refusal of the code
+// looks the same.
+func TestInviteFlowOverHTTP(t *testing.T) {
+	ctx := context.Background()
+	svc, _ := newTeamService(t)
+	member, _ := svc.IssueToken(ctx, "alice", nil)
+	h := apiWithTeamRoutes(t, svc, InvitesMembers, svc, NewRateLimiter(100))
+
+	do := func(path, auth, body string) (int, map[string]interface{}) {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		if auth != "" {
+			req.Header.Set("Authorization", "Bearer "+auth)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		var out map[string]interface{}
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return rec.Code, out
+	}
+
+	code, out := do("/team/invites", member.Token, `{"max_uses":1}`)
+	if code != http.StatusCreated {
+		t.Fatalf("create invite: %d %v", code, out)
+	}
+	inviteCode, _ := out["code"].(string)
+	inv, _ := out["invite"].(map[string]interface{})
+	if inv["created_by"] != member.Info.ID {
+		t.Fatalf("created_by = %v, want the member's token id", inv["created_by"])
+	}
+
+	code, out = do("/team/redeem", "", `{"code":"`+inviteCode+`","label":"bob"}`)
+	if code != http.StatusCreated {
+		t.Fatalf("redeem: %d %v", code, out)
+	}
+	newToken, _ := out["token"].(string)
+	if m, err := svc.VerifyToken(ctx, newToken); err != nil || m.Label != "bob" {
+		t.Fatalf("the redeemed token: %v, %v", m, err)
+	}
+
+	// Exhausted, unknown, malformed, expired and revoked codes: one answer.
+	_, unknown, _ := newCredential(InvitePrefix)
+	past := time.Now().Add(-time.Minute)
+	expired, _ := svc.CreateInvite(ctx, InviteOptions{ExpiresAt: &past})
+	revoked, _ := svc.CreateInvite(ctx, InviteOptions{})
+	_ = svc.RevokeInvite(ctx, revoked.Info.ID)
+	var bodies []string
+	for _, c := range []string{inviteCode, unknown, "rmi_garbage", expired.Code, revoked.Code} {
+		code, out := do("/team/redeem", "", `{"code":"`+c+`"}`)
+		if code != http.StatusBadRequest {
+			t.Fatalf("refused code answered %d", code)
+		}
+		b, _ := json.Marshal(out)
+		bodies = append(bodies, string(b))
+	}
+	for _, b := range bodies[1:] {
+		if b != bodies[0] {
+			t.Fatalf("refusals differ: %v", bodies)
+		}
 	}
 }
