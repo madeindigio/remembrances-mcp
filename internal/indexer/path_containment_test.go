@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/madeindigio/remembrances-mcp/v2/internal/pathguard"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/principal"
 )
@@ -40,7 +39,8 @@ func containmentFixture(t *testing.T) (root, secret string) {
 
 // TestReindexFileStaysInsideTheProjectRoot: code_reindex_file takes the path
 // from the caller, so `../`, an absolute path and a symlink out of the root
-// must all be refused before anything is read.
+// must all be refused before anything is read, with the same fixed answer a
+// missing file gets.
 func TestReindexFileStaysInsideTheProjectRoot(t *testing.T) {
 	root, secret := containmentFixture(t)
 	st := newScopedStorage()
@@ -50,10 +50,10 @@ func TestReindexFileStaysInsideTheProjectRoot(t *testing.T) {
 	ctx := principal.NewContext(context.Background(), testPrincipal())
 
 	before, _ := os.ReadFile(secret)
-	for _, rel := range []string{"../outside/secret.go", secret, "escape.go", "sub/../../outside/secret.go"} {
+	for _, rel := range []string{"../outside/secret.go", secret, "escape.go", "sub/../../outside/secret.go", "missing.go"} {
 		err := idx.ReindexFile(ctx, "p", rel)
-		if !errors.Is(err, pathguard.ErrOutsideRoot) {
-			t.Errorf("ReindexFile(%q) returned %v, want ErrOutsideRoot", rel, err)
+		if !errors.Is(err, ErrFileNotFound) || err.Error() != "file not found" {
+			t.Errorf("ReindexFile(%q) returned %v, want exactly \"file not found\"", rel, err)
 		}
 	}
 	if st.principalFor("SaveCodeSymbols") != nil || st.principalFor("SaveCodeFile") != nil {

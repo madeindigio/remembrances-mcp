@@ -8,6 +8,7 @@ package indexer
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -336,6 +337,14 @@ func (idx *Indexer) generateProjectID(absPath string) string {
 	return id
 }
 
+// ErrFileNotFound is ReindexFile's one answer for a file it cannot reach.
+var ErrFileNotFound = errors.New("file not found")
+
+func fileNotFound(stage string, cause error) error {
+	slog.Debug("reindex refused", "stage", stage, "error_type", fmt.Sprintf("%T", cause))
+	return ErrFileNotFound
+}
+
 // ReindexFile re-indexes a single file
 func (idx *Indexer) ReindexFile(ctx context.Context, projectID, filePath string) error {
 	// Get project to find root path
@@ -353,19 +362,29 @@ func (idx *Indexer) ReindexFile(ctx context.Context, projectID, filePath string)
 	// The path is caller-supplied (code_reindex_file) or comes from the
 	// watcher; either way it must stay inside the project root, and a
 	// symlink may only be followed to a target inside it.
+	//
+	// Every way of failing to reach the file (outside the root, through an
+	// escaping symlink, missing, not a regular file, unreadable) answers the
+	// same ErrFileNotFound: the path is the caller's, and telling those
+	// cases apart would let it probe the server's filesystem. The cause is
+	// logged at debug only, by type.
 	absPath, err := pathguard.ReadPath(project.RootPath, filePath)
 	if err != nil {
-		return fmt.Errorf("file not found: %w", err)
+		return fileNotFound("resolve", err)
 	}
 
-	// Check file exists
+	// Check file exists and is a regular file
 	info, err := os.Stat(absPath)
 	if err != nil {
-		return fmt.Errorf("file not found: %w", err)
+		return fileNotFound("stat", err)
+	}
+	if !info.Mode().IsRegular() {
+		return fileNotFound("type", pathguard.ErrNotRegular)
 	}
 
-	// Get language from extension (strip leading dot from filepath.Ext result)
-	ext := strings.TrimPrefix(filepath.Ext(absPath), ".")
+	// Get language from the requested name's extension, not the resolved
+	// target's (strip leading dot from filepath.Ext result)
+	ext := strings.TrimPrefix(filepath.Ext(filePath), ".")
 	lang, ok := treesitter.GetLanguageByExtension(ext)
 	if !ok {
 		return fmt.Errorf("unsupported file extension: %s", ext)
@@ -374,7 +393,7 @@ func (idx *Indexer) ReindexFile(ctx context.Context, projectID, filePath string)
 	// Calculate hash
 	hash, err := idx.config.Scanner.calculateHash(absPath)
 	if err != nil {
-		return fmt.Errorf("failed to calculate hash: %w", err)
+		return fileNotFound("hash", err)
 	}
 
 	file := ScannedFile{
