@@ -48,6 +48,8 @@ type fakeExecutor struct {
 	lockOwner    string
 	lockTakes    int
 	lockReleases int
+	// stealLockOnBatch makes another owner take the lock at that batch.
+	stealLockOnBatch int
 	// quarantineHidesAll makes every count that excludes quarantined labels
 	// read 0, as when every stranded row belongs to one.
 	quarantineHidesAll bool
@@ -194,6 +196,12 @@ func (f *fakeExecutor) Query(ctx context.Context, query string, params map[strin
 
 	case strings.Contains(query, "SELECT <string> id AS id, updated_at FROM"):
 		return f.clusterIDs, nil
+
+	case strings.Contains(query, "LET $batch") && f.stealLockOnBatch > 0 && f.batches[tableFromQuery(query, "FROM ")]+1 >= f.stealLockOnBatch:
+		f.lockOwner = "repair-thief"
+		f.batches[tableFromQuery(query, "FROM ")]++
+		f.pending[tableFromQuery(query, "FROM ")]--
+		return nil, nil
 
 	case strings.Contains(query, "LET $batch"):
 		// Returns nothing, as the embedded wrapper does for this statement:
@@ -652,6 +660,7 @@ func healthyIndexes(f *fakeExecutor) {
 	for _, table := range HashUniqueTables {
 		f.indexes[table] = []string{"idx_other", hashIndexName(table)}
 	}
+	f.indexes["kv_memories"] = append(f.indexes["kv_memories"], FactIndex)
 }
 
 // TestRepairV13IsReadOnlyOnAHealthyStore asserts the startup repair only
@@ -669,7 +678,9 @@ func TestRepairV13IsReadOnlyOnAHealthyStore(t *testing.T) {
 	if report.NeedsRepair() {
 		t.Errorf("a healthy store reported a repair: %+v", report)
 	}
-	if want := 1 + len(MemoryTables) + len(HashUniqueTables); len(f.statements) != want {
+	// The state read, one probe per memory table, the hash index check per
+	// hash-unique table, and the fact index check.
+	if want := 1 + len(MemoryTables) + len(HashUniqueTables) + 1; len(f.statements) != want {
 		t.Errorf("expected %d probes, got %d", want, len(f.statements))
 	}
 	for _, stmt := range f.statements {
@@ -1250,5 +1261,53 @@ func TestPlanV13RepairWritesNothing(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// TestRepairV13RecutsTheFactIndexUnderTheLease asserts a store that only owes
+// the fact index re-cut gets it inside the lease.
+func TestRepairV13RecutsTheFactIndexUnderTheLease(t *testing.T) {
+	f := newFakeExecutor()
+	for _, table := range HashUniqueTables {
+		f.indexes[table] = []string{hashIndexName(table)}
+	}
+	f.indexes["kv_memories"] = append(f.indexes["kv_memories"], LegacyFactIndex)
+
+	report, err := RepairV13(context.Background(), f, V13Options{})
+	if err != nil || !report.FactIndexRecut {
+		t.Fatalf("expected the fact index re-cut, got %+v, %v", report, err)
+	}
+	lockAt, defineAt := -1, -1
+	for i, stmt := range f.statements {
+		if lockAt < 0 && strings.Contains(stmt, "SET lock_owner = $owner") {
+			lockAt = i
+		}
+		if defineAt < 0 && strings.Contains(stmt, "DEFINE INDEX IF NOT EXISTS "+FactIndex) {
+			defineAt = i
+		}
+	}
+	if lockAt < 0 || defineAt < lockAt {
+		t.Errorf("the fact index was re-cut outside the lease (lock at %d, define at %d)", lockAt, defineAt)
+	}
+}
+
+// TestTheHeartbeatStopsARunThatLostTheLease asserts a lease taken over
+// mid-run stops the loops and is reported as Busy, not as an error.
+func TestTheHeartbeatStopsARunThatLostTheLease(t *testing.T) {
+	f := newFakeExecutor()
+	healthyIndexes(f)
+	f.cutoff = "2026-11-27T00:00:00Z"
+	f.pending["kv_memories"] = 10
+	f.stealLockOnBatch = 2
+	prev := repairHeartbeatEvery
+	repairHeartbeatEvery = 0
+	t.Cleanup(func() { repairHeartbeatEvery = prev })
+
+	report, err := RepairV13(context.Background(), f, V13Options{BatchSize: 1})
+	if err != nil || !report.Busy {
+		t.Fatalf("a lost lease must be Busy without an error, got %+v, %v", report, err)
+	}
+	if f.batches["kv_memories"] > 3 {
+		t.Errorf("the loop kept writing after the lease was lost: %d batches", f.batches["kv_memories"])
 	}
 }

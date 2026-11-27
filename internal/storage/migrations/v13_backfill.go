@@ -561,6 +561,9 @@ func runBatches(ctx context.Context, exec Executor, table, where, assignments st
 	}
 
 	for pass := 0; remaining > 0; pass++ {
+		if err := beat(ctx); err != nil {
+			return err
+		}
 		stmt := fmt.Sprintf(`
 BEGIN TRANSACTION;
 LET $batch = (SELECT VALUE id FROM %s WHERE %s LIMIT %d);
@@ -705,6 +708,9 @@ ORDER BY updated_at DESC, id DESC;`, table), map[string]interface{}{
 		}
 		keep := fmt.Sprint(idOf(ids[0]))
 		for _, r := range ids[1:] {
+			if err := beat(ctx); err != nil {
+				return clusters, err
+			}
 			victim := fmt.Sprint(idOf(r))
 			if _, err := exec.Query(ctx, fmt.Sprintf(`
 UPDATE type::record($id) SET valid_to = time::now(), updated_at = time::now(),

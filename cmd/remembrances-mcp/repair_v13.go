@@ -136,15 +136,10 @@ func runRepairV13(ctx context.Context, args []string, stdin io.Reader, out, errO
 		}
 	}
 
-	if factWork {
-		if _, err := migrations.RepairFactIndex(ctx, st); err != nil {
-			reportFailure(errOut, *verbose, "fact-index-repair-failed", err)
-			return repairExitFailed
-		}
-	}
+	// The fact index re-cut, when still owed, runs inside RepairV13 under
+	// the same lease as every other write.
 	report, err := st.RepairV13(ctx)
 	if err != nil {
-		storage.MarkDegraded(storage.DegradedV13Repair)
 		reportFailure(errOut, *verbose, "repair-failed", err)
 		fmt.Fprintln(errOut, "It can be run again: it resumes where it stopped.")
 		return repairExitFailed
@@ -159,6 +154,9 @@ func runRepairV13(ctx context.Context, args []string, stdin io.Reader, out, errO
 	}
 	fmt.Fprintf(out, "Repaired: %d rows recovered, %d principals created, %d facts and %d documents superseded, %d indexes rebuilt.\n",
 		recovered, report.PrincipalsCreated, report.SupersededFacts, report.SupersededDocuments, len(report.IndexesRebuilt))
+	if report.FactIndexRecut {
+		fmt.Fprintln(out, "The fact index was re-cut.")
+	}
 	if len(report.Quarantined) > 0 {
 		fmt.Fprintf(out, "%d labels were left untouched (quarantined); see the plan above.\n", len(report.Quarantined))
 	}

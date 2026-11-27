@@ -708,13 +708,12 @@ func TestV13RepairSweepsOnlyRowsBeforeItsCutoff(t *testing.T) {
 	if err := st.InitializeSchema(ctx); err != nil {
 		t.Fatalf("migration failed: %v", err)
 	}
-	// The first repair records the cutoff.
+	// A repair with nothing to do writes nothing, not even its state.
 	if _, err := st.RepairV13(ctx); err != nil {
-		t.Fatalf("first repair failed: %v", err)
+		t.Fatalf("healthy repair failed: %v", err)
 	}
-	cutoff, err := st.Query(ctx, "SELECT <string> cutoff AS at FROM "+migrations.RepairCutoffRecord+";", nil)
-	if err != nil || len(cutoff) == 0 {
-		t.Fatalf("the first repair did not record a cutoff: %v, %v", cutoff, err)
+	if rows, _ := st.Query(ctx, "SELECT id FROM "+migrations.RepairStateRecord+";", nil); len(rows) != 0 {
+		t.Errorf("a repair with nothing to do recorded state: %v", rows)
 	}
 
 	for _, stmt := range []string{
@@ -734,6 +733,10 @@ func TestV13RepairSweepsOnlyRowsBeforeItsCutoff(t *testing.T) {
 	if report.StrandedRows["kv_memories"] != 1 || report.LeftAfterCutoff["kv_memories"] != 1 {
 		t.Errorf("expected one row swept and one left after the cutoff, got swept %+v left %+v",
 			report.StrandedRows, report.LeftAfterCutoff)
+	}
+	cutoff, err := st.Query(ctx, "SELECT <string> cutoff AS at FROM "+migrations.RepairStateRecord+";", nil)
+	if err != nil || len(cutoff) == 0 || cutoff[0]["at"] == "" {
+		t.Errorf("the repair that had work did not record its cutoff: %v, %v", cutoff, err)
 	}
 	orgs := kvField(t, st, "org_id", []string{"alice-0"})
 	if orgs["alice-0"] != migrations.LegacyOrgID {
