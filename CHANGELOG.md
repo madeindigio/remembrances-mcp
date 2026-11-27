@@ -20,6 +20,10 @@
     toolchain (1.99)
   - on a fresh 4.x database (compatibility level 4), the migration runner adds
     `MIGRATE EXISTING ROWS` where SurrealDB 4 requires it
+  - the Docker images carry both `surreal` 4.0.1 and `surreal3` 3.3.5 (about
+    650 MB more) so that `docker run ... migrate-v4` works from the image. This
+    is for the migration window only: `surreal3` is planned for removal in the
+    first minor release after the 4.x line ships
 * **transport:** Serving without authentication on a non-loopback address is
   now a startup error
   - `--mcp-http-addr` and `--http-addr` values that listen on every interface
