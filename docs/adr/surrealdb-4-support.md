@@ -2,8 +2,8 @@
 
 - Status: Proposed (2026-11-27). Accepted when the feat/surrealdb-4 branch passes the
   full 3.x and 4.x integration matrix and the product owner signs it off.
-- Suite tracking: ALCH-EP-0010. The suite knowledge base files a copy under
-  `docs/development/decisions/` with the suite number.
+- Suite tracking: ALCH-EP-0010. Suite copy: suite ADR 020,
+  `docs/development/decisions/020-surrealdb-4-support-and-the-3x-line.md`.
 - Related: Decision 001 (migrate-v3 shells out to the upstream `surreal` binary),
   ADR 004 (pkg/storage alias package), ADR 006 (service principals).
 
@@ -13,18 +13,24 @@ SurrealDB 4.0.0 went GA on 2026-11-03. The latest release is 4.0.1 (2026-11-09).
 Remembrances reaches SurrealDB in two ways:
 
 1. **External server**, through `github.com/surrealdb/surrealdb.go` v1.6.0.
-2. **Embedded**, through the Go and Rust wrapper `surrealdb-embedded`, which links the
-   `surrealdb` crate 3.2.4 with the kv-mem, kv-rocksdb and kv-surrealkv engines.
+2. **Embedded**, through the C ABI of the Rust wrapper `surrealdb-embedded`, which
+   Remembrances loads with purego/dlopen. It does not import the wrapper's Go package.
+   Remembrances builds today link the `surrealdb` crate 3.2.4 from the wrapper's
+   `surrealdb-3x` branch, with the kv-mem, kv-rocksdb and kv-surrealkv engines. The
+   wrapper's `main` branch is on 2.3.10.
 
 These facts drive the decision:
 
 - **The Go SDK v1.x cannot talk to a 4.0 server.** 4.0 refuses its CBOR tags 9 and 13.
   `surrealdb.go/v2` v2.0.1 supports servers from 3.3.0 up to, but not including, 5.0.
-- **4.0 removes the RocksDB engine.** Only mem and SurrealKV remain. The default
-  `db-path` is a plain path, and a plain path selects RocksDB, so every existing
-  embedded user holds a RocksDB store.
-- **Upgrading a store in place from 3.x is experimental and one-way.** It is gated by
-  `SURREAL_EXPERIMENTAL_UPGRADE_FROM_3X` or the matching datastore option.
+- **4.0 removes the RocksDB engine.** Only mem and SurrealKV remain. Remembrances'
+  default `db-path` is a plain path, and Remembrances maps a plain path to RocksDB, so
+  most existing embedded users hold a RocksDB store. A 4.x binary has no engine that
+  can open such a store, so the upstream in-place upgrade does not apply to it.
+- **Upgrading a store in place from 3.x is experimental and one-way.** It applies only
+  to 3.x SurrealKV and mem stores, and is gated by
+  `SURREAL_EXPERIMENTAL_UPGRADE_FROM_3X` or the datastore option
+  `experimental_upgrade_from_3x`.
 - **Export on 3.x followed by import on 4.x is supported**, with two documented caveats:
   table values in a 3.x dump are dropped, and `/import` returns 422 on any failure.
 - **Some SurrealQL behaviour changes in ways that matter here:**
@@ -52,7 +58,11 @@ These facts drive the decision:
    6. Never modify the original store.
 
    The upstream in-place upgrade is available only behind
-   `--in-place-experimental`, and only after the backup. External databases get a
+   `--in-place-experimental`, only for 3.x SurrealKV stores, and only after the
+   backup. The wrapper reports a RocksDB store with the error prefix
+   `UNSUPPORTED_STORAGE_ROCKSDB:` (code -10) and a 3.x SurrealKV store with the prefix
+   `OUTDATED_STORAGE_3X:` (code -11). Remembrances maps both to a pointer at
+   migrate-v4. External databases get a
    documented export and import runbook, and the same command with ws:// endpoints.
 4. **Schema.** Migration v15 rebuilds the FULLTEXT indexes and records the engine
    major in `schema_version`. It is idempotent.
