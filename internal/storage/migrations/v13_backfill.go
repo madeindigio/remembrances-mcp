@@ -706,11 +706,11 @@ ORDER BY updated_at DESC, id DESC;`, table), map[string]interface{}{
 		if len(ids) < 2 {
 			continue
 		}
+		if err := beat(ctx); err != nil {
+			return clusters, err
+		}
 		keep := fmt.Sprint(idOf(ids[0]))
 		for _, r := range ids[1:] {
-			if err := beat(ctx); err != nil {
-				return clusters, err
-			}
 			victim := fmt.Sprint(idOf(r))
 			if _, err := exec.Query(ctx, fmt.Sprintf(`
 UPDATE type::record($id) SET valid_to = time::now(), updated_at = time::now(),

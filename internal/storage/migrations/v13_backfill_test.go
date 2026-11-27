@@ -50,6 +50,8 @@ type fakeExecutor struct {
 	lockReleases int
 	// stealLockOnBatch makes another owner take the lock at that batch.
 	stealLockOnBatch int
+	// stateFields are the schema_version fields defined so far.
+	stateFields map[string]bool
 	// quarantineHidesAll makes every count that excludes quarantined labels
 	// read 0, as when every stranded row belongs to one.
 	quarantineHidesAll bool
@@ -71,14 +73,15 @@ type fakeExecutor struct {
 
 func newFakeExecutor() *fakeExecutor {
 	return &fakeExecutor{
-		pending:    map[string]int{},
-		unlabelled: map[string]int{},
-		stuck:      map[string]bool{},
-		stranded:   map[string]int{},
-		indexes:    map[string][]string{},
-		batches:    map[string]int{},
-		records:    map[string]map[string]interface{}{},
-		duplicates: map[string][]map[string]interface{}{},
+		pending:     map[string]int{},
+		unlabelled:  map[string]int{},
+		stuck:       map[string]bool{},
+		stranded:    map[string]int{},
+		indexes:     map[string][]string{},
+		batches:     map[string]int{},
+		records:     map[string]map[string]interface{}{},
+		stateFields: map[string]bool{},
+		duplicates:  map[string][]map[string]interface{}{},
 	}
 }
 
@@ -114,7 +117,14 @@ func (f *fakeExecutor) Query(ctx context.Context, query string, params map[strin
 			"supersede": f.supersedePending, "kb": f.kbPending, "dedup": f.dedupPending}}, nil
 
 	case strings.HasPrefix(query, "CREATE "+RepairStateRecord):
+		if f.cutoff != "" {
+			return nil, fmt.Errorf("Database record `%s` already exists", RepairStateRecord)
+		}
 		f.cutoff = "2026-11-27T00:00:00Z"
+		if owner, ok := params["owner"].(string); ok {
+			f.lockOwner = owner
+			f.lockTakes++
+		}
 		return nil, nil
 
 	case strings.HasPrefix(strings.TrimSpace(query), "UPDATE "+RepairStateRecord+" SET lock_owner = $owner"):
@@ -125,8 +135,22 @@ func (f *fakeExecutor) Query(ctx context.Context, query string, params map[strin
 		}
 		return nil, nil
 
-	case strings.Contains(query, "AS owner FROM "+RepairStateRecord):
-		return []map[string]interface{}{{"owner": f.lockOwner}}, nil
+	case strings.Contains(query, "AS live FROM "+RepairStateRecord):
+		if f.cutoff == "" {
+			return nil, nil
+		}
+		return []map[string]interface{}{{"owner": f.lockOwner, "live": f.lockOwner != ""}}, nil
+
+	case strings.Contains(query, "(INFO FOR TABLE schema_version).fields"):
+		var names []interface{}
+		for n := range f.stateFields {
+			names = append(names, n)
+		}
+		return []map[string]interface{}{{"names": names}}, nil
+
+	case strings.HasPrefix(query, "DEFINE FIELD IF NOT EXISTS") && strings.Contains(query, "ON schema_version"):
+		f.stateFields[strings.Fields(query)[5]] = true
+		return nil, nil
 
 	case strings.HasPrefix(query, "UPDATE "+RepairStateRecord+" SET lock_owner = NONE"):
 		if owner, _ := params["owner"].(string); owner == f.lockOwner {
@@ -1279,7 +1303,7 @@ func TestRepairV13RecutsTheFactIndexUnderTheLease(t *testing.T) {
 	}
 	lockAt, defineAt := -1, -1
 	for i, stmt := range f.statements {
-		if lockAt < 0 && strings.Contains(stmt, "SET lock_owner = $owner") {
+		if lockAt < 0 && strings.Contains(stmt, "lock_owner = $owner") {
 			lockAt = i
 		}
 		if defineAt < 0 && strings.Contains(stmt, "DEFINE INDEX IF NOT EXISTS "+FactIndex) {
@@ -1309,5 +1333,29 @@ func TestTheHeartbeatStopsARunThatLostTheLease(t *testing.T) {
 	}
 	if f.batches["kv_memories"] > 3 {
 		t.Errorf("the loop kept writing after the lease was lost: %d batches", f.batches["kv_memories"])
+	}
+}
+
+// TestABusyRepairWritesNothing asserts a repair that finds the lease held by
+// a live owner issues no write of any kind: no field definition, no state
+// record, no lock update, no row.
+func TestABusyRepairWritesNothing(t *testing.T) {
+	f := newFakeExecutor()
+	healthyIndexes(f)
+	f.cutoff = "2026-11-27T00:00:00Z"
+	f.pending["kv_memories"] = 3
+	f.lockOwner = "repair-someone-else"
+
+	report, err := RepairV13(context.Background(), f, V13Options{})
+	if err != nil || !report.Busy {
+		t.Fatalf("expected Busy, got %+v, %v", report, err)
+	}
+	for _, stmt := range f.statements {
+		upper := strings.ToUpper(strings.TrimSpace(stmt))
+		for _, w := range []string{"DEFINE ", "CREATE ", "UPDATE ", "UPSERT", "REMOVE ", "DELETE ", "SEQUENCE::NEXTVAL", "LET $BATCH"} {
+			if strings.Contains(upper, w) {
+				t.Errorf("a Busy repair wrote: %s", stmt)
+			}
+		}
 	}
 }

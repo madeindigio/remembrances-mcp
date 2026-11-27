@@ -1260,7 +1260,20 @@ func TestTwoConcurrentRepairsDoTheWorkOnce(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 
+	stateRow := func() string {
+		rows, err := st.Query(ctx, "SELECT *, <string> applied_at AS at FROM "+migrations.RepairStateRecord+";", nil)
+		if err != nil {
+			t.Fatalf("state read failed: %v", err)
+		}
+		return fmt.Sprint(rows)
+	}
+	stateBefore := stateRow()
 	second, err := migrations.RepairV13(ctx, st, migrations.V13Options{})
+	// applied_at moves on any write to the record, so an unchanged row
+	// means the Busy run wrote nothing to it.
+	if after := stateRow(); after != stateBefore {
+		t.Errorf("the Busy repair wrote to the state record:\nbefore %s\nafter  %s", stateBefore, after)
+	}
 	if err != nil || !second.Busy || second.NeedsRepair() || second.PrincipalsCreated != 0 {
 		t.Errorf("the second repair must skip as Busy and do nothing, got %+v, %v", second, err)
 	}

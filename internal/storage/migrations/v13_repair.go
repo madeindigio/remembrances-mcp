@@ -189,6 +189,9 @@ func RepairV13(ctx context.Context, exec Executor, opts V13Options) (report *V13
 			return report, err
 		}
 		report.FactIndexRecut = fr.Defined || fr.LegacyRemoved
+		if err := lock.step(ctx, nil, report); err != nil || report.Busy {
+			return report, err
+		}
 	}
 
 	// Pending steps, from this run's recovery or from an earlier start that
@@ -423,8 +426,9 @@ func warnOnce(key, msg string, args ...any) {
 }
 
 // repairLockTTL bounds how long a repair that died keeps the others out. A
-// live owner refreshes it before every step and at least every
-// repairHeartbeatEvery inside the long loops, well inside the TTL.
+// live owner checks it on every batch pass, cluster and chunk, and refreshes
+// it before every step and at least every repairHeartbeatEvery, well inside
+// the TTL.
 const repairLockTTL = "10m"
 
 // repairHeartbeatEvery is how often the loops refresh the lease. A variable
@@ -464,12 +468,23 @@ type repairLock struct {
 // heartbeat refreshes a held lease when it is due. Losing it is errLeaseLost,
 // which RepairV13 reports as Busy.
 func (l *repairLock) heartbeat(ctx context.Context) error {
-	if !l.held || time.Since(l.refreshed) < repairHeartbeatEvery {
+	if !l.held {
 		return nil
 	}
-	won, err := l.take(ctx)
+	// Every call checks the lease (one SELECT); a refresh is due once a
+	// minute, well inside the TTL.
+	owner, _, _, err := l.read(ctx)
 	if err != nil {
 		return err
+	}
+	if owner == l.owner && time.Since(l.refreshed) < repairHeartbeatEvery {
+		return nil
+	}
+	won := false
+	if owner == l.owner {
+		if won, err = l.take(ctx); err != nil {
+			return err
+		}
 	}
 	if !won {
 		l.held = false
@@ -490,13 +505,6 @@ func newRepairLock(exec Executor) *repairLock {
 // taken, the state is re-read under the lock.
 func (l *repairLock) step(ctx context.Context, state *repairState, report *V13RepairReport) error {
 	wasHeld := l.held
-	if !wasHeld {
-		// The first write of the run: create the state record (and its
-		// cutoff) if no repair has recorded it yet.
-		if _, err := loadRepairState(ctx, l.exec); err != nil {
-			return err
-		}
-	}
 	won, err := l.take(ctx)
 	if err != nil {
 		return err
@@ -519,33 +527,100 @@ func (l *repairLock) step(ctx context.Context, state *repairState, report *V13Re
 }
 
 func (l *repairLock) take(ctx context.Context) (bool, error) {
-	if !l.held {
-		// A state record written before the lock existed lacks its fields.
-		for _, stmt := range repairStateFields {
-			if _, err := l.exec.Query(ctx, stmt, nil); err != nil {
-				return false, fmt.Errorf("failed to define the v13 repair state: %w", err)
-			}
-		}
+	// Read first: a lease another live owner holds means Busy, and a Busy
+	// process writes nothing at all, not even the state fields.
+	owner, live, exists, err := l.read(ctx)
+	if err != nil {
+		return false, err
+	}
+	if owner != "" && owner != l.owner && live {
+		return false, nil
+	}
+	if err := ensureRepairStateFields(ctx, l.exec); err != nil {
+		return false, err
 	}
 	params := map[string]interface{}{"owner": l.owner}
+	if !exists {
+		// No repair has run: creating the record is taking the lease. A
+		// concurrent creator makes this CREATE fail, and the CAS below then
+		// finds the lease taken.
+		_, err := l.exec.Query(ctx, fmt.Sprintf(
+			"CREATE %s SET version = 13, cutoff = time::now(), lock_owner = $owner, lock_until = time::now() + %s;",
+			RepairStateRecord, repairLockTTL), params)
+		if err == nil {
+			l.refreshed = time.Now()
+			return true, nil
+		}
+		if !strings.Contains(strings.ToLower(err.Error()), "already exists") {
+			return false, fmt.Errorf("failed to record the v13 repair state: %w", err)
+		}
+	}
 	if _, err := l.exec.Query(ctx, fmt.Sprintf(`
 UPDATE %s SET lock_owner = $owner, lock_until = time::now() + %s
 WHERE lock_owner = NONE OR lock_owner = $owner OR lock_until = NONE OR lock_until < time::now();`,
 		RepairStateRecord, repairLockTTL), params); err != nil {
 		return false, fmt.Errorf("failed to take the v13 repair lock: %w", err)
 	}
-	rows, err := l.exec.Query(ctx, fmt.Sprintf(
-		"SELECT <string> (lock_owner ?? '') AS owner FROM %s;", RepairStateRecord), nil)
+	owner, _, _, err = l.read(ctx)
 	if err != nil {
 		// The UPDATE may have given us the lock; do not leave it to the TTL.
 		l.releaseOwned(ctx)
-		return false, fmt.Errorf("failed to read the v13 repair lock: %w", err)
+		return false, err
 	}
-	won := len(rows) == 1 && rows[0]["owner"] == l.owner
-	if won {
-		l.refreshed = time.Now()
+	if owner != l.owner {
+		return false, nil
 	}
-	return won, nil
+	l.refreshed = time.Now()
+	// A record from a build that kept the cutoff in applied_at.
+	if _, err := l.exec.Query(ctx, fmt.Sprintf(
+		"UPDATE %s SET cutoff = applied_at ?? time::now() WHERE cutoff = NONE;", RepairStateRecord), nil); err != nil {
+		return true, fmt.Errorf("failed to record the v13 repair cutoff: %w", err)
+	}
+	return true, nil
+}
+
+// read returns the lease holder, whether its lease is still live, and
+// whether the state record exists.
+func (l *repairLock) read(ctx context.Context) (owner string, live, exists bool, err error) {
+	rows, err := l.exec.Query(ctx, fmt.Sprintf(
+		"SELECT <string> (lock_owner ?? '') AS owner, (lock_until ?? d'1970-01-01T00:00:00Z') > time::now() AS live FROM %s;",
+		RepairStateRecord), nil)
+	if err != nil {
+		return "", false, false, fmt.Errorf("failed to read the v13 repair lock: %w", err)
+	}
+	if len(rows) == 0 {
+		return "", false, false, nil
+	}
+	owner, _ = rows[0]["owner"].(string)
+	live, _ = rows[0]["live"].(bool)
+	return owner, live, true, nil
+}
+
+// ensureRepairStateFields defines the state fields schema_version lacks, and
+// only those, so a store that has them gets no DDL.
+func ensureRepairStateFields(ctx context.Context, exec Executor) error {
+	rows, err := exec.Query(ctx,
+		"RETURN [{ names: object::keys((INFO FOR TABLE schema_version).fields) }];", nil)
+	if err != nil {
+		return fmt.Errorf("failed to read the schema_version fields: %w", err)
+	}
+	have := map[string]bool{}
+	for _, row := range rows {
+		names, _ := row["names"].([]interface{})
+		for _, n := range names {
+			have[fmt.Sprint(n)] = true
+		}
+	}
+	for _, stmt := range repairStateFields {
+		name := strings.Fields(stmt)[5] // DEFINE FIELD IF NOT EXISTS <name> ON ...
+		if have[name] {
+			continue
+		}
+		if _, err := exec.Query(ctx, stmt, nil); err != nil {
+			return fmt.Errorf("failed to define the v13 repair state: %w", err)
+		}
+	}
+	return nil
 }
 
 // release frees the lock if this process holds it. It runs on every exit
@@ -604,36 +679,6 @@ var repairStateFields = []string{
 	"DEFINE FIELD IF NOT EXISTS kb_pending ON schema_version TYPE option<bool>;",
 	"DEFINE FIELD IF NOT EXISTS lock_owner ON schema_version TYPE option<string>;",
 	"DEFINE FIELD IF NOT EXISTS lock_until ON schema_version TYPE option<datetime>;",
-}
-
-// loadRepairState reads the repair state, creating it on the first start. In
-// steady state it is a single point read.
-func loadRepairState(ctx context.Context, exec Executor) (repairState, error) {
-	read := func() (repairState, bool, error) { return readRepairState(ctx, exec) }
-
-	st, exists, err := read()
-	if err != nil || st.cutoff != "" {
-		return st, err
-	}
-	for _, stmt := range repairStateFields {
-		if _, err := exec.Query(ctx, stmt, nil); err != nil {
-			return repairState{}, fmt.Errorf("failed to define the v13 repair state: %w", err)
-		}
-	}
-	stmt := fmt.Sprintf("CREATE %s SET version = 13, cutoff = time::now();", RepairStateRecord)
-	if exists {
-		// A record from a build that kept the cutoff in applied_at.
-		stmt = fmt.Sprintf("UPDATE %s SET cutoff = applied_at;", RepairStateRecord)
-	}
-	if _, err := exec.Query(ctx, stmt, nil); err != nil &&
-		!strings.Contains(strings.ToLower(err.Error()), "already exists") {
-		return repairState{}, fmt.Errorf("failed to record the v13 repair cutoff: %w", err)
-	}
-	st, _, err = read()
-	if err == nil && st.cutoff == "" {
-		err = fmt.Errorf("the v13 repair cutoff was recorded but reads back empty")
-	}
-	return st, err
 }
 
 // readRepairState reads the repair state without creating it. exists is
@@ -774,11 +819,11 @@ ORDER BY updated_at DESC, id DESC;`, spec.keyField, uidExpr, spec.table, spec.ke
 		if err != nil {
 			return superseded, fmt.Errorf("failed to read the live rows of %s that share a recovered key: %w", spec.table, err)
 		}
+		if err := beat(ctx); err != nil {
+			return superseded, err
+		}
 		keep := map[string]string{}
 		for _, r := range live {
-			if err := beat(ctx); err != nil {
-				return superseded, err
-			}
 			id := identity(r)
 			if !touched[id] {
 				continue
