@@ -461,6 +461,10 @@ http: true
 http-addr: "8080"
 ```
 
+Without an auth provider these addresses listen on every interface and the
+server refuses to start; add `team-mode: true` (see [Team mode](#team-mode)),
+bind `127.0.0.1:3000` and `127.0.0.1:8080`, or set `insecure-no-auth: true`.
+
 This configuration enables:
 - **Port 3000**: MCP protocol for tool calls via `/mcp` endpoint
 - **Port 8080**: HTTP JSON API + module endpoints (e.g., `/admin` for Web UI)
@@ -484,6 +488,32 @@ curl http://localhost:8080/health
 ```
 
 Behavior: when the program starts it will attempt to connect to SurrealDB. If the connection fails and a start command was provided, the program will spawn the provided command (using `/bin/sh -c "<cmd>"`), stream its stdout/stderr to the running process, and poll the database connection for up to 30 seconds with exponential backoff. If the database becomes available the server continues startup. If starting the command fails or the database remains unreachable after the timeout, the program logs a descriptive error and exits.
+
+## Team mode
+
+Team mode turns one server into the shared memory of a team: everyone holding
+a valid team token reads and writes the same memory. There are no roles or
+per-user permissions; those are the commercial AlchemAI Mem module.
+
+```bash
+remembrances-mcp --team-mode --mcp-http --mcp-http-addr :3000 --http --http-addr :8080
+remembrances-mcp team init --name "Acme"          # prints the first token, once
+remembrances-mcp team token issue --label "alice"  # one token per person or machine
+remembrances-mcp team invite create --max-uses 5   # or let people redeem a code
+```
+
+MCP clients connect to `/mcp` with `Authorization: Bearer rmt_...`. Newcomers
+redeem an invite code at `POST /team/redeem`. Until a team exists the server
+answers 503 everywhere but `/health`. The CLI talks to the running server over
+`admin.sock` next to the datastore, or opens the datastore when the server is
+stopped. The Docker images default to team mode.
+
+Serving without authentication on a non-loopback address (`:3000`,
+`0.0.0.0:8080`, a public IP) is now a startup error: use team mode, bind
+`127.0.0.1`, or pass `--insecure-no-auth`.
+
+See [docs/TEAM_MODE.md](docs/TEAM_MODE.md) for invites, adopting an existing
+single-user memory, the threat model and every option.
 
 ## Requirements
 

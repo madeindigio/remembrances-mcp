@@ -88,7 +88,7 @@ mcp-http-addr: ":3000"
 # authentication is refused at startup. Team mode gives every holder of a team
 # token one shared memory. Until a team exists MCP and the HTTP API answer 503
 # and only /health answers; create it with
-#   docker exec <container> /app/remembrances-mcp team init
+#   docker exec <container> remembrances-mcp team init
 # To run without authentication instead (never on a reachable network), set
 # team-mode: false and insecure-no-auth: true.
 team-mode: true
@@ -124,6 +124,8 @@ EOF
 
 # Set library path for runtime - required for llama.cpp libraries
 ENV LD_LIBRARY_PATH="/app"
+# Put the binary on PATH so `docker exec <c> remembrances-mcp team init` works
+ENV PATH="/app:${PATH}"
 
 # Default environment variables (can be overridden at runtime)
 # These use the GOMEM_ prefix as expected by the application

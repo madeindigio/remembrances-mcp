@@ -146,6 +146,44 @@ docker run -d \
     ghcr.io/madeindigio/remembrances-mcp:cuda
 ```
 
+## Team mode (default)
+
+The images listen on every interface, so they ship with team mode on: one
+shared memory for everyone holding a team token. Until a team exists, MCP
+(port 3000) and the HTTP API (port 8080) answer 503 and only `/health`
+answers. Create the team once the container is up:
+
+```bash
+docker exec remembrances-mcp remembrances-mcp team init --name "Acme"
+```
+
+The first token is printed once, to stdout. `docker exec` runs as the
+container's user, which is what the admin socket (`/data/admin.sock`) requires.
+For unattended setups, write the token to a 0600 file inside a mounted
+volume instead of the terminal:
+
+```bash
+docker exec remembrances-mcp remembrances-mcp team init --name "Acme" \
+    --token-file /data/admin.token
+```
+
+Then issue a token per person or machine, or invite them:
+
+```bash
+docker exec remembrances-mcp remembrances-mcp team token issue --label "alice laptop"
+docker exec remembrances-mcp remembrances-mcp team invite create --max-uses 5
+docker exec remembrances-mcp remembrances-mcp team token list
+docker exec remembrances-mcp remembrances-mcp team token revoke <id>
+```
+
+Put TLS in front before exposing it beyond localhost: `docker/compose.team.yml`
+runs the image behind Caddy (`docker/Caddyfile.team`). See
+[docs/TEAM_MODE.md](../docs/TEAM_MODE.md) for invites, the threat model and
+every option.
+
+To run without authentication instead, which is only safe on a private
+machine, set `GOMEM_TEAM_MODE=false` and `GOMEM_INSECURE_NO_AUTH=true`.
+
 ## Volume Mounts
 
 | Path | Purpose | Required |
@@ -216,19 +254,17 @@ docker inspect --format='{{.State.Health.Status}}' remembrances-mcp
 
 | Port | Protocol | Description |
 |------|----------|-------------|
-| 8080 | HTTP | HTTP JSON API (default) |
-
-To expose MCP tools over Streamable HTTP (recommended) instead of the HTTP JSON API:
+| 3000 | HTTP | MCP Streamable HTTP (`/mcp`), team token required |
+| 8080 | HTTP | HTTP JSON API: `/health`, `/team/invites`, `/team/redeem` |
 
 ```bash
 docker run -d \
     --name remembrances-mcp \
     --gpus all \
-    -p 3000:3000 \
+    -p 127.0.0.1:3000:3000 -p 127.0.0.1:8080:8080 \
     -v /path/to/data:/data \
     -v /path/to/kb:/knowledge-base \
-    ghcr.io/madeindigio/remembrances-mcp:cuda \
-    --mcp-http --mcp-http-addr 3000
+    ghcr.io/madeindigio/remembrances-mcp:cuda
 ```
 
 ## Troubleshooting
@@ -304,6 +340,8 @@ The Docker image includes:
 2. Default SurrealDB credentials are `root/root` - change in production!
 3. Set `GOMEM_SURREALDB_PASS` environment variable for custom password
 4. Use Docker secrets or external secret management for sensitive data
+5. Team tokens grant full access to the shared memory: send them only over
+   TLS, and revoke a lost one with `remembrances-mcp team token revoke <id>`
 
 ## License
 

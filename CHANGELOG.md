@@ -44,7 +44,8 @@ not released. Read the v2.5.0 notes below as well.
   - stdio mode is unaffected
 * **docker:** The CPU and CUDA images default to team mode
   - they also serve MCP Streamable HTTP on port 3000, next to the HTTP API on
-    8080
+    8080, and put the binary on `PATH` for
+    `docker exec <container> remembrances-mcp team init`
   - until a team is created MCP and the HTTP API answer 503 and only `/health`
     answers 200; set `team-mode: false` and `insecure-no-auth: true` to keep
     the previous unauthenticated behaviour
@@ -63,7 +64,21 @@ not released. Read the v2.5.0 notes below as well.
     `GET /health`
   - schema migration v15 adds the `team`, `team_token` and `team_invite`
     tables and the `team` scope kind
-  - the `team` CLI and invite redemption over HTTP follow separately
+  - `remembrances-mcp team init|token issue|list|revoke|invite create|list|revoke`
+    administers the team over a 0600, peer-uid-checked unix socket
+    (`admin.sock` next to the datastore, `admin-socket` to override), or
+    offline on the datastore when no server runs; secrets go only to stdout
+    or a new 0600 `--token-file` (`REMEMBRANCES_TEAM_TOKEN_FILE`);
+    `team init --adopt-legacy` copies the legacy single-user memory into the
+    team scope
+  - members create invites with the `team_create_invite`, `team_list_invites`
+    and `team_revoke_invite` MCP tools and `POST /team/invites`;
+    `team-invites: admin-cli` reserves them to the CLI
+  - `POST /team/redeem` trades an invite code for a token: unauthenticated,
+    rate limited per IP (`team-redeem-rate`, default 5 a minute), one generic
+    answer for every refused code
+  - `docs/TEAM_MODE.md`, a README section, and `docker/compose.team.yml` with
+    Caddy terminating TLS
 
 * **api:** Generated OpenAPI 3.1 document and Postman collection (RM-5)
   - `docs/api/remembrances.openapi.json` and
@@ -242,6 +257,8 @@ not released. Read the v2.5.0 notes below as well.
     no `project_id` it stops only the caller's own
   - `code_get_watch_status` shows the active project, and
     `previous_project` is returned, only to the org that owns the watch
+* **build:** `scripts/build-libs-cross.sh` defaults `SURREALDB_DIR` to
+  `/www/MCP/Remembrances/surrealdb-embedded` (still overridable)
 * **transport:** `/health` answered 200 to every method, including POST and
   DELETE. It answers GET and replies 405 with an `Allow` header otherwise.
 

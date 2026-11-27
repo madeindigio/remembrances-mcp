@@ -32,6 +32,27 @@
 # Can be just a port number ("8080") or host:port ("localhost:8080")
 #http-addr: "8080"
 
+# ========== Team mode ==========
+# One shared memory for everyone holding a team token (default: false).
+# Requires mcp-http or http. Create the team with `remembrances-mcp team init`.
+# See docs/TEAM_MODE.md.
+#team-mode: false
+
+# Serving without any authentication on a non-loopback address (":3000",
+# "0.0.0.0:8080", a public IP) is a startup error unless this is set
+# (default: false). Never set it on a reachable network.
+#insecure-no-auth: false
+
+# Admin socket the team CLI talks to (default: admin.sock next to db-path)
+#admin-socket: ""
+
+# Who may create team invites: "members" (any team token, over MCP and
+# POST /team/invites) or "admin-cli" (only the team CLI) (default: members)
+#team-invites: "members"
+
+# POST /team/redeem attempts allowed per client IP per minute (default: 5)
+#team-redeem-rate: 5
+
 # Enable REST API server (default: false)
 #rest-api-serve: false
 

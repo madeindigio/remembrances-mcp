@@ -1,0 +1,19 @@
+# Caddy in front of a team mode server: automatic HTTPS for $TEAM_DOMAIN.
+# MCP goes to :3000; the team routes and the health probe go to the HTTP API
+# on :8080.
+{$TEAM_DOMAIN} {
+	encode zstd gzip
+
+	handle /team/* {
+		reverse_proxy remembrances:8080
+	}
+	handle /health {
+		reverse_proxy remembrances:8080
+	}
+	handle {
+		# MCP Streamable HTTP streams server-sent events: do not buffer.
+		reverse_proxy remembrances:3000 {
+			flush_interval -1
+		}
+	}
+}
