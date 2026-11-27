@@ -258,8 +258,11 @@ func (idx *Indexer) processFileWithParser(ctx context.Context, projectID, rootPa
 		return fmt.Errorf("failed to read file: %w", err)
 	}
 
-	// Parse file using the provided parser instance
-	tree, lang, err := parser.ParseFile(ctx, file.AbsPath)
+	// Parse the bytes just read, with the provided parser instance. Parsing
+	// by path would reopen the file, and the second open is past every
+	// containment and file-type check made on the first.
+	lang := file.Language
+	tree, err := parser.Parse(ctx, content, lang)
 	if err != nil {
 		return fmt.Errorf("failed to parse file: %w", err)
 	}

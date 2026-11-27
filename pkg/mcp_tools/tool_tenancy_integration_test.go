@@ -273,6 +273,12 @@ func TestCodeManipulationCannotEditAnotherOrgsSymbol(t *testing.T) {
 	if err != nil || !strings.Contains(string(got), "ok()") {
 		t.Errorf("org a's file was not edited: %q (%v)", got, err)
 	}
+	// The edit re-indexes the file from the bytes it read: the symbol now
+	// carries the new body.
+	reindexed, err := tn.st.FindCodeSymbols(alice, storage.CodeSymbolQuery{ProjectID: "aproj", Name: "Mine"})
+	if err != nil || len(reindexed) != 1 || reindexed[0].SourceCode == nil || !strings.Contains(*reindexed[0].SourceCode, "ok()") {
+		t.Errorf("the edited file was not re-indexed from its new content: %+v (%v)", reindexed, err)
+	}
 	tn.assertBobFileUntouched(t)
 }
 

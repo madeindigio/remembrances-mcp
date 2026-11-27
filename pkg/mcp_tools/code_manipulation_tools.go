@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/ThinkInAIXYZ/go-mcp/protocol"
@@ -258,8 +259,18 @@ func (cmtm *CodeManipulationToolManager) reindexFile(ctx context.Context, projec
 		return fmt.Errorf("failed to read file: %w", err)
 	}
 
-	// Parse file
-	tree, parsedLang, err := cmtm.parser.ParseFile(ctx, absPath)
+	// Parse the bytes just read rather than reopening the path, which would
+	// skip the regular-file check ReadRegularFile made. The language is the
+	// symbol's, or the file name's when the symbol carries none.
+	parsedLang := lang
+	if parsedLang == "" {
+		l, ok := treesitter.GetLanguageByExtension(strings.TrimPrefix(filepath.Ext(filePath), "."))
+		if !ok {
+			return fmt.Errorf("failed to parse file: unsupported file extension")
+		}
+		parsedLang = l
+	}
+	tree, err := cmtm.parser.Parse(ctx, content, parsedLang)
 	if err != nil {
 		return fmt.Errorf("failed to parse file: %w", err)
 	}
