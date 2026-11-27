@@ -3,6 +3,7 @@ package indexer
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -103,5 +104,55 @@ func TestTheWatcherIsBuiltOutsideTheLock(t *testing.T) {
 	<-built
 	if wm.GetActiveProject(bob) != "proj_b" {
 		t.Error("the successful activation was not published")
+	}
+}
+
+// flagStorage records the stored watcher flag per project.
+type flagStorage struct {
+	*byIDStorage
+	mu    sync.Mutex
+	flags map[string]bool
+}
+
+func (s *flagStorage) UpdateProjectWatcher(ctx context.Context, projectID string, enabled bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.flags[projectID] = enabled
+	return nil
+}
+
+func (s *flagStorage) flag(projectID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.flags[projectID]
+}
+
+// TestTheStoredWatcherFlagFollowsTheLiveWatcher races activations against
+// deactivations: whatever the interleaving, the stored flag of each project
+// ends up saying whether it is the one being watched.
+func TestTheStoredWatcherFlagFollowsTheLiveWatcher(t *testing.T) {
+	requirePrincipalOn(t)
+	base := newByIDStorage()
+	base.add("org:acme", watchedProject(t, "proj_a", "alpha"))
+	base.add("org:acme", watchedProject(t, "proj_c", "charlie"))
+	st := &flagStorage{byIDStorage: base, flags: map[string]bool{}}
+	wm := NewWatcherManager(NewIndexer(st, nil, DefaultIndexerConfig()), st)
+	t.Cleanup(func() { _ = wm.Stop() })
+	alice := principal.NewContext(context.Background(), testPrincipal())
+
+	for i := 0; i < 40; i++ {
+		var wg sync.WaitGroup
+		wg.Add(3)
+		go func() { defer wg.Done(); _, _, _ = wm.ActivateProject(alice, "proj_a") }()
+		go func() { defer wg.Done(); _, _, _ = wm.ActivateProject(alice, "proj_c") }()
+		go func() { defer wg.Done(); _, _ = wm.DeactivateProject(alice, "") }()
+		wg.Wait()
+
+		active := wm.GetActiveProject(alice)
+		for _, id := range []string{"proj_a", "proj_c"} {
+			if got, want := st.flag(id), active == id; got != want {
+				t.Fatalf("round %d: %s stored watcher flag %v, but the active project is %q", i, id, got, active)
+			}
+		}
 	}
 }

@@ -34,6 +34,10 @@ var ErrActivationCancelled = errors.New("watch activation was cancelled")
 // holds it: only that org can stop or switch the watch, or see which
 // project it is on. A per-org watcher is the post-v1 redesign.
 type WatcherManager struct {
+	// stateMu serialises each change of the slot together with the
+	// database write that records it (UpdateProjectWatcher). It is always
+	// taken before mu, and never held while a watcher is being built.
+	stateMu       sync.Mutex
 	mu            sync.RWMutex
 	activeWatcher *CodeWatcher
 	activeProject string
@@ -223,19 +227,27 @@ func (wm *WatcherManager) takeSlot(ctx context.Context, requested string) (*Code
 	// Reserve the slot under the lock. Building the watcher walks the whole
 	// tree to register its directories, so it runs after the lock is
 	// released; the reservation keeps the slot the caller's meanwhile.
+	//
+	// stateMu, taken before mu, spans each state change and the database
+	// write that records it, so the stored watcher flags change in the same
+	// order as the live watcher does.
+	wm.stateMu.Lock()
 	wm.mu.Lock()
 	if (wm.activeWatcher != nil && wm.activeOrg != org) || (wm.reserved && wm.reservedOrg != org) {
 		wm.mu.Unlock()
+		wm.stateMu.Unlock()
 		return nil, projectID, "", ErrAnotherWatchActive
 	}
 	if wm.reserved {
 		wm.mu.Unlock()
+		wm.stateMu.Unlock()
 		return nil, projectID, "", ErrActivationInProgress
 	}
 
 	// Check if the same project is already active
 	if wm.activeProject == projectID && wm.activeWatcher != nil {
 		wm.mu.Unlock()
+		wm.stateMu.Unlock()
 		return nil, projectID, "", nil // Already active
 	}
 
@@ -260,11 +272,14 @@ func (wm *WatcherManager) takeSlot(ctx context.Context, requested string) (*Code
 			slog.Warn("failed to update previous project watcher status", "project_id", previousProject, "error", err)
 		}
 	}
+	wm.stateMu.Unlock()
 
 	// Build the watcher, outside the lock.
 	watcher, err := startCodeWatcher(ctx, project, wm.indexer, wm.storage)
 
 	// Publish, or roll the reservation back.
+	wm.stateMu.Lock()
+	defer wm.stateMu.Unlock()
 	wm.mu.Lock()
 	if !wm.reserved || wm.reservation != token {
 		// Cancelled while the watcher was being built.
@@ -297,6 +312,8 @@ func (wm *WatcherManager) takeSlot(ctx context.Context, requested string) (*Code
 func (wm *WatcherManager) DeactivateProject(ctx context.Context, projectID string) (string, error) {
 	org := callerOrg(ctx)
 
+	wm.stateMu.Lock()
+	defer wm.stateMu.Unlock()
 	wm.mu.Lock()
 	defer wm.mu.Unlock()
 
