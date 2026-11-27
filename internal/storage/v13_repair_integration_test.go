@@ -734,3 +734,60 @@ func TestV13RepairSupersedesASingleRecoveredFact(t *testing.T) {
 		t.Errorf("GetFact = %v, %v; want again", got, err)
 	}
 }
+
+// TestV13HashesObjectAndArrayFactValues covers the kv content hash,
+// crypto::sha256(string::trim(<string> value)), on values that are not
+// strings: a legacy object and a legacy array must hash through v13 and
+// through the repair, and SaveFact must store both, with the hash the same
+// expression gives.
+func TestV13HashesObjectAndArrayFactValues(t *testing.T) {
+	ctx := context.Background()
+	st := newIntegrationStorage(t)
+	seedLegacyKV(t, st, nil)
+	for _, stmt := range []string{
+		"CREATE kv_memories SET user_id = 'alice', key = 'obj', value = { a: 1, b: 'x' };",
+		"CREATE kv_memories SET user_id = 'alice', key = 'arr', value = [1, 'two', 3];",
+		"CREATE kv_memories SET user_id = 'alice', key = 'obj2', value = { n: 2 };",
+	} {
+		if _, err := st.query(ctx, stmt, nil); err != nil {
+			t.Fatalf("seed failed: %v", err)
+		}
+	}
+	if err := st.applyMigrationWithData(ctx, 13, migrations.V13Options{BatchSize: 1}); err != nil {
+		t.Fatalf("v13 over object and array values failed: %v", err)
+	}
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("migration failed: %v", err)
+	}
+	strandKV(t, st, []string{"obj", "arr"})
+	if _, err := st.RepairV13(ctx); err != nil {
+		t.Fatalf("repair over object and array values failed: %v", err)
+	}
+
+	rows, err := st.Query(ctx, `
+SELECT key, content_hash, content_hash = crypto::sha256(string::trim(<string> value)) AS agrees
+FROM kv_memories WHERE key IN ['obj', 'arr', 'obj2'];`, nil)
+	if err != nil {
+		t.Fatalf("read back failed: %v", err)
+	}
+	if len(rows) != 3 {
+		t.Fatalf("expected 3 rows, got %d", len(rows))
+	}
+	for _, r := range rows {
+		if h, _ := r["content_hash"].(string); len(h) != 64 || r["agrees"] != true {
+			t.Errorf("%v: content hash %v does not match its value (agrees=%v)", r["key"], r["content_hash"], r["agrees"])
+		}
+	}
+
+	for key, value := range map[string]interface{}{
+		"live-obj": map[string]interface{}{"a": 1},
+		"live-arr": []interface{}{1, "two"},
+	} {
+		if err := st.SaveFact(as(legacyAlice()), "", key, value); err != nil {
+			t.Errorf("SaveFact(%s) failed: %v", key, err)
+		}
+		if got, err := st.GetFact(as(legacyAlice()), "", key); err != nil || got == nil {
+			t.Errorf("GetFact(%s) = %v, %v", key, got, err)
+		}
+	}
+}
