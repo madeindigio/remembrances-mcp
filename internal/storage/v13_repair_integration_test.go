@@ -664,3 +664,30 @@ func TestV13RepairDoesNotLetAStaleFactWin(t *testing.T) {
 		t.Errorf("expected exactly one live alice-2, got %v, %v", live, err)
 	}
 }
+
+// TestV13RepairSupersedesASingleRecoveredFact covers the one-row case: on
+// 3.2 a SurrealQL FOR over a one-row subquery fails, which is why the stale
+// fact pass joins in Go. One fact is hidden and saved again; the repair must
+// succeed and leave the new value.
+func TestV13RepairSupersedesASingleRecoveredFact(t *testing.T) {
+	ctx := context.Background()
+	st := newIntegrationStorage(t)
+	seedLegacyKV(t, st, legacyRows())
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("migration failed: %v", err)
+	}
+	strandKV(t, st, []string{"bob-1"})
+	if err := st.SaveFact(ctx, "bob", "bob-1", "again"); err != nil {
+		t.Fatalf("SaveFact: %v", err)
+	}
+	report, err := st.RepairV13(ctx)
+	if err != nil {
+		t.Fatalf("repair failed: %v", err)
+	}
+	if report.SupersededFacts != 1 {
+		t.Errorf("expected one superseded fact, got %d", report.SupersededFacts)
+	}
+	if got, err := st.GetFact(ctx, "bob", "bob-1"); err != nil || fmt.Sprint(got) != "again" {
+		t.Errorf("GetFact = %v, %v; want again", got, err)
+	}
+}

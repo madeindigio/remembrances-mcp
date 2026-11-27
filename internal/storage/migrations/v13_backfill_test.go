@@ -798,7 +798,7 @@ func TestRepairV13SupersedesOnlyWhenFactsWereRecovered(t *testing.T) {
 	if _, err := RepairV13(context.Background(), f, V13Options{}); err != nil {
 		t.Fatalf("repair failed: %v", err)
 	}
-	if !strings.Contains(strings.Join(f.statements, "\n"), "AND version > $__mark") {
+	if !strings.Contains(strings.Join(f.statements, "\n"), "source.origin = 'legacy' AND version > $__mark") {
 		t.Error("recovered facts were not checked against newer saves")
 	}
 
@@ -808,7 +808,7 @@ func TestRepairV13SupersedesOnlyWhenFactsWereRecovered(t *testing.T) {
 	if _, err := RepairV13(context.Background(), g, V13Options{}); err != nil {
 		t.Fatalf("repair failed: %v", err)
 	}
-	if strings.Contains(strings.Join(g.statements, "\n"), "$__mark) {") {
+	if strings.Contains(strings.Join(g.statements, "\n"), "version > $__mark") {
 		t.Error("the stale fact pass ran although no fact was recovered")
 	}
 }

@@ -210,29 +210,69 @@ func nextVersion(ctx context.Context, exec Executor) (int, error) {
 // mark) whose (org_id, scope, key, user_id) also has a live row the recovery
 // did not write is invalidated in favour of the newest such row, with a feed
 // version like any other invalidation, so version stays the one ordering.
+//
+// The join is done here rather than in a SurrealQL FOR loop: on 3.2 a FOR over
+// a subquery that returns zero or one row fails, because the result is
+// unwrapped to NONE or to the single object.
 func supersedeRecoveredFacts(ctx context.Context, exec Executor, mark int) (int, error) {
 	params := map[string]interface{}{"__mark": mark}
-	if _, err := exec.Query(ctx, fmt.Sprintf(`
-FOR $r IN (SELECT id, org_id, scope, key, user_id FROM kv_memories
-	WHERE valid_to = NONE AND source.origin = 'legacy' AND version > $__mark) {
-	LET $live = (SELECT id, version FROM kv_memories
-		WHERE org_id = $r.org_id AND scope = $r.scope AND key = $r.key AND user_id = $r.user_id
-			AND valid_to = NONE AND id != $r.id
-			AND !(source.origin = 'legacy' AND version > $__mark)
-		ORDER BY version DESC LIMIT 1);
-	IF array::len($live) > 0 {
-		UPDATE $r.id SET valid_to = time::now(), updated_at = time::now(),
-			superseded_by = $live[0].id, version = %s;
-	};
-};`, sequenceVersionExpr), params); err != nil {
-		return 0, fmt.Errorf("failed to supersede recovered facts saved again since: %w", err)
-	}
-	n, err := countWhere(ctx, exec, "kv_memories",
-		"source.origin = 'legacy' AND version > $__mark AND valid_to != NONE AND superseded_by != NONE", params)
+	recovered, err := exec.Query(ctx, `
+SELECT <string> id AS id, <string> org_id AS org, <string> scope AS scope, key, <string> (user_id ?? '') AS uid
+FROM kv_memories WHERE valid_to = NONE AND source.origin = 'legacy' AND version > $__mark;`, params)
 	if err != nil {
-		return 0, fmt.Errorf("failed to count the superseded recovered facts: %w", err)
+		return 0, fmt.Errorf("failed to read the recovered facts: %w", err)
 	}
-	return n, nil
+	identity := func(r map[string]interface{}) string {
+		return fmt.Sprint(r["org"], "\x00", r["scope"], "\x00", r["key"], "\x00", r["uid"])
+	}
+
+	var keys []interface{}
+	seen := map[string]bool{}
+	for _, r := range recovered {
+		k := fmt.Sprint(r["key"])
+		if !seen[k] {
+			seen[k] = true
+			keys = append(keys, r["key"])
+		}
+	}
+
+	// The newest live row the recovery did not write, per identity.
+	newest := map[string]string{}
+	const chunk = 1000
+	for start := 0; start < len(keys); start += chunk {
+		end := start + chunk
+		if end > len(keys) {
+			end = len(keys)
+		}
+		live, err := exec.Query(ctx, `
+SELECT <string> id AS id, <string> org_id AS org, <string> scope AS scope, key, <string> (user_id ?? '') AS uid, version
+FROM kv_memories WHERE key IN $__keys AND valid_to = NONE AND !(source.origin = 'legacy' AND version > $__mark)
+ORDER BY version DESC;`, map[string]interface{}{"__keys": keys[start:end], "__mark": mark})
+		if err != nil {
+			return 0, fmt.Errorf("failed to read the live facts that share a recovered key: %w", err)
+		}
+		for _, r := range live {
+			if _, ok := newest[identity(r)]; !ok {
+				newest[identity(r)] = fmt.Sprint(r["id"])
+			}
+		}
+	}
+
+	superseded := 0
+	for _, r := range recovered {
+		keep, ok := newest[identity(r)]
+		if !ok {
+			continue
+		}
+		if _, err := exec.Query(ctx, fmt.Sprintf(`
+UPDATE type::record($id) SET valid_to = time::now(), updated_at = time::now(),
+	superseded_by = type::record($keep), version = %s;`, sequenceVersionExpr),
+			map[string]interface{}{"id": fmt.Sprint(r["id"]), "keep": keep}); err != nil {
+			return superseded, fmt.Errorf("failed to supersede a recovered fact: %w", err)
+		}
+		superseded++
+	}
+	return superseded, nil
 }
 
 // rebuildHashIndex builds a table's content hash index in its current shape.
