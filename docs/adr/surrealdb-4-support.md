@@ -25,10 +25,12 @@ These facts drive the decision:
   `surrealdb.go/v2` v2.0.1 supports servers from 3.3.0 up to, but not including, 5.0.
 - **4.0 removes the RocksDB engine.** Only mem and SurrealKV remain. Remembrances'
   default `db-path` is a plain path, and Remembrances maps a plain path to RocksDB, so
-  most existing embedded users hold a RocksDB store. A 4.x binary has no engine that
-  can open such a store, so the upstream in-place upgrade does not apply to it.
-- **Upgrading a store in place from 3.x is experimental and one-way.** It applies only
-  to 3.x SurrealKV and mem stores, and is gated by
+  most existing embedded users hold a RocksDB store.
+- **SurrealKV 1.4 (in 4.0.1) migrates in place on open,** before SurrealDB's own 3.x
+  refusal runs:
+  - a RocksDB directory: its files are moved to `_rocksdb_backup/`;
+  - a 3.x SurrealKV v0.x directory: it is rewritten, and 3.x can no longer open it.
+- **Upgrading a store in place from 3.x is experimental and one-way.** It is gated by
   `SURREAL_EXPERIMENTAL_UPGRADE_FROM_3X` or the datastore option
   `experimental_upgrade_from_3x`.
 - **Export on 3.x followed by import on 4.x is supported**, with two documented caveats:
@@ -58,8 +60,7 @@ These facts drive the decision:
    6. Never modify the original store.
 
    The upstream in-place upgrade is available only behind
-   `--in-place-experimental`, only for 3.x SurrealKV stores, and only after the
-   backup. The wrapper reports a RocksDB store with the error prefix
+   `--in-place-experimental`, and only after the backup. The wrapper reports a RocksDB store with the error prefix
    `UNSUPPORTED_STORAGE_ROCKSDB:` (code -10) and a 3.x SurrealKV store with the prefix
    `OUTDATED_STORAGE_3X:` (code -11). Remembrances maps both to a pointer at
    migrate-v4. External databases get a
@@ -70,6 +71,14 @@ These facts drive the decision:
    this ADR is accepted and v1 (2026-12-15, on 3.x) has shipped.
 
 ## Consequences
+
+- **No 4.x process may open a 3.x store before migrate-v4 has exported it.** That
+  includes the server, the wrapper and any `surreal` 4 CLI.
+  - The wrapper and Remembrances' startup detect a RocksDB or 3.x SurrealKV
+    directory *before* opening it, and refuse it.
+  - migrate-v4 opens the source only with a 3.x `surreal` binary.
+  - Tests check that a refused store is byte-identical (sha256 of every file) after
+    the refusal, on startup and on `migrate-v4 --dry-run`.
 
 - Embedded users must run migrate-v4 once. Startup detects a 3.x or RocksDB store
   and refuses it with an error that points at the command.
