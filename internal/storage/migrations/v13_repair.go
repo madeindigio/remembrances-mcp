@@ -169,28 +169,36 @@ func hasStrandedRow(ctx context.Context, exec Executor, table string) (bool, err
 	return len(rows) > 0, nil
 }
 
-// hasIndex reports whether a table defines the named index. INFO FOR TABLE
-// returns an object, which neither engine path decodes as a row set, so the
-// index names are wrapped into a one-row array.
+// hasIndex reports whether a table defines the named index. A table that
+// does not exist has nothing to index and so counts as having it.
 func hasIndex(ctx context.Context, exec Executor, table, index string) (bool, error) {
-	rows, err := exec.Query(ctx, fmt.Sprintf(
-		"RETURN [{ names: object::keys((INFO FOR TABLE %s).indexes) }];", table), nil)
+	names, err := tableIndexNames(ctx, exec, table)
 	if err != nil {
 		if isMissingTableError(err) {
-			// No table, so nothing to index and nothing to repair.
 			return true, nil
 		}
 		return false, err
 	}
+	return names[index], nil
+}
+
+// tableIndexNames returns the names of the indexes a table defines. INFO FOR
+// TABLE returns an object, which neither engine path decodes as a row set, so
+// the names are wrapped into a one-row array.
+func tableIndexNames(ctx context.Context, exec Executor, table string) (map[string]bool, error) {
+	rows, err := exec.Query(ctx, fmt.Sprintf(
+		"RETURN [{ names: object::keys((INFO FOR TABLE %s).indexes) }];", table), nil)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
 	for _, row := range rows {
 		names, _ := row["names"].([]interface{})
 		for _, n := range names {
-			if fmt.Sprint(n) == index {
-				return true, nil
-			}
+			out[fmt.Sprint(n)] = true
 		}
 	}
-	return false, nil
+	return out, nil
 }
 
 // collectStrandedUserIDs returns the distinct legacy user_id labels carried by

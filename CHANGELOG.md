@@ -67,6 +67,16 @@
     probes. Existing legacy principals are never overwritten
   - the v13 migration itself now loops until every row is attributed and
     fails, before the version bump, if any row is left without an org
+* **storage:** Saving the same fact key a second time no longer fails
+  - the v1 index `idx_kv_user_key` was unique on `(user_id, key)` across the
+    whole datastore, and the invalidated row an update leaves behind kept the
+    pair, so the second `save_fact` of any key failed with "Database index
+    `idx_kv_user_key` already contains ..."; one org's key also blocked
+    another org's
+  - it is replaced by `idx_kv_scope_user_key` on
+    `(org_id, scope, user_id, key, valid_to)`: one live row per key in a scope,
+    any number of invalidated ones. Fresh stores get it from v14, existing ones
+    at startup
 * **transport:** `/health` answered 200 to every method, including POST and
   DELETE. It answers GET and replies 405 with an `Allow` header otherwise.
 

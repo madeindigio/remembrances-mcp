@@ -551,3 +551,36 @@ func TestRepairV13RebuildsAMissingIndex(t *testing.T) {
 		t.Error("no data pass is due when only an index is missing")
 	}
 }
+
+// TestRepairFactIndex covers the three states of the fact index: the v1 one
+// alone, both, and the scoped one alone, which needs nothing.
+func TestRepairFactIndex(t *testing.T) {
+	cases := []struct {
+		name            string
+		have            []string
+		define, removed bool
+	}{
+		{"old store", []string{LegacyFactIndex, "idx_kv_hash"}, true, true},
+		{"half repaired", []string{LegacyFactIndex, FactIndex}, false, true},
+		{"healthy", []string{FactIndex, "idx_kv_hash"}, false, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFakeExecutor()
+			f.indexes["kv_memories"] = c.have
+			report, err := RepairFactIndex(context.Background(), f)
+			if err != nil {
+				t.Fatalf("repair failed: %v", err)
+			}
+			if report.Defined != c.define || report.LegacyRemoved != c.removed {
+				t.Errorf("got %+v, want defined=%v removed=%v", report, c.define, c.removed)
+			}
+			if !c.define && !c.removed && len(f.statements) != 1 {
+				t.Errorf("a healthy store must cost one probe, got %d statements", len(f.statements))
+			}
+		})
+	}
+	if !strings.Contains(strings.Join(StatementStrings(14, 768), "\n"), FactIndexStatement) {
+		t.Error("v14 must define the scoped fact index, so fresh and repaired stores match")
+	}
+}

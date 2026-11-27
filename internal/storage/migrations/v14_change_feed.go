@@ -86,6 +86,19 @@ func v14Statements() []SchemaElement {
 		)
 	}
 
+	// The v1 fact index was UNIQUE (user_id, key) across the whole datastore.
+	// A fact update invalidates the live row and creates a new one, and the
+	// tombstone kept the (user_id, key) pair, so the second save of any key
+	// failed; it also made one org's fact block another org's. The
+	// replacement is scoped by tenant and, like the hash indexes above, keeps
+	// exactly one live row per key. It is defined before the old one goes so
+	// the key is never unconstrained. Stores already past v14 get the same
+	// pair from RepairFactIndex at startup.
+	out = append(out,
+		SchemaElement{Type: "index", Statement: FactIndexStatement, OnTable: "kv_memories"},
+		SchemaElement{Type: "index", Statement: `REMOVE INDEX IF EXISTS ` + LegacyFactIndex + ` ON kv_memories;`, OnTable: "kv_memories"},
+	)
+
 	// knowledge_base uniqueness needs the same treatment for the same reason:
 	// v13 made it UNIQUE (org_id, scope, file_path), and re-saving a document
 	// after it was invalidated would collide with its own tombstone. The index

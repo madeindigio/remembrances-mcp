@@ -52,6 +52,9 @@ func (s *SurrealDBStorage) InitializeSchema(ctx context.Context) error {
 	if max(currentVersion, targetVersion) >= 13 {
 		s.repairV13AtStartup(ctx)
 	}
+	if max(currentVersion, targetVersion) >= 14 {
+		s.repairFactIndexAtStartup(ctx)
+	}
 
 	slog.Info("Schema initialization completed")
 	return nil
@@ -80,6 +83,23 @@ func (s *SurrealDBStorage) repairV13AtStartup(ctx context.Context) {
 		"principals_created", report.PrincipalsCreated,
 		"duplicate_clusters", report.DuplicateClusters,
 		"indexes_rebuilt", report.IndexesRebuilt)
+}
+
+// repairFactIndexAtStartup gives a store that reached v14 before the fact
+// index was re-cut the scoped index fresh stores get (see
+// migrations.RepairFactIndex). Like the v13 repair, a failure is logged and the
+// next start retries it.
+func (s *SurrealDBStorage) repairFactIndexAtStartup(ctx context.Context) {
+	report, err := migrations.RepairFactIndex(ctx, s)
+	if err != nil {
+		slog.Error("fact index startup repair failed; a second save of a fact key may be refused until it succeeds", "error", err)
+		return
+	}
+	if report.Defined || report.LegacyRemoved {
+		slog.Info("fact index startup repair applied",
+			"defined", migrations.FactIndex, "defined_now", report.Defined,
+			"removed", migrations.LegacyFactIndex, "removed_now", report.LegacyRemoved)
+	}
 }
 
 // RepairV13 runs the v13 startup repair and returns what it did. It is exposed
