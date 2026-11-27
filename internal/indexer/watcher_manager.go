@@ -433,8 +433,25 @@ func (wm *WatcherManager) AutoActivateOnStartup(ctx context.Context) error {
 		return fmt.Errorf("failed to list projects: %w", err)
 	}
 
+	skipped := map[string]int{}
+	defer func() {
+		for code, n := range skipped {
+			slog.Warn("stored code watch not restored at startup", "code", code, "count", n)
+		}
+	}()
+
 	for _, project := range projects {
 		if project.WatcherEnabled {
+			// The stored root is held to the operator's current roots: the
+			// list may have changed since the watch was started.
+			if err := CheckCodeToolsRootAtBoot(project.RootPath); err != nil {
+				code := "outside_code_tools_roots"
+				if errors.Is(err, ErrCodeToolsDisabled) {
+					code = "code_tools_disabled"
+				}
+				skipped[code]++
+				continue
+			}
 			slog.Info("auto-activating watcher for project", "project_id", project.ProjectID)
 			_, _, err := wm.ActivateProject(ctx, project.ProjectID)
 			if err != nil {

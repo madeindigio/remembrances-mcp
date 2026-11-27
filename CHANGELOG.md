@@ -179,6 +179,11 @@
   - new option `code-tools-roots` (`--code-tools-roots`,
     `GOMEM_CODE_TOOLS_ROOTS`, comma-separated, or a YAML list); default
     empty. The local user is unaffected
+  - a stored watch restored at startup runs as the service principal, so in
+    a multi-tenant deployment (`require-principal` on, an HTTP auth provider
+    installed, or an operator-provided service principal) its root is held
+    to the current `code-tools-roots`; one outside is not restored, with a
+    WARN carrying a code and a count only
 * **mcp:** The single code watcher slot belongs to the org that started it
   (ALCH-T-0104)
   - `code_activate_project_watch` from another org no longer stops or

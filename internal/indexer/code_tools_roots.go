@@ -74,6 +74,32 @@ func CheckCodeToolsRoot(ctx context.Context, path string) error {
 	if isLocalCaller(ctx) {
 		return nil
 	}
+	return checkRoots(path)
+}
+
+// multiTenantDeployment reports whether this process serves tenants: the
+// legacy no-principal path is closed, an HTTP authentication provider is
+// installed, or the operator installed a service principal of its own (one
+// not built by the legacy path).
+func multiTenantDeployment() bool {
+	return storage.RequirePrincipal() || requestinfo.HTTPAuthActive() || !storage.ServicePrincipal().FromLegacyPath()
+}
+
+// CheckCodeToolsRootAtBoot is the check for work restored at start-up, such
+// as re-activating a stored watch. That work runs as the service principal,
+// which the per-caller rule would treat as local, so it is judged by the
+// deployment instead: in a multi-tenant deployment a stored project root is
+// held to the operator's current code-tools-roots; in a local one nothing
+// changes.
+func CheckCodeToolsRootAtBoot(path string) error {
+	if !multiTenantDeployment() {
+		return nil
+	}
+	return checkRoots(path)
+}
+
+// checkRoots holds path to the configured roots.
+func checkRoots(path string) error {
 	roots := CodeToolsRoots()
 	if len(roots) == 0 {
 		return ErrCodeToolsDisabled

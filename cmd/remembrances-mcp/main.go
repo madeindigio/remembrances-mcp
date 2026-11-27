@@ -473,6 +473,14 @@ func Main() {
 		os.Exit(1)
 	}
 
+	// Any HTTP authentication provider (team mode, Alchemai Mem, a module)
+	// makes every HTTP caller a tenant for the code tools, wherever the
+	// connection appears to come from. Marked before the modules start,
+	// so the boot-time restore of a code watch sees it.
+	if len(modManager.GetHTTPAuthProviders()) > 0 {
+		requestinfo.MarkHTTPAuthActive()
+	}
+
 	// Allow modules to wrap storage (e.g., db-sync-server wraps with MergedStorage)
 	storageInstance = modManager.WrapStorage(storageInstance)
 
@@ -502,13 +510,6 @@ func Main() {
 		} else {
 			kbWatcher = w
 		}
-	}
-
-	// Any HTTP authentication provider (team mode, Alchemai Mem, a module)
-	// makes every HTTP caller a tenant for the code tools, wherever the
-	// connection appears to come from.
-	if len(modManager.GetHTTPAuthProviders()) > 0 {
-		requestinfo.MarkHTTPAuthActive()
 	}
 
 	// The MCP Streamable HTTP endpoint authenticates with the same providers
