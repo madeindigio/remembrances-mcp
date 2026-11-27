@@ -64,6 +64,7 @@ func observations() []observation {
 		{Name: "type::record on a name with a colon", Query: `RETURN type::record($v)`, Params: map[string]interface{}{"v": "Acme: Corp"}, Show: true},
 		{Name: "type::record on the empty string", Query: `RETURN type::record($v)`, Params: map[string]interface{}{"v": ""}, Show: true},
 		{Name: "type::record(table, key) with a hyphenated key", Query: `RETURN type::record('x', $v)`, Params: map[string]interface{}{"v": "john-doe"}, Show: true},
+		{Name: "type::record on an escaped key table:⟨key-with-hyphen⟩", Query: `RETURN type::record($v)`, Params: map[string]interface{}{"v": "x:⟨john-doe⟩"}, Show: true},
 		{Name: "type::record on a legacy scope id", Query: `RETURN type::record($v)`, Params: map[string]interface{}{"v": "mem_scope:legacy_personal_john_doe"}, Show: true},
 
 		// The entities id-or-name lookup this code base used until 4.x.
@@ -72,6 +73,7 @@ func observations() []observation {
 		{Name: "(id = type::record($e) OR name = $e) with a record id", Query: `SELECT name FROM risky_ent WHERE (id = type::record($e) OR name = $e)`, Params: map[string]interface{}{"e": "risky_ent:alice"}},
 		{Name: "(id = type::record($e) OR name = $e) with a hyphenated id", Query: `SELECT name FROM risky_ent WHERE (id = type::record($e) OR name = $e)`, Params: map[string]interface{}{"e": "risky_ent:john-doe"}},
 		{Name: "id = type::record('risky_ent', $k) with a hyphenated key", Query: `SELECT name FROM risky_ent WHERE id = type::record('risky_ent', $k)`, Params: map[string]interface{}{"k": "john-doe"}},
+		{Name: "the A2 lookup: (id = type::record('risky_ent', $k) OR name = $e)", Query: `SELECT name FROM risky_ent WHERE (id = type::record('risky_ent', $k) OR name = $e)`, Params: map[string]interface{}{"k": "john-doe", "e": "risky_ent:john-doe"}},
 		{Name: "name = $e alone with a name containing ':'", Query: `SELECT name FROM risky_ent WHERE name = $e`, Params: map[string]interface{}{"e": "Acme: Corp"}},
 
 		// BM25 and search::score, the events search shapes.
