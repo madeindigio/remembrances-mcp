@@ -1099,3 +1099,48 @@ func TestV13MigrationQuarantinesAForeignPrincipal(t *testing.T) {
 	}
 	assertLegacyKVScopedOnly(t, st, rest)
 }
+
+// TestV13RepairKeepsTheNewestDocument covers knowledge_base: a document hidden
+// by v2.4.0 and saved again at the same path while it was hidden. After the
+// repair exactly one live row of that path remains, the newer one.
+func TestV13RepairKeepsTheNewestDocument(t *testing.T) {
+	ctx := context.Background()
+	st := newIntegrationStorage(t)
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("migration failed: %v", err)
+	}
+	emb := make([]float64, EmbeddingDimension())
+	for _, stmt := range []string{
+		"DEFINE FIELD OVERWRITE org_id ON knowledge_base TYPE option<record<org>>;",
+		"DEFINE FIELD OVERWRITE scope ON knowledge_base TYPE option<record<mem_scope>>;",
+		"DEFINE FIELD OVERWRITE content_hash ON knowledge_base TYPE option<string>;",
+		"CREATE knowledge_base SET file_path = 'notes.md', content = 'old', embedding = $e, metadata = {}, created_at = d'2025-01-01T00:00:00Z', updated_at = d'2025-01-01T00:00:00Z';",
+		"CREATE knowledge_base SET file_path = 'other.md', content = 'kept', embedding = $e, metadata = {}, created_at = d'2025-01-01T00:00:00Z', updated_at = d'2025-01-01T00:00:00Z';",
+		"CREATE knowledge_base SET file_path = 'notes.md', content = 'new', embedding = $e, metadata = {}, org_id = org:legacy, scope = mem_scope:legacy_unassigned, visibility = 'org', content_hash = crypto::sha256(string::trim('new')), version = sequence::nextval('mem_version');",
+		"DEFINE FIELD OVERWRITE org_id ON knowledge_base TYPE record<org>;",
+		"DEFINE FIELD OVERWRITE scope ON knowledge_base TYPE record<mem_scope>;",
+	} {
+		if _, err := st.query(ctx, stmt, map[string]interface{}{"e": emb}); err != nil {
+			t.Fatalf("fixture failed: %v\n  %s", err, stmt)
+		}
+	}
+
+	report, err := st.RepairV13(ctx)
+	if err != nil {
+		t.Fatalf("repair failed: %v", err)
+	}
+	if report.StrandedRows["knowledge_base"] != 2 || report.SupersededDocuments != 1 {
+		t.Errorf("expected 2 kb rows recovered and 1 superseded, got %+v", report)
+	}
+	for path, want := range map[string]string{"notes.md": "new", "other.md": "kept"} {
+		live, err := st.Query(ctx, "SELECT content FROM knowledge_base WHERE file_path = $p AND valid_to = NONE;",
+			map[string]interface{}{"p": path})
+		if err != nil || len(live) != 1 || live[0]["content"] != want {
+			t.Errorf("%s: expected one live row %q, got %v, %v", path, want, live, err)
+		}
+	}
+	again, err := st.RepairV13(ctx)
+	if err != nil || again.NeedsRepair() {
+		t.Errorf("a second start must find nothing to do: %+v, %v", again, err)
+	}
+}

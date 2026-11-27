@@ -29,6 +29,9 @@ type V13RepairReport struct {
 	// LeftAfterCutoff counts, per table, the rows without org_id created at
 	// or after Cutoff, which the repair leaves alone.
 	LeftAfterCutoff map[string]int
+	// SupersededDocuments counts the knowledge base rows invalidated because
+	// the same file_path had been saved again while they were hidden.
+	SupersededDocuments int
 	// SupersededFacts counts the recovered facts invalidated because the
 	// same key had been saved again while they were hidden.
 	SupersededFacts int
@@ -59,7 +62,8 @@ func (r *V13RepairReport) NeedsRepair() bool {
 	for _, n := range r.DuplicateClusters {
 		clusters += n
 	}
-	return len(r.StrandedRows) > 0 || len(r.IndexesRebuilt) > 0 || r.SupersededFacts > 0 || clusters > 0
+	return len(r.StrandedRows) > 0 || len(r.IndexesRebuilt) > 0 || r.SupersededFacts > 0 ||
+		r.SupersededDocuments > 0 || clusters > 0
 }
 
 // RepairV13 heals a datastore that went through the defective v13 data phase
@@ -136,6 +140,17 @@ func RepairV13(ctx context.Context, exec Executor, opts V13Options) (report *V13
 			return report, err
 		}
 		state.supersedePending = false
+		if err := saveRepairState(ctx, exec, state); err != nil {
+			return report, err
+		}
+	}
+	if state.kbPending {
+		n, err := keepNewestRecovered(ctx, exec, documentIdentity, state.mark)
+		report.SupersededDocuments = n
+		if err != nil {
+			return report, err
+		}
+		state.kbPending = false
 		if err := saveRepairState(ctx, exec, state); err != nil {
 			return report, err
 		}
@@ -237,7 +252,7 @@ func recoverStranded(ctx context.Context, exec Executor, state *repairState, str
 	// Record what this recovery will owe before writing any row, so a start
 	// that dies halfway is finished by the next one. A mark that is still
 	// pending from an earlier start is kept: it is lower, and covers both.
-	if !state.supersedePending {
+	if !state.markPending() {
 		mark, err := nextVersion(ctx, exec)
 		if err != nil {
 			return err
@@ -245,6 +260,7 @@ func recoverStranded(ctx context.Context, exec Executor, state *repairState, str
 		state.mark = mark
 	}
 	state.supersedePending = state.supersedePending || report.StrandedRows["kv_memories"] > 0
+	state.kbPending = state.kbPending || report.StrandedRows["knowledge_base"] > 0
 	state.dedupPending = state.dedupPending || report.StrandedRows["vector_memories"] > 0
 	if err := saveRepairState(ctx, exec, *state); err != nil {
 		return err
@@ -330,14 +346,19 @@ type repairState struct {
 	cutoff           string
 	mark             int
 	supersedePending bool
+	kbPending        bool
 	dedupPending     bool
 }
+
+// markPending reports whether a pass that needs the mark is still owed.
+func (st repairState) markPending() bool { return st.supersedePending || st.kbPending }
 
 var repairStateFields = []string{
 	"DEFINE FIELD IF NOT EXISTS cutoff ON schema_version TYPE option<datetime>;",
 	"DEFINE FIELD IF NOT EXISTS recovery_mark ON schema_version TYPE option<int>;",
 	"DEFINE FIELD IF NOT EXISTS supersede_pending ON schema_version TYPE option<bool>;",
 	"DEFINE FIELD IF NOT EXISTS dedup_pending ON schema_version TYPE option<bool>;",
+	"DEFINE FIELD IF NOT EXISTS kb_pending ON schema_version TYPE option<bool>;",
 }
 
 // loadRepairState reads the repair state, creating it on the first start. In
@@ -346,7 +367,8 @@ func loadRepairState(ctx context.Context, exec Executor) (repairState, error) {
 	read := func() (repairState, bool, error) {
 		rows, err := exec.Query(ctx, fmt.Sprintf(`
 SELECT <string> (cutoff ?? '') AS cutoff, <string> applied_at AS at, recovery_mark ?? 0 AS mark,
-	supersede_pending ?? false AS supersede, dedup_pending ?? false AS dedup FROM %s;`, RepairStateRecord), nil)
+	supersede_pending ?? false AS supersede, kb_pending ?? false AS kb, dedup_pending ?? false AS dedup
+FROM %s;`, RepairStateRecord), nil)
 		if err != nil {
 			return repairState{}, false, fmt.Errorf("failed to read the v13 repair state: %w", err)
 		}
@@ -359,6 +381,7 @@ SELECT <string> (cutoff ?? '') AS cutoff, <string> applied_at AS at, recovery_ma
 			return repairState{}, true, fmt.Errorf("failed to decode the v13 repair mark: %w", err)
 		}
 		st.supersedePending, _ = rows[0]["supersede"].(bool)
+		st.kbPending, _ = rows[0]["kb"].(bool)
 		st.dedupPending, _ = rows[0]["dedup"].(bool)
 		return st, true, nil
 	}
@@ -391,8 +414,8 @@ SELECT <string> (cutoff ?? '') AS cutoff, <string> applied_at AS at, recovery_ma
 // saveRepairState records the mark and the pending steps.
 func saveRepairState(ctx context.Context, exec Executor, st repairState) error {
 	if _, err := exec.Query(ctx, fmt.Sprintf(
-		"UPDATE %s SET recovery_mark = $mark, supersede_pending = $supersede, dedup_pending = $dedup;", RepairStateRecord),
-		map[string]interface{}{"mark": st.mark, "supersede": st.supersedePending, "dedup": st.dedupPending}); err != nil {
+		"UPDATE %s SET recovery_mark = $mark, supersede_pending = $supersede, kb_pending = $kb, dedup_pending = $dedup;", RepairStateRecord),
+		map[string]interface{}{"mark": st.mark, "supersede": st.supersedePending, "kb": st.kbPending, "dedup": st.dedupPending}); err != nil {
 		return fmt.Errorf("failed to record the v13 repair progress: %w", err)
 	}
 	return nil
@@ -414,12 +437,31 @@ func nextVersion(ctx context.Context, exec Executor) (int, error) {
 	return v, nil
 }
 
-// supersedeRecoveredFacts leaves one live row per fact identity (org_id,
-// scope, key, user_id) wherever the recovery touched one. A fact hidden by
-// v2.4.0 may have been saved again while it was hidden, and two recovered
-// rows may share an identity; either way several rows are live, and GetFact,
-// which orders by version, would return whichever got the highest version
-// rather than the newest fact.
+// identitySpec names what makes two live rows of a table the same memory.
+type identitySpec struct {
+	table    string
+	keyField string
+	withUser bool
+}
+
+// factIdentity is (org_id, scope, key, user_id): a fact re-saved in another
+// scope, or by another label, is another fact by design.
+var factIdentity = identitySpec{table: "kv_memories", keyField: "key", withUser: true}
+
+// documentIdentity is (org_id, scope, file_path). Chunks carry their own
+// file_path (<path>#chunk<n>), so each chunk is its own identity.
+var documentIdentity = identitySpec{table: "knowledge_base", keyField: "file_path"}
+
+// supersedeRecoveredFacts is keepNewestRecovered for facts.
+func supersedeRecoveredFacts(ctx context.Context, exec Executor, mark int) (int, error) {
+	return keepNewestRecovered(ctx, exec, factIdentity, mark)
+}
+
+// keepNewestRecovered leaves one live row per identity wherever the recovery
+// touched one. A memory hidden by v2.4.0 may have been saved again while it
+// was hidden, and two recovered rows may share an identity; either way
+// several rows are live, and a read that orders by version would return
+// whichever got the highest version rather than the newest memory.
 //
 // Every live row of an identity that has a recovered row (source.origin
 // 'legacy', version above mark), recovered or not, is ranked by updated_at
@@ -430,13 +472,20 @@ func nextVersion(ctx context.Context, exec Executor) (int, error) {
 // The join is done here rather than in a SurrealQL FOR loop: on 3.2 a FOR over
 // a subquery that returns zero or one row fails, because the result is
 // unwrapped to NONE or to the single object.
-func supersedeRecoveredFacts(ctx context.Context, exec Executor, mark int) (int, error) {
-	recovered, err := exec.Query(ctx, `
-SELECT <string> (org_id ?? '') AS org, <string> (scope ?? '') AS scope, key, <string> (user_id ?? '') AS uid
-FROM kv_memories WHERE valid_to = NONE AND source.origin = 'legacy' AND version > $__mark;`,
-		map[string]interface{}{"__mark": mark})
+func keepNewestRecovered(ctx context.Context, exec Executor, spec identitySpec, mark int) (int, error) {
+	uidExpr := "''"
+	if spec.withUser {
+		uidExpr = "<string> (user_id ?? '')"
+	}
+	recovered, err := exec.Query(ctx, fmt.Sprintf(`
+SELECT <string> (org_id ?? '') AS org, <string> (scope ?? '') AS scope, %s AS key, %s AS uid
+FROM %s WHERE valid_to = NONE AND source.origin = 'legacy' AND version > $__mark;`,
+		spec.keyField, uidExpr, spec.table), map[string]interface{}{"__mark": mark})
 	if err != nil {
-		return 0, fmt.Errorf("failed to read the recovered facts: %w", err)
+		if isMissingTableError(err) {
+			return 0, nil
+		}
+		return 0, fmt.Errorf("failed to read the recovered rows of %s: %w", spec.table, err)
 	}
 	identity := func(r map[string]interface{}) string {
 		return fmt.Sprint(r["org"], "\x00", r["scope"], "\x00", r["key"], "\x00", r["uid"])
@@ -460,13 +509,14 @@ FROM kv_memories WHERE valid_to = NONE AND source.origin = 'legacy' AND version 
 		if end > len(keys) {
 			end = len(keys)
 		}
-		live, err := exec.Query(ctx, `
-SELECT <string> id AS id, <string> (org_id ?? '') AS org, <string> (scope ?? '') AS scope, key,
-	<string> (user_id ?? '') AS uid, updated_at
-FROM kv_memories WHERE key IN $__keys AND valid_to = NONE
-ORDER BY updated_at DESC, id DESC;`, map[string]interface{}{"__keys": keys[start:end]})
+		live, err := exec.Query(ctx, fmt.Sprintf(`
+SELECT <string> id AS id, <string> (org_id ?? '') AS org, <string> (scope ?? '') AS scope, %s AS key,
+	%s AS uid, updated_at
+FROM %s WHERE %s IN $__keys AND valid_to = NONE
+ORDER BY updated_at DESC, id DESC;`, spec.keyField, uidExpr, spec.table, spec.keyField),
+			map[string]interface{}{"__keys": keys[start:end]})
 		if err != nil {
-			return superseded, fmt.Errorf("failed to read the live facts that share a recovered key: %w", err)
+			return superseded, fmt.Errorf("failed to read the live rows of %s that share a recovered key: %w", spec.table, err)
 		}
 		keep := map[string]string{}
 		for _, r := range live {
@@ -482,7 +532,7 @@ ORDER BY updated_at DESC, id DESC;`, map[string]interface{}{"__keys": keys[start
 UPDATE type::record($id) SET valid_to = time::now(), updated_at = time::now(),
 	superseded_by = type::record($keep), version = %s;`, sequenceVersionExpr),
 				map[string]interface{}{"id": fmt.Sprint(r["id"]), "keep": keep[id]}); err != nil {
-				return superseded, fmt.Errorf("failed to supersede a duplicate live fact: %w", err)
+				return superseded, fmt.Errorf("failed to supersede a duplicate live row of %s: %w", spec.table, err)
 			}
 			superseded++
 		}

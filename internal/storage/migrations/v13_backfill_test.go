@@ -39,6 +39,7 @@ type fakeExecutor struct {
 	// mark, supersedePending and dedupPending are the rest of the state.
 	mark             int
 	supersedePending bool
+	kbPending        bool
 	dedupPending     bool
 	// stateWrites counts the progress writes.
 	stateWrites int
@@ -103,7 +104,7 @@ func (f *fakeExecutor) Query(ctx context.Context, query string, params map[strin
 			return nil, nil
 		}
 		return []map[string]interface{}{{"cutoff": f.cutoff, "mark": uint64(f.mark),
-			"supersede": f.supersedePending, "dedup": f.dedupPending}}, nil
+			"supersede": f.supersedePending, "kb": f.kbPending, "dedup": f.dedupPending}}, nil
 
 	case strings.HasPrefix(query, "CREATE "+RepairStateRecord):
 		f.cutoff = "2026-11-27T00:00:00Z"
@@ -112,6 +113,7 @@ func (f *fakeExecutor) Query(ctx context.Context, query string, params map[strin
 	case strings.HasPrefix(query, "UPDATE "+RepairStateRecord+" SET recovery_mark"):
 		f.mark, _ = params["mark"].(int)
 		f.supersedePending, _ = params["supersede"].(bool)
+		f.kbPending, _ = params["kb"].(bool)
 		f.dedupPending, _ = params["dedup"].(bool)
 		f.stateWrites++
 		return nil, nil
@@ -1107,5 +1109,23 @@ func TestRepairV13RecordsPendingStepsBeforeWritingRows(t *testing.T) {
 	}
 	if !f.supersedePending || !f.dedupPending || f.mark != 1000 {
 		t.Errorf("the owed steps were not recorded first: mark=%d supersede=%v dedup=%v", f.mark, f.supersedePending, f.dedupPending)
+	}
+}
+
+// TestRepairV13OwesTheDocumentPassAfterAKBRecovery asserts a recovery that
+// touches knowledge_base records the document keep-newest pass and runs it.
+func TestRepairV13OwesTheDocumentPassAfterAKBRecovery(t *testing.T) {
+	f := newFakeExecutor()
+	healthyIndexes(f)
+	f.cutoff = "2026-11-27T00:00:00Z"
+	f.pending["knowledge_base"] = 2
+	if _, err := RepairV13(context.Background(), f, V13Options{}); err != nil {
+		t.Fatalf("repair failed: %v", err)
+	}
+	if !strings.Contains(strings.Join(f.statements, "\n"), "FROM knowledge_base WHERE valid_to = NONE AND source.origin = 'legacy' AND version > $__mark") {
+		t.Error("the document keep-newest pass did not run")
+	}
+	if f.kbPending {
+		t.Error("the document pass was not cleared")
 	}
 }
