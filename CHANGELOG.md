@@ -60,15 +60,22 @@
     first 5000 per user and table (and every legacy memory on the remote
     SurrealDB backend, where row counts read as zero) kept no org or scope and
     every tenancy filter hid them. They were never deleted
-  - **what to do after upgrading:** if the server prints "Some memories from
-    an older version are hidden. Run: remembrances-mcp repair-v13 --dry-run"
-    (it also appears in the MCP server instructions, and `/health` reports
-    `{"status":"degraded: v13-repair-needed"}` with HTTP 200), stop the server
-    when the store is embedded, run `remembrances-mcp repair-v13 --dry-run`
-    with the same datastore flags to see what would be recovered, then
-    `remembrances-mcp repair-v13` (or `--yes` in a script) to apply it, and
-    start the server again. See "Recovering hidden memories after v2.4.0" in
-    the README
+  - **what to do after upgrading:** if the server prints "N hidden memories
+    need manual attention: run remembrances-mcp repair-v13 --dry-run" (it
+    also appears in the MCP server instructions, and `/health` reports
+    `{"status":"degraded: v13-repair-needed"}` with HTTP 200), stop every
+    server that writes to the datastore (embedded or remote; a repair with
+    servers running is not supported), run `remembrances-mcp repair-v13
+    --dry-run` with the same datastore flags to see what would be recovered,
+    then `remembrances-mcp repair-v13` (or `--yes` in a script) to apply it,
+    and start the servers again. See "Recovering hidden memories after
+    v2.4.0" in the README. If the server prints "Could not check for hidden
+    memories; see the log" (`v13-repair-check-failed`), the dry run with
+    `--verbose` shows why
+  - what the server writes about this (stderr, logs, `/health`, MCP
+    instructions) carries counts and fixed codes only, never legacy labels,
+    subjects, org ids or record ids; only the operator's `repair-v13` plan on
+    stdout names labels, and `--verbose` prints a failure's full error
   - startup only detects: a handful of read-only probes, and it writes
     nothing. The repair attributes each hidden row to the legacy scope v13
     would have given it (personal to its old `user_id`, or org-wide when it
@@ -121,6 +128,14 @@
   status. The core does not gate reads on org status, so a suspended legacy
   org does not hide them; the repair logs a WARN when it reuses an
   `org:legacy` whose name or status is not v13's
+* **storage:** No row can have an org but no scope: the v2.4.0 backfill set
+  both in one statement, and from v13 on the engine refuses a write with
+  either missing. Rows without an org created after the repair's cutoff are
+  likewise unreachable; the dry run still counts them, nothing else reports
+  them
+* **cmd:** `repair-v13` does not support running while servers write to the
+  datastore, embedded or remote; stop them first (the prompt and `--help`
+  say so)
 * **storage:** A fact saved again under the same key in a different scope is a
   different fact by design, so the repair does not reconcile facts across
   scopes

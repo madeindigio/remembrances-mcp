@@ -68,16 +68,22 @@ remote SurrealDB. Every read skips such rows, so they look lost. They were
 never deleted.
 
 When this happens the server says so at startup, on stderr and at the end of
-the MCP server instructions:
+the MCP server instructions, with the number of rows:
 
 ```
-Some memories from an older version are hidden. Run: remembrances-mcp repair-v13 --dry-run
+N hidden memories need manual attention: run remembrances-mcp repair-v13 --dry-run
 ```
 
 and `GET /health` answers `{"status":"degraded: v13-repair-needed"}` (HTTP
-200). Startup does not change any data. To recover the memories:
+200). Startup does not change any data, and what the server writes never
+names a user label, an org or a record. If the check itself fails, the line
+is "Could not check for hidden memories; see the log" and the code is
+`v13-repair-check-failed`; `repair-v13 --dry-run --verbose` shows why.
+To recover the memories:
 
-1. Stop the server if the datastore is embedded (one process at a time).
+1. Stop every server that writes to this datastore, embedded or remote. A
+   repair while servers are running is not supported, and an embedded store
+   cannot even be opened while a server holds it.
 2. See what would be recovered. Nothing is written:
 
    ```bash
@@ -96,8 +102,10 @@ and `GET /health` answers `{"status":"degraded: v13-repair-needed"}` (HTTP
 4. Start the server again. The notice is gone.
 
 The repair can be interrupted and run again: it resumes where it stopped.
-Exit codes: 0 done or nothing to do, 1 failed or refused, 2 another process is
-repairing (retry later).
+On failure it prints a fixed code; add `--verbose` for the full error, which
+can name labels, orgs and records. Exit codes: 0 done or nothing to do;
+1 failed, refused, or no datastore at `--db-path`; 2 the datastore is in use
+(is the server running?) or another process is repairing (retry later).
 
 ## 🚀 GGUF Embeddings (NEW)
 

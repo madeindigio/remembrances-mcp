@@ -35,7 +35,7 @@
       "get": {
         "operationId": "getHealth",
         "summary": "Liveness probe",
-        "description": "Returns 200 with {\"status\":\"ok\"} while the process is serving, or {\"status\":\"degraded: \u003ccodes\u003e\"} when a startup data repair failed and the process serves anyway; the codes are v13-repair-needed, v13-repair and fact-index-repair, comma separated, and the details are in the server log. It does not check the datastore, so it is a liveness probe and not a readiness one.",
+        "description": "Returns 200 with {\"status\":\"ok\"} while the process is serving, or {\"status\":\"degraded: \u003ccodes\u003e\"} when startup found something an operator must act on and the process serves anyway: v13-repair-needed (hidden memories detected; run remembrances-mcp repair-v13 --dry-run), v13-repair-check-failed (the check for them failed) or fact-index-repair (the automatic fact index re-cut failed), comma separated. Counts and details are in the server log. It does not check the datastore, so it is a liveness probe and not a readiness one.",
         "tags": [
           "core"
         ],
@@ -150,7 +150,7 @@
       "HealthResponse": {
         "properties": {
           "status": {
-            "description": "\"ok\", or \"degraded: \u003ccodes\u003e\" while a startup data repair has failed and the process still serves. The codes are v13-repair-needed, v13-repair and fact-index-repair, comma separated.",
+            "description": "\"ok\", or \"degraded: \u003ccodes\u003e\" while startup has detected something an operator must act on and the process still serves. The codes are v13-repair-needed, v13-repair-check-failed and fact-index-repair, comma separated.",
             "type": "string"
           }
         },

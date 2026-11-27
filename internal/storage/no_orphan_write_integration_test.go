@@ -91,6 +91,17 @@ CREATE kv_memories:ok SET user_id = 'u', key = 'k', value = 'v', org_id = org:le
 			t.Errorf("%s: expected a refusal naming org_id, got %v", name, err)
 		}
 	}
+	// An org without a scope is refused too, so no row can have org_id set
+	// and scope NONE (the v2.4.0 backfill also set both in one UPDATE).
+	for name, stmt := range map[string]string{
+		"org without scope": "CREATE kv_memories SET user_id = 'u', key = 'noscope', value = 'v', org_id = org:legacy, content_hash = 'h';",
+		"scope to NONE":     "UPDATE kv_memories:ok SET scope = NONE;",
+	} {
+		_, err := st.query(ctx, stmt, nil)
+		if err == nil || !strings.Contains(err.Error(), "scope") {
+			t.Errorf("%s: expected a refusal naming scope, got %v", name, err)
+		}
+	}
 	rows, err := st.Query(ctx, "SELECT count() AS n FROM kv_memories WHERE org_id = NONE GROUP ALL;", nil)
 	if err != nil {
 		t.Fatalf("count failed: %v", err)
