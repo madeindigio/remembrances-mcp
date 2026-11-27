@@ -626,3 +626,41 @@ RETURN <string> id AS id;`, r.createdBy),
 		t.Errorf("the dedup tombstone did not reach the change feed (%d changes after the cursor)", len(changes))
 	}
 }
+
+// TestV13RepairDoesNotLetAStaleFactWin is the scenario the second review
+// named: after v2.4.0 hid a fact, the user saved the same key again; the
+// repair then recovers the old row with a newer version. GetFact orders by
+// version, so the recovered row must be superseded by the newer save, and
+// both the read and the change feed must agree on the new value.
+func TestV13RepairDoesNotLetAStaleFactWin(t *testing.T) {
+	ctx := context.Background()
+	st := newIntegrationStorage(t)
+	seedLegacyKV(t, st, legacyRows())
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("migration failed: %v", err)
+	}
+	strandKV(t, st, []string{"alice-2", "alice-4"})
+
+	// Saved again through the legacy path while the old row was hidden.
+	if err := st.SaveFact(ctx, "alice", "alice-2", "re-saved"); err != nil {
+		t.Fatalf("SaveFact: %v", err)
+	}
+
+	report, err := st.RepairV13(ctx)
+	if err != nil {
+		t.Fatalf("repair failed: %v", err)
+	}
+	if report.SupersededFacts != 1 {
+		t.Errorf("expected exactly one recovered fact superseded, got %d", report.SupersededFacts)
+	}
+	for key, want := range map[string]string{"alice-2": "re-saved", "alice-4": "alice-4"} {
+		got, err := st.GetFact(ctx, "alice", key)
+		if err != nil || fmt.Sprint(got) != want {
+			t.Errorf("GetFact(%s) = %v, %v; want %s", key, got, err, want)
+		}
+	}
+	live, err := st.Query(ctx, "SELECT `value` FROM kv_memories WHERE key = 'alice-2' AND valid_to = NONE;", nil)
+	if err != nil || len(live) != 1 {
+		t.Errorf("expected exactly one live alice-2, got %v, %v", live, err)
+	}
+}

@@ -23,6 +23,9 @@ type V13RepairReport struct {
 	// MissingIndexes names the UNIQUE content hash indexes found missing
 	// before the repair ran.
 	MissingIndexes []string
+	// SupersededFacts counts the recovered facts invalidated because the
+	// same key had been saved again while they were hidden.
+	SupersededFacts int
 	// Quarantined counts, per legacy user_id label, the rows left untouched
 	// because the label collides with another or its principal id is taken.
 	Quarantined map[string]int
@@ -140,6 +143,12 @@ func RepairV13(ctx context.Context, exec Executor, opts V13Options) (report *V13
 		// a NONE field exempts a row from UNIQUE: a stranded row has org_id
 		// NONE, and a recovered row is live, so valid_to NONE, so neither can
 		// collide with a live row that shares its hash.
+		// Every version the recovery allocates is above this mark, which is
+		// how the rows it recovered are told apart from the rest afterwards.
+		mark, err := nextVersion(ctx, exec)
+		if err != nil {
+			return report, err
+		}
 		for _, table := range strandedTables {
 			if err := backfillTable(ctx, exec, table, attributable, batch, sequenceVersionExpr, filter); err != nil {
 				return report, fmt.Errorf("failed to repair %s: %w", table, err)
@@ -147,6 +156,13 @@ func RepairV13(ctx context.Context, exec Executor, opts V13Options) (report *V13
 		}
 		if err := verifyNoStrandedRows(ctx, exec, filter); err != nil {
 			return report, err
+		}
+		if report.StrandedRows["kv_memories"] > 0 {
+			n, err := supersedeRecoveredFacts(ctx, exec, mark)
+			if err != nil {
+				return report, err
+			}
+			report.SupersededFacts = n
 		}
 	}
 
@@ -173,6 +189,50 @@ func RepairV13(ctx context.Context, exec Executor, opts V13Options) (report *V13
 		report.IndexesRebuilt = append(report.IndexesRebuilt, hashIndexName(table))
 	}
 	return report, nil
+}
+
+// nextVersion allocates one value from the change feed sequence.
+func nextVersion(ctx context.Context, exec Executor) (int, error) {
+	rows, err := exec.Query(ctx, fmt.Sprintf("RETURN [{ v: %s }];", sequenceVersionExpr), nil)
+	if err != nil {
+		return 0, fmt.Errorf("failed to read the change feed sequence: %w", err)
+	}
+	if len(rows) == 0 {
+		return 0, fmt.Errorf("the change feed sequence returned nothing")
+	}
+	return toInt(rows[0]["v"]), nil
+}
+
+// supersedeRecoveredFacts resolves a fact that was saved again while its old
+// row was hidden. Both rows are live after the recovery and the recovered one
+// has the higher version, so GetFact, which orders by version, would return
+// the old value. Every recovered row (source.origin 'legacy', version above
+// mark) whose (org_id, scope, key, user_id) also has a live row the recovery
+// did not write is invalidated in favour of the newest such row, with a feed
+// version like any other invalidation, so version stays the one ordering.
+func supersedeRecoveredFacts(ctx context.Context, exec Executor, mark int) (int, error) {
+	params := map[string]interface{}{"__mark": mark}
+	if _, err := exec.Query(ctx, fmt.Sprintf(`
+FOR $r IN (SELECT id, org_id, scope, key, user_id FROM kv_memories
+	WHERE valid_to = NONE AND source.origin = 'legacy' AND version > $__mark) {
+	LET $live = (SELECT id, version FROM kv_memories
+		WHERE org_id = $r.org_id AND scope = $r.scope AND key = $r.key AND user_id = $r.user_id
+			AND valid_to = NONE AND id != $r.id
+			AND !(source.origin = 'legacy' AND version > $__mark)
+		ORDER BY version DESC LIMIT 1);
+	IF array::len($live) > 0 {
+		UPDATE $r.id SET valid_to = time::now(), updated_at = time::now(),
+			superseded_by = $live[0].id, version = %s;
+	};
+};`, sequenceVersionExpr), params); err != nil {
+		return 0, fmt.Errorf("failed to supersede recovered facts saved again since: %w", err)
+	}
+	n, err := countWhere(ctx, exec, "kv_memories",
+		"source.origin = 'legacy' AND version > $__mark AND valid_to != NONE AND superseded_by != NONE", params)
+	if err != nil {
+		return 0, fmt.Errorf("failed to count the superseded recovered facts: %w", err)
+	}
+	return n, nil
 }
 
 // rebuildHashIndex builds a table's content hash index in its current shape.

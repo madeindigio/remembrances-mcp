@@ -67,6 +67,9 @@ func (f *fakeExecutor) Query(ctx context.Context, query string, params map[strin
 		}
 		return out, nil
 
+	case strings.HasPrefix(query, "RETURN [{ v: sequence::nextval"):
+		return []map[string]interface{}{{"v": uint64(1000)}}, nil
+
 	case strings.HasPrefix(query, "CREATE "):
 		id := strings.Fields(query)[1]
 		if _, ok := f.records[id]; ok {
@@ -783,5 +786,29 @@ func TestDedupTombstonesCarryAFeedVersion(t *testing.T) {
 	}
 	if !strings.Contains(tombstone, "version = "+sequenceVersionExpr) || !strings.Contains(tombstone, "updated_at = time::now()") {
 		t.Errorf("the tombstone does not get a feed version and updated_at: %s", tombstone)
+	}
+}
+
+// TestRepairV13SupersedesOnlyWhenFactsWereRecovered asserts the stale fact
+// pass runs after a kv recovery, from a sequence mark, and not otherwise.
+func TestRepairV13SupersedesOnlyWhenFactsWereRecovered(t *testing.T) {
+	f := newFakeExecutor()
+	healthyIndexes(f)
+	f.pending["kv_memories"] = 2
+	if _, err := RepairV13(context.Background(), f, V13Options{}); err != nil {
+		t.Fatalf("repair failed: %v", err)
+	}
+	if !strings.Contains(strings.Join(f.statements, "\n"), "AND version > $__mark") {
+		t.Error("recovered facts were not checked against newer saves")
+	}
+
+	g := newFakeExecutor()
+	healthyIndexes(g)
+	g.pending["events"] = 2
+	if _, err := RepairV13(context.Background(), g, V13Options{}); err != nil {
+		t.Fatalf("repair failed: %v", err)
+	}
+	if strings.Contains(strings.Join(g.statements, "\n"), "$__mark) {") {
+		t.Error("the stale fact pass ran although no fact was recovered")
 	}
 }
