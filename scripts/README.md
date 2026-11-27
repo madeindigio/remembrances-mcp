@@ -65,7 +65,7 @@ Script principal para cross-compilation usando Docker y goreleaser-cross.
 - `snapshot` - Compilar snapshot release (no requiere tag)
 
 **Opciones:**
-- `-v, --version VERSION` - Versión de goreleaser-cross (default: v1.23)
+- `-v, --version VERSION` - Versión de goreleaser-cross (default: v1.24.5)
 - `-c, --clean` - Limpiar antes de compilar
 - `--skip-libs` - Saltar compilación de shared libraries
 - `--libs-only` - Solo compilar shared libraries
@@ -102,7 +102,7 @@ docker run --rm \
   -v $PWD:/go/src/github.com/madeindigio/remembrances-mcp \
   -v ~/www/MCP/Remembrances:~/www/MCP/Remembrances \
   -w /go/src/github.com/madeindigio/remembrances-mcp \
-  ghcr.io/goreleaser/goreleaser-cross:v1.23 \
+  ghcr.io/goreleaser/goreleaser-cross:v1.24.5 \
   bash scripts/build-libs-cross.sh
 ```
 
@@ -139,7 +139,7 @@ Script para probar la funcionalidad GGUF del proyecto.
 
 | Variable | Descripción | Default |
 |----------|-------------|---------|
-| `GORELEASER_CROSS_VERSION` | Versión de la imagen Docker | `v1.23` |
+| `GORELEASER_CROSS_VERSION` | Versión de la imagen Docker | `v1.24.5` |
 | `GITHUB_TOKEN` | Token para GitHub releases | - |
 
 ### Para `build-libs-cross.sh`:

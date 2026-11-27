@@ -232,14 +232,14 @@ release:
 #      -v $PWD:/go/src/github.com/madeindigio/remembrances-mcp \
 #      -v /var/run/docker.sock:/var/run/docker.sock \
 #      -w /go/src/github.com/madeindigio/remembrances-mcp \
-#      ghcr.io/goreleaser/goreleaser-cross:v1.23 \
+#      ghcr.io/goreleaser/goreleaser-cross:v1.24.5 \
 #      release --clean
 #
 # 2. Or for building without releasing:
 #    docker run --rm --privileged \
 #      -v $PWD:/go/src/github.com/madeindigio/remembrances-mcp \
 #      -w /go/src/github.com/madeindigio/remembrances-mcp \
-#      ghcr.io/goreleaser/goreleaser-cross:v1.23 \
+#      ghcr.io/goreleaser/goreleaser-cross:v1.24.5 \
 #      build --snapshot --clean
 #
 # 3. Build shared libraries separately for each platform:
