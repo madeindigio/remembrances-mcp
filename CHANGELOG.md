@@ -61,10 +61,22 @@
     every tenancy filter hid them. They were never deleted
   - every start now checks for such rows and, if any exist, attributes them to
     the legacy scope v13 would have given them (personal to their old
-    `user_id`, or org-wide when they had none), deduplicates, and rebuilds the
-    `idx_kv_hash` and `idx_vector_hash` indexes when they are missing; it logs
-    the counts it repaired. On a healthy store it is a handful of read-only
-    probes. Existing legacy principals are never overwritten
+    `user_id`, or org-wide when they had none), deduplicates vectors, and
+    rebuilds the `idx_kv_hash` and `idx_vector_hash` indexes when they are
+    missing; it logs the counts it repaired. On a healthy store it is a
+    handful of read-only probes
+  - recovered rows get versions from the change feed sequence, so feed
+    consumers receive them, and keep their own `updated_at`. A recovered fact
+    whose key was saved again while it was hidden is superseded by the newer
+    save, so `get_fact` returns the newer value
+  - only rows created before the first start of this release are swept (the
+    time is kept in `schema_version:repair_v13`). Existing legacy principals
+    are never overwritten; a `user_id` whose slug collides with another, or
+    whose legacy principal id is now taken by something else, is left
+    untouched and logged at WARN, and everyone else is repaired
+  - a repair that fails is logged at ERROR and the server starts anyway;
+    `/health` then reports `{"status":"degraded: v13 repair failed: ..."}`
+    with HTTP 200
   - the v13 migration itself now loops until every row is attributed and
     fails, before the version bump, if any row is left without an org
   - facts are never deduplicated: the fact content hash covers the value
@@ -84,6 +96,17 @@
     at startup
 * **transport:** `/health` answered 200 to every method, including POST and
   DELETE. It answers GET and replies 405 with an `Allow` header otherwise.
+
+### Known issues
+
+* **storage:** UNIQUE indexes that include `valid_to` (`idx_kv_hash`,
+  `idx_vector_hash`, `idx_kv_scope_user_key`, `idx_kb_scope_path`) never
+  refuse two live rows: SurrealDB 3.2 exempts a row from a UNIQUE index when
+  any indexed field is NONE, and a live row's `valid_to` is NONE. The shape
+  dates from v14 on main. Facts stay protected by `save_fact`, which
+  invalidates the live row before it creates the new one; vector duplicates
+  are only collapsed by the dedup pass. The fix proposed for after v1 is a
+  non-NONE live marker in the index key in place of `valid_to`
 
 ## [v1.18.0](https://github.com-josedigio/madeindigio/remembrances-mcp/compare/v1.17.3...v1.18.0) (2026-01-23)
 

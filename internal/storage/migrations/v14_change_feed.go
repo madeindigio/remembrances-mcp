@@ -64,6 +64,16 @@ func v14Statements() []SchemaElement {
 		},
 	}
 
+	// Known issue, deferred past v1: SurrealDB 3.2 exempts a row from a
+	// UNIQUE index when any indexed field is NONE, and a live row's valid_to
+	// is NONE, so every index below that ends in valid_to (the two hash
+	// indexes, idx_kv_scope_user_key, idx_kb_scope_path) refuses duplicate
+	// tombstones with the same valid_to but never two live rows. The proposed
+	// fix is a non-NONE live marker in the key in place of valid_to, for
+	// example a `live` field that is true while valid_to is NONE and the row
+	// id once it is invalidated. Facts stay protected meanwhile by SaveFact's
+	// invalidate-then-create.
+	//
 	// The v13 index was UNIQUE (org_id, scope, content_hash). Soft deletion is
 	// the rule everywhere (invalidate, never delete), so a tombstone keeps its
 	// content_hash and would permanently block storing that content in that
