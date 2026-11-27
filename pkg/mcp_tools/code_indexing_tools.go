@@ -207,7 +207,7 @@ func (ctm *CodeToolManager) codeIndexStatusHandler(ctx context.Context, req *pro
 		}
 	} else {
 		// List all active jobs
-		jobs := ctm.jobManager.ListActiveJobs()
+		jobs := ctm.jobManager.ListActiveJobs(ctx)
 		jobList := make([]map[string]interface{}, 0, len(jobs))
 
 		for _, job := range jobs {

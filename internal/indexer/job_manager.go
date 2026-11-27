@@ -237,8 +237,20 @@ func (jm *JobManager) GetJob(jobID string) *Job {
 // someone else's job is a lookup that must find nothing, not a lookup that
 // runs unscoped.
 func (jm *JobManager) GetJobStatus(ctx context.Context, jobID string) (*Job, error) {
+	// The in-memory job is copied under the lock: a worker updates it
+	// concurrently, and the copy is what gets the live progress. A job of
+	// another org is treated as absent, which sends the lookup to storage,
+	// where the scoped read finds nothing either: "job not found", the same
+	// as an id that never existed.
+	org := callerOrg(ctx)
+	var job Job
 	jm.mu.RLock()
-	job, exists := jm.jobs[jobID]
+	stored, exists := jm.jobs[jobID]
+	if exists && jobVisibleTo(stored, org) {
+		job = *stored
+	} else {
+		exists = false
+	}
 	jm.mu.RUnlock()
 
 	if !exists {
@@ -265,7 +277,7 @@ func (jm *JobManager) GetJobStatus(ctx context.Context, jobID string) (*Job, err
 		}, nil
 	}
 
-	// Update progress from indexer
+	// Update progress from indexer, on the copy
 	if job.Status == treesitter.IndexingStatusInProgress {
 		if progress := jm.indexer.GetProgress(job.ProjectID); progress != nil {
 			job.FilesTotal = progress.FilesTotal
@@ -277,17 +289,21 @@ func (jm *JobManager) GetJobStatus(ctx context.Context, jobID string) (*Job, err
 		}
 	}
 
-	copy := *job
-	return &copy, nil
+	return &job, nil
 }
 
-// ListActiveJobs returns all currently active jobs
-func (jm *JobManager) ListActiveJobs() []*Job {
+// ListActiveJobs returns the currently active jobs of the caller's org.
+func (jm *JobManager) ListActiveJobs(ctx context.Context) []*Job {
+	org := callerOrg(ctx)
+
 	jm.mu.RLock()
 	defer jm.mu.RUnlock()
 
 	jobs := make([]*Job, 0)
 	for _, job := range jm.jobs {
+		if !jobVisibleTo(job, org) {
+			continue
+		}
 		if job.Status == treesitter.IndexingStatusPending ||
 			job.Status == treesitter.IndexingStatusInProgress {
 			copy := *job
@@ -404,4 +420,23 @@ func (jm *JobManager) jobContext(job *Job) context.Context {
 		return storage.ServiceContext(context.Background())
 	}
 	return principal.NewContext(context.Background(), job.owner)
+}
+
+// callerOrg is the org a job lookup runs for: the context principal's, or,
+// on the legacy no-principal path, the local principal's. With
+// require_principal on and no principal there is none, and no job matches.
+func callerOrg(ctx context.Context) string {
+	if p, ok := principal.FromContext(ctx); ok {
+		return p.Org
+	}
+	if storage.RequirePrincipal() {
+		return ""
+	}
+	return storage.LocalPrincipal().Org
+}
+
+// jobVisibleTo reports whether a job belongs to org. A job without an owner
+// (built outside SubmitJob) belongs to nobody.
+func jobVisibleTo(job *Job, org string) bool {
+	return org != "" && job.owner != nil && job.owner.Org == org
 }
