@@ -760,6 +760,22 @@ func tightenColumns(ctx context.Context, exec Executor) error {
 		return nil
 	}
 	for _, table := range MemoryTables {
+		// At level 4 the rewriter's MIGRATE EXISTING ROWS fallback for a
+		// record<org> column is the legacy org and the unassigned scope, so
+		// tightening a table that still holds rows without an org (a
+		// quarantined label's, left out on purpose) would silently hand them
+		// to every legacy principal. Such a table keeps its optional columns;
+		// 3.x never rewrites existing rows and is tightened as before.
+		if rw.Level() >= MigrateRowsLevel {
+			stranded, err := hasStrandedRow(ctx, exec, table)
+			if err != nil && !isMissingTableError(err) {
+				return fmt.Errorf("failed to check %s for rows without an org: %w", table, err)
+			}
+			if stranded {
+				slog.Warn("Scope columns left optional: the table holds rows without an org", "table", table)
+				continue
+			}
+		}
 		for _, stmt := range []string{
 			fmt.Sprintf(`DEFINE FIELD OVERWRITE org_id ON %s TYPE record<org>;`, table),
 			fmt.Sprintf(`DEFINE FIELD OVERWRITE scope ON %s TYPE record<mem_scope>;`, table),
