@@ -4,7 +4,7 @@ import (
 	"context"
 	"log/slog"
 
-	"github.com/surrealdb/surrealdb.go"
+	"github.com/surrealdb/surrealdb.go/v2"
 )
 
 // V12CodeProjectsWatcher applies schema version 12.
@@ -30,5 +30,5 @@ func (m *V12CodeProjectsWatcher) Description() string {
 // Apply executes the migration.
 func (m *V12CodeProjectsWatcher) Apply(ctx context.Context, db *surrealdb.DB) error {
 	slog.Info("Applying migration", "version", 12, "description", m.Description())
-	return m.ApplyElements(ctx, Statements(12, EmbeddingDimension()))
+	return m.ApplyVersion(ctx, 12)
 }

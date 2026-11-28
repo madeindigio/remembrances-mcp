@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/surrealdb/surrealdb.go/pkg/models"
+	"github.com/surrealdb/surrealdb.go/v2/pkg/models"
 )
 
 // The helpers in this file are the one place that turns a decoded query value
@@ -58,6 +58,8 @@ func ToInt64(v interface{}) (int64, error) {
 		return floatToInt64(float64(n))
 	case float64:
 		return floatToInt64(n)
+	case models.Float16:
+		return floatToInt64(n.Float64())
 	case json.Number:
 		if i, err := n.Int64(); err == nil {
 			return i, nil
@@ -111,6 +113,8 @@ func ToFloat64(v interface{}) (float64, error) {
 		return n, nil
 	case float32:
 		return float64(n), nil
+	case models.Float16:
+		return n.Float64(), nil
 	case json.Number:
 		f, err := n.Float64()
 		if err != nil {

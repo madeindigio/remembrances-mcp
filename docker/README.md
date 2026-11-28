@@ -184,6 +184,53 @@ every option.
 To run without authentication instead, which is only safe on a private
 machine, set `GOMEM_TEAM_MODE=false` and `GOMEM_INSECURE_NO_AUTH=true`.
 
+## Upgrading a SurrealDB 3.x volume
+
+These images run SurrealDB 4. SurrealDB 4 cannot open a datastore written by
+SurrealDB 3.x, and its storage engine (SurrealKV 1.4) migrates such a store in
+place on open: RocksDB files are moved aside and a 3.x SurrealKV store is
+rewritten one way. So the images never open a 3.x volume:
+
+- **CPU and CUDA images** (`Dockerfile.cpu`, `Dockerfile.cuda`, embedded
+  engine). At startup the server classifies `GOMEM_DB_PATH` before opening it
+  and refuses a 3.x store. A 3.x embedded volume is a 3.x SurrealKV store at
+  `/data/remembrances.db`.
+- **All-in-one image** (the top-level `Dockerfile`, with `surreal` and Ollama).
+  The `00-check-store` init script checks `REMEMBRANCES_SURREAL_STORE`
+  (default `/data/database.db`) before any SurrealDB process starts. On a 3.x
+  store it stops the container. A 3.x volume of this image is a RocksDB store
+  that `surreal start --user root --pass root` created, so it has a root user
+  `root`.
+
+In both cases the container prints the exact command for its own paths, and
+the files are not touched. The commands are:
+
+```bash
+# CPU / CUDA images
+docker run --rm -v <your /data volume>:/data \
+  --entrypoint /app/remembrances-mcp <image> migrate-v4 \
+  --source /data/remembrances.db --target /data/remembrances4.db \
+  --surreal3-binary /usr/local/bin/surreal3 --surreal4-binary /usr/local/bin/surreal4
+# then run the image with -e GOMEM_DB_PATH=surrealkv:///data/remembrances4.db
+
+# All-in-one image
+docker run --rm -v <your /data volume>:/data -e REMEMBRANCES_MIGRATE_SOURCE_PASS=root \
+  --entrypoint /usr/local/bin/remembrances-mcp <image> migrate-v4 \
+  --source /data/database.db --target /data/database4.db \
+  --surreal3-binary /usr/local/bin/surreal3 --surreal4-binary /usr/local/bin/surreal --source-user root
+# then run the image with -e REMEMBRANCES_SURREAL_STORE=/data/database4.db
+```
+
+`migrate-v4` writes a verified backup next to the source
+(`<source>.backup-<UTC timestamp>`). It needs free space for the peak described
+in `migrate-v4 --help`, about 3.3 times the store. It leaves the source as it
+was. Add `--dry-run` to see the plan first.
+
+The images carry the two pinned `surreal` binaries (v3.3.5 and v4.0.1) for this
+command only. `remembrances-mcp check-store <path>` runs the same detection on
+its own. It exits 0 for a store SurrealDB 4 can open, 3 for a 3.x store and 4
+for an unrecognised directory.
+
 ## Volume Mounts
 
 | Path | Purpose | Required |

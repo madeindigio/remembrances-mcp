@@ -100,6 +100,30 @@ func (s *SurrealDBStorage) SaveEvent(ctx context.Context, userID, subject, conte
 	return "", time.Time{}, fmt.Errorf("failed to save event: no result returned")
 }
 
+// The events hybrid ranking, re-tuned for SurrealDB 4 (A3).
+//
+// SurrealDB 4 changed BM25 so that every matching term weighs above zero, and
+// its scores are larger and unbounded (in the ranking fixtures 2 to 3 for a
+// two-term match where 3.x gave 1.3 to 1.7). Added raw to a cosine in [0,1]
+// they swamped it: on 4.0 a document sharing one query word with cosine 0.5
+// outranked an exact semantic match, and a lexical-only match (cosine 0)
+// almost tied the document that matched both ways.
+//
+// The score is therefore saturated to [0,1) with s/(s+1) before weighting,
+// which keeps the BM25 order and makes the weights mean the same on 3.x and
+// 4.x, and the semantic side carries more of the weight, because the
+// embedding is what captures meaning and BM25 is a boost for exact terms.
+// events_ranking_integration_test.go pins the resulting order on both
+// majors. The cosine floor of the candidate filter is unchanged: the fixtures
+// show it admits the partial semantic match (0.5) and excludes the noise (0).
+const (
+	eventsLexicalWeight  = 0.4
+	eventsSemanticWeight = 0.6
+	eventsCosineFloor    = 0.3
+	// bm25Normalised is search::score(1) saturated to [0,1).
+	bm25Normalised = "(search::score(1) / (search::score(1) + 1))"
+)
+
 // SearchEvents performs hybrid search on events with temporal filtering,
 // restricted to the caller's visible scopes.
 //
@@ -177,13 +201,13 @@ func (s *SurrealDBStorage) SearchEvents(ctx context.Context, params EventSearchP
 		query = fmt.Sprintf(`
 			SELECT 
 				id, user_id, subject, content, metadata, created_at,
-				(search::score(1) * 0.5 + vector::similarity::cosine(embedding, $query_embedding) * 0.5) AS relevance
+				(%s * %g + vector::similarity::cosine(embedding, $query_embedding) * %g) AS relevance
 			FROM events
 			%s
-			AND (content @1@ $text_query OR vector::similarity::cosine(embedding, $query_embedding) > 0.3)
+			AND (content @1@ $text_query OR vector::similarity::cosine(embedding, $query_embedding) > %g)
 			ORDER BY relevance DESC
 			LIMIT $limit
-		`, whereClause)
+		`, bm25Normalised, eventsLexicalWeight, eventsSemanticWeight, whereClause, eventsCosineFloor)
 	} else if hasTextOnly {
 		// Text-only search using BM25
 		queryParams["text_query"] = params.Query
@@ -191,13 +215,13 @@ func (s *SurrealDBStorage) SearchEvents(ctx context.Context, params EventSearchP
 		query = fmt.Sprintf(`
 			SELECT 
 				id, user_id, subject, content, metadata, created_at,
-				search::score(1) AS relevance
+				%s AS relevance
 			FROM events
 			%s
 			AND content @1@ $text_query
 			ORDER BY relevance DESC
 			LIMIT $limit
-		`, whereClause)
+		`, bm25Normalised, whereClause)
 	} else if hasVectorOnly {
 		// Vector-only search
 		queryParams["query_embedding"] = normalizeEmbedding(params.Embedding)

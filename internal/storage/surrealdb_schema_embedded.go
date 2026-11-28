@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
 )
@@ -23,7 +24,9 @@ func (s *SurrealDBStorage) applyMigrationEmbedded(ctx context.Context, version i
 		return fmt.Errorf("unknown migration version: %d", version)
 	}
 
+	rw := migrations.NewRewriter(ctx, s)
 	for _, stmt := range statements {
+		stmt = strings.Join(rw.Rewrite(ctx, stmt, version), "\n")
 		_, err := s.query(ctx, stmt, nil)
 		if err != nil {
 			// Every statement carries IF NOT EXISTS or OVERWRITE, so this is

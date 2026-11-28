@@ -1,7 +1,7 @@
 ---
 title: "Modelos GGUF"
 linkTitle: "Modelos GGUF"
-weight: 5
+weight: 6
 description: >
   Descarga y optimiza modelos de embeddings GGUF
 ---

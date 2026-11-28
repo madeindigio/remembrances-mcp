@@ -4,7 +4,7 @@ import (
 	"context"
 	"log/slog"
 
-	"github.com/surrealdb/surrealdb.go"
+	"github.com/surrealdb/surrealdb.go/v2"
 )
 
 // V7FlexibleMetadataFix applies schema version 7.
@@ -30,5 +30,5 @@ func (m *V7FlexibleMetadataFix) Description() string {
 // Apply executes the migration.
 func (m *V7FlexibleMetadataFix) Apply(ctx context.Context, db *surrealdb.DB) error {
 	slog.Info("Applying migration", "version", 7, "description", m.Description())
-	return m.ApplyElements(ctx, Statements(7, EmbeddingDimension()))
+	return m.ApplyVersion(ctx, 7)
 }

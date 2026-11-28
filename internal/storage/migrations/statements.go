@@ -3,7 +3,7 @@ package migrations
 import "fmt"
 
 // TargetVersion is the schema version a current binary migrates to.
-const TargetVersion = 15
+const TargetVersion = 16
 
 // MemoryTables lists every table that carries the v13 tenant, scope, principal
 // and validity columns. The code_* family is included for uniformity: a table
@@ -136,6 +136,8 @@ func Statements(version, dim int) []SchemaElement {
 		return v14Statements()
 	case 15:
 		return v15Statements()
+	case 16:
+		return v16Statements()
 	default:
 		return nil
 	}
@@ -295,7 +297,7 @@ func v7Statements() []SchemaElement {
 
 func v8Statements() []SchemaElement {
 	return []SchemaElement{
-		{Type: "field", Statement: `DEFINE FIELD OVERWRITE value ON kv_memories TYPE option<string | int | float | bool | object | array> FLEXIBLE;`, OnTable: "kv_memories"},
+		{Type: "field", Statement: KVValueFieldStatement, OnTable: "kv_memories"},
 	}
 }
 
@@ -418,3 +420,8 @@ func v12Statements() []SchemaElement {
 		{Type: "field", Statement: `DEFINE FIELD OVERWRITE watcher_enabled ON code_projects TYPE bool DEFAULT false;`, OnTable: "code_projects"},
 	}
 }
+
+// KVValueFieldStatement is v8's definition of kv_memories.value. SurrealDB 3.x
+// stores it in a form it prints as `TYPE any FLEXIBLE`, which 4.x refuses to
+// parse, so migrate-v4 re-applies this statement after an in-place upgrade.
+const KVValueFieldStatement = `DEFINE FIELD OVERWRITE value ON kv_memories TYPE option<string | int | float | bool | object | array> FLEXIBLE;`

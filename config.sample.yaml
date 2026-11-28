@@ -56,7 +56,7 @@
 # Reverse proxies whose X-Forwarded-For is believed for the redeem rate limit
 # (CIDRs or addresses; env GOMEM_TRUSTED_PROXIES, comma separated). Empty, the
 # default, ignores the header and limits by connection address.
-#trusted-proxies: ["172.30.42.0/24"]
+#trusted-proxies: ["172.30.42.10/32"]  # the proxy's own address, never its whole network
 
 # Enable REST API server (default: false)
 #rest-api-serve: false

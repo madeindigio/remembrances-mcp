@@ -12,6 +12,10 @@ TARGET_PLATFORM="${TARGET_PLATFORM:-}"
 TARGET_ARCH="${TARGET_ARCH:-}"
 BUILD_LLAMA_CPP="${BUILD_LLAMA_CPP:-1}"
 BUILD_LLAMA_SHIM="${BUILD_LLAMA_SHIM:-1}"
+# The surrealdb crate major this branch links. The Go side, the schema and the
+# datastore format all follow it, so building the wrapper from a checkout of
+# another major is refused rather than shipped.
+EXPECTED_SURREALDB_MAJOR="${EXPECTED_SURREALDB_MAJOR:-4}"
 
 # Colors for output
 RED='\033[0;31m'
@@ -187,6 +191,34 @@ build_llama_shim() {
     log_info "libllama_shim build complete for ${platform}-${arch}"
 }
 
+# check_surrealdb_major fails when ${SURREALDB_DIR}/surrealdb_embedded_rs/Cargo.toml
+# depends on a surrealdb crate whose major is not ${EXPECTED_SURREALDB_MAJOR}.
+check_surrealdb_major() {
+    local cargo="${SURREALDB_DIR}/surrealdb_embedded_rs/Cargo.toml"
+    if [ ! -f "${cargo}" ]; then
+        log_error "surrealdb-embedded Cargo.toml not found at ${cargo}"
+        return 1
+    fi
+    # Matches `surrealdb = "3.2.4"` and `surrealdb = { version = "=4.0.1", ... }`.
+    local line version major
+    line=$(grep -E '^[[:space:]]*surrealdb[[:space:]]*=' "${cargo}" | head -1)
+    version=$(printf '%s\n' "${line}" | sed -nE 's/.*"[=^~<>]*([0-9]+(\.[0-9]+)*)".*/\1/p')
+    major="${version%%.*}"
+    if [ -z "${major}" ]; then
+        log_error "cannot read the surrealdb crate version from ${cargo} (line: ${line:-none})"
+        return 1
+    fi
+    if [ "${major}" != "${EXPECTED_SURREALDB_MAJOR}" ]; then
+        log_error "SURREALDB_DIR=${SURREALDB_DIR} builds the surrealdb crate ${version} (major ${major}),"
+        log_error "but this branch expects major ${EXPECTED_SURREALDB_MAJOR}."
+        if [ "${EXPECTED_SURREALDB_MAJOR}" = "4" ]; then
+            log_error "Point it at the 4.x wrapper: SURREALDB_DIR=/www/MCP/Remembrances/surrealdb-embedded-v4"
+        fi
+        return 1
+    fi
+    log_info "surrealdb-embedded at ${SURREALDB_DIR} links surrealdb ${version} (major ${major}, as expected)"
+}
+
 # Function to build surrealdb-embedded for a specific platform
 build_surrealdb_embedded() {
     local platform=$1
@@ -202,6 +234,8 @@ build_surrealdb_embedded() {
         log_error "surrealdb-embedded source not found at ${SURREALDB_DIR}"
         return 1
     fi
+
+    check_surrealdb_major || return 1
 
     cd "${SURREALDB_DIR}/surrealdb_embedded_rs"
 
@@ -322,6 +356,14 @@ build_for_platform() {
 
 # Main execution
 main() {
+    # `build-libs-cross.sh --check-surrealdb` runs only the crate major check.
+    if [ "${1:-}" = "--check-surrealdb" ]; then
+        check_surrealdb_major
+        return $?
+    fi
+    # Fail before building anything else when the wrapper is the wrong major.
+    check_surrealdb_major || exit 1
+
     log_info "Starting cross-compilation of shared libraries"
     log_info "Project root: ${PROJECT_ROOT}"
     log_info "Output directory: ${DIST_LIBS_DIR}"

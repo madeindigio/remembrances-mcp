@@ -4,7 +4,7 @@ import (
 	"context"
 	"log/slog"
 
-	"github.com/surrealdb/surrealdb.go"
+	"github.com/surrealdb/surrealdb.go/v2"
 )
 
 // TeamMigrationVersion is the schema version that adds the OSS team mode

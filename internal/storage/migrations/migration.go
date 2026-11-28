@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/surrealdb/surrealdb.go"
+	"github.com/surrealdb/surrealdb.go/v2"
 )
 
 // Migration represents a database migration
@@ -87,9 +87,21 @@ func (m *MigrationBase) IsAlreadyExistsError(err error) bool {
 // class of bug where a mis-classified element (the v11 analyzer registered as an
 // index) made the probe look for something that could never be found.
 func (m *MigrationBase) ApplyElements(ctx context.Context, elements []SchemaElement) error {
+	return m.applyElements(ctx, 0, elements)
+}
+
+// ApplyVersion applies the statements of one migration version, rewritten for
+// the database's compatibility level (see ForCompatibility).
+func (m *MigrationBase) ApplyVersion(ctx context.Context, version int) error {
+	return m.applyElements(ctx, version, Statements(version, EmbeddingDimension()))
+}
+
+func (m *MigrationBase) applyElements(ctx context.Context, version int, elements []SchemaElement) error {
+	rw := NewRewriter(ctx, DBExecutor{DB: m.db})
 	for i, element := range elements {
-		slog.Debug("Applying schema element", "type", element.Type, "statement", element.Statement)
-		_, err := surrealdb.Query[[]map[string]interface{}](ctx, m.db, element.Statement, nil)
+		stmt := strings.Join(rw.Rewrite(ctx, element.Statement, version), "\n")
+		slog.Debug("Applying schema element", "type", element.Type, "statement", stmt)
+		_, err := surrealdb.Query[[]map[string]interface{}](ctx, m.db, stmt, nil)
 		if err != nil {
 			if m.IsAlreadyExistsError(err) {
 				slog.Debug("Schema element already exists, continuing", "type", element.Type)
@@ -99,4 +111,20 @@ func (m *MigrationBase) ApplyElements(ctx context.Context, elements []SchemaElem
 		}
 	}
 	return nil
+}
+
+// DBExecutor adapts a remote *surrealdb.DB to Executor: the rows of the first
+// statement, an error when any statement failed.
+type DBExecutor struct{ DB *surrealdb.DB }
+
+// Query implements Executor.
+func (e DBExecutor) Query(ctx context.Context, query string, params map[string]interface{}) ([]map[string]interface{}, error) {
+	res, err := surrealdb.Query[[]map[string]interface{}](ctx, e.DB, query, params)
+	if err != nil {
+		return nil, err
+	}
+	if res == nil || len(*res) == 0 {
+		return nil, nil
+	}
+	return (*res)[0].Result, nil
 }

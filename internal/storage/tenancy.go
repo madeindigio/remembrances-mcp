@@ -239,7 +239,18 @@ func (s *SurrealDBStorage) ensureLegacyPrincipal(ctx context.Context, p *princip
 		return
 	}
 
-	stmt := `
+	stmt, params := legacyPrincipalStatement(p)
+	if _, err := s.query(ctx, stmt, params); err != nil {
+		slog.Debug("could not materialise the legacy principal", "principal", p.String(), "error", err)
+		return
+	}
+	s.legacyPrincipals.Store(p.WriteScope, struct{}{})
+}
+
+// legacyPrincipalStmt materialises the records a derived legacy principal
+// points at. It is a package-level constant, rather than inline in
+// ensureLegacyPrincipal, so the dialect probe executes exactly this text.
+const legacyPrincipalStmt = `
 BEGIN TRANSACTION;
 UPSERT type::record($org) SET name = 'legacy', status = 'active';
 UPSERT type::record($scope_all) SET org = type::record($org), kind = 'org', label = 'legacy/unassigned';
@@ -247,18 +258,16 @@ UPSERT type::record($user) SET org = type::record($org), subject = $label, displ
 UPSERT type::record($scope) SET org = type::record($org), kind = 'personal', owner_user = type::record($user), label = 'legacy/personal/' + $label;
 COMMIT TRANSACTION;`
 
-	params := map[string]interface{}{
+// legacyPrincipalStatement returns legacyPrincipalStmt and the parameters it
+// binds for p.
+func legacyPrincipalStatement(p *principal.Principal) (string, map[string]interface{}) {
+	return legacyPrincipalStmt, map[string]interface{}{
 		"org":       p.Org,
 		"scope_all": migrations.LegacyUnassignedScopeID,
 		"user":      p.User,
 		"scope":     p.WriteScope,
 		"label":     p.LegacyUserID,
 	}
-	if _, err := s.query(ctx, stmt, params); err != nil {
-		slog.Debug("could not materialise the legacy principal", "principal", p.String(), "error", err)
-		return
-	}
-	s.legacyPrincipals.Store(p.WriteScope, struct{}{})
 }
 
 // Principal returns the identity this call runs as.

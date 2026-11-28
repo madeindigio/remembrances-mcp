@@ -1,6 +1,6 @@
 module github.com/madeindigio/remembrances-mcp/v2
 
-go 1.23.4
+go 1.24
 
 require (
 	github.com/ThinkInAIXYZ/go-mcp v0.2.21
@@ -11,7 +11,7 @@ require (
 	github.com/madeindigio/go-tree-sitter v0.0.0-20260112134930-85069ecc07ac
 	github.com/spf13/pflag v1.0.7
 	github.com/spf13/viper v1.20.1
-	github.com/surrealdb/surrealdb.go v1.6.0
+	github.com/surrealdb/surrealdb.go/v2 v2.0.1
 	github.com/tmc/langchaingo v0.1.13
 	github.com/toon-format/toon-go v0.0.0-20251202084852-7ca0e27c4e8c
 )

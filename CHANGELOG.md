@@ -4,6 +4,30 @@
 
 ### Breaking changes
 
+* **storage:** SurrealDB 4 for the embedded engine and remote servers; SurrealDB 3.x is no longer supported
+  - the remote path uses `surrealdb.go/v2` (v2.0.1). `surrealdb.go` v1 could not
+    talk to 4.0
+  - a remote server older than 4.0 is refused at startup, with a pointer at
+    `migrate-v4` (which takes `ws://` / `http://` source and target endpoints)
+    and the export/import runbook in the README. Run any pending `repair-v13`
+    with v2.5.1 before moving a 3.x server
+  - embedded datastores written by SurrealDB 3.x (RocksDB with a plain path, or
+    3.x SurrealKV) must be moved with the new `remembrances-mcp migrate-v4`
+    before a SurrealDB 4 engine opens them. The startup refuses them without
+    touching the files
+  - migration v16 records the engine in `schema_version`. On 4.x it rebuilds the
+    full-text index, because SurrealDB 4 changed BM25 scoring
+  - event search relevance is re-tuned for 4.x BM25:
+    `0.4 * s/(s+1) + 0.6 * cosine`, always in [0, 1]. Scores and, in some cases,
+    the order of results differ from earlier releases
+  - building now needs Go 1.24. The 4.x embedded library needs a stable Rust
+    toolchain (1.99)
+  - on a fresh 4.x database (compatibility level 4), the migration runner adds
+    `MIGRATE EXISTING ROWS` where SurrealDB 4 requires it
+  - the Docker images carry both `surreal` 4.0.1 and `surreal3` 3.3.5 (about
+    650 MB more) so that `docker run ... migrate-v4` works from the image. This
+    is for the migration window only: `surreal3` is planned for removal in the
+    first minor release after the 4.x line ships
 * **transport:** Serving without authentication on a non-loopback address is
   now a startup error
   - `--mcp-http-addr` and `--http-addr` values that listen on every interface
@@ -40,14 +64,18 @@
     (`admin.sock` next to the datastore, `admin-socket` to override), or
     offline on the datastore when no server runs; secrets go only to stdout
     or a new 0600 `--token-file` (`REMEMBRANCES_TEAM_TOKEN_FILE`);
-    `team init --adopt-legacy` copies the legacy single-user memory into the
-    team scope
+    `team init --adopt-legacy` copies the local user's legacy memory into the
+    team scope, and `--adopt-legacy-all-users` also the personal memory of
+    every other legacy `user_id` label
+  - revoking a token also revokes the invites it created, the tokens redeemed
+    from them, and in turn their invites
   - members create invites with the `team_create_invite`, `team_list_invites`
-    and `team_revoke_invite` MCP tools and `POST /team/invites`;
+    and `team_revoke_invite` MCP tools and `POST /team/invites` (7 days by
+    default, at most 30 days ahead and 1000 uses);
     `team-invites: admin-cli` reserves them to the CLI
   - `POST /team/redeem` trades an invite code for a token: unauthenticated,
-    rate limited per IP (`team-redeem-rate`, default 5 a minute), one generic
-    answer for every refused code; `trusted-proxies` (`GOMEM_TRUSTED_PROXIES`,
+    rate limited per IP, per /64 for IPv6 (`team-redeem-rate`, default 5 a
+    minute), one generic answer for every refused code; `trusted-proxies` (`GOMEM_TRUSTED_PROXIES`,
     default empty) names the reverse proxies whose `X-Forwarded-For` is read,
     right to left, to find the client IP
   - `docs/TEAM_MODE.md`, a README section, and `docker/compose.team.yml` with
@@ -93,6 +121,19 @@ not released. Read the v2.5.0 notes below as well.
     were moved to the new path so a release still stamps its version
 
 ### Features
+
+* **migrate:** `remembrances-mcp migrate-v4`
+  - moves a SurrealDB 3.x datastore (RocksDB, 3.x SurrealKV, or a remote 3.x
+    server) to SurrealDB 4
+  - backs up and checks the sha256 of every file
+  - refuses to start without free disk for the peak, `1.1 x (S + D + max(S, T))`
+    (S source, D dumps, T target): 3.3 x S before the export, then the target
+    is checked again once the dumps are measured
+  - exports with a 3.x binary on a working copy and imports into SurrealKV with
+    a 4.x binary
+  - checks counts and search parity, and writes a JSON report
+  - supports `--dry-run`, and `--in-place-experimental` after the backup
+  - for a remote source, requires `--i-have-a-backup`
 
 * **api:** Generated OpenAPI 3.1 document and Postman collection (RM-5)
   - `docs/api/remembrances.openapi.json` and

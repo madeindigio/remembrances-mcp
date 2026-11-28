@@ -1,7 +1,7 @@
 ---
 title: "Configuración de clientes AI"
 linkTitle: "Clientes AI"
-weight: 3
+weight: 5
 description: >
   Configuración en los clientes AI
 ---

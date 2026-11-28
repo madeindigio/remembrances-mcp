@@ -38,6 +38,13 @@ This will:
 - Compile llama.cpp for AMD GPU support (ROCm)
 - Build the `remembrances-mcp` binary with AMD GPU support (ROCm)
 
+### Upgrading from v2.5.x or earlier
+
+This release runs on SurrealDB 4.x. An embedded datastore created by v2.5.x or
+earlier (SurrealDB 3.x, usually RocksDB) is refused at startup, untouched,
+until you move it with `remembrances-mcp migrate-v4`; a remote SurrealDB server
+must be 4.x. See [SurrealDB 4](../surrealdb/) for the step-by-step upgrade.
+
 ### Download a GGUF Model
 
 This step is only necessary if you don't already have a downloaded GGUF model (the installation script downloads the recommended model)
@@ -60,7 +67,12 @@ Search for them on HuggingFace: https://huggingface.co/nomic-ai and https://hugg
 If you like using Ollama and want to configure different embedding models, you can alternatively use Ollama. Remembrances supports parameter passing in multiple ways, see the Configuration section for more details.
 
 Alternatively, if you don't have supported GPU (Intel i7 Ultra or processors without a dedicated GPU), you can use cloud embedding models like OpenAI's or any compatible with the OpenAI API (Azure OpenAI, OpenRouter, etc.). See Configuration for more details. Generating embeddings in the cloud may have associated costs but doesn't require specific hardware and doesn't impact application performance.
-```
-<file_path>
-remembrances-mcp/website/content/en/docs/getting-started/_index.md
-</file_path>
+
+## Next steps
+
+- [Configuration](../configuration/) - every option. Note that the network
+  transports (`--mcp-http`, `--http`) refuse to listen on a non-loopback
+  address without authentication: bind `127.0.0.1` for local use.
+- [SurrealDB 4](../surrealdb/) - embedded vs external database, upgrading a 3.x datastore.
+- [Team Mode](../team-mode/) - run one server as the shared online memory of a team.
+- [AI Clients Setup](../ai-clients-setup/) - connect Claude, Cursor and other MCP clients.

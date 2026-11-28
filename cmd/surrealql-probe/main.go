@@ -1,8 +1,8 @@
 //go:build surrealprobe
 
-// Command surrealql-probe checks a SurrealQL statement against the embedded
-// SurrealDB engine actually linked into this tree and prints OK or ERR per
-// statement. It is a diagnostic, not a shipped command: it exists so that a
+// Command surrealql-probe checks SurrealQL statements against the embedded
+// SurrealDB engine actually linked into this tree, or against a remote server,
+// and prints OK or ERR per statement. It is a diagnostic, not a shipped command: it exists so that a
 // change to the schema can be validated against the real 3.x parser and
 // executor before it is written into a migration.
 //
@@ -12,10 +12,27 @@
 //	go run  -tags surrealprobe ./cmd/surrealql-probe
 //	go vet  -tags surrealprobe ./cmd/surrealql-probe
 //
-// The probe runs against an in-memory datastore, so it never touches a real
-// database. It needs the prebuilt embedded library at runtime
-// (internal/embedded/libs/<os>/<arch>/cpu/libsurrealdb_embedded_rs.so); without
-// it the process fails to open the engine and reports so.
+// By default the probe runs against an in-memory embedded datastore, so it
+// never touches a real database. It needs the prebuilt embedded library at
+// runtime (internal/embedded/libs/<os>/<arch>/cpu/libsurrealdb_embedded_rs.so);
+// without it the process fails to open the engine and reports so.
+//
+// With -url (or SURREALQL_PROBE_URL) it runs the same statements against a
+// remote server instead, in a fresh namespace and database of its own, which
+// is how one tree is checked against several server majors:
+//
+//	go run -tags surrealprobe ./cmd/surrealql-probe -url ws://localhost:8000 -user root -pass root
+//
+// Sections:
+//   - dialect clauses and every migration statement (hard assertions);
+//   - the RM-2, RM-3 and RM-9 runtime shapes (hard assertions);
+//   - the tenancy clauses exactly as internal/storage renders them (hard
+//     assertions: a difference here is a data-isolation bug);
+//   - risky constructs whose behaviour changed between majors (observations:
+//     printed as OBS, never counted as failures).
+//
+// A trailing "rm239" argument restricts the run to the runtime shapes and the
+// tenancy clauses; "risky" restricts it to the observations.
 //
 // The clauses below are the ones RM-7 and RM-1 depend on and the ones the 2.x
 // to 3.x migration guide changed. Keeping them here means the next person to
@@ -25,12 +42,13 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
-	"github.com/madeindigio/remembrances-mcp/v2/internal/surrealembedded"
 )
 
 func main() {
@@ -41,21 +59,33 @@ func main() {
 }
 
 func run() error {
+	remoteURL := flag.String("url", os.Getenv("SURREALQL_PROBE_URL"), "remote SurrealDB endpoint (ws://, wss://, http://, https://); empty runs the embedded engine")
+	user := flag.String("user", envOr("SURREALQL_PROBE_USER", "root"), "remote root user")
+	pass := flag.String("pass", envOr("SURREALQL_PROBE_PASS", "root"), "remote root password")
+	flag.Parse()
+
 	ctx := context.Background()
-	db, err := surrealembedded.NewFromURL(ctx, "memory")
+	// A namespace and database per run, so a remote server can be probed
+	// repeatedly without one run's fixture leaking into the next.
+	ns, database := "probe", fmt.Sprintf("p%d", time.Now().UnixNano())
+
+	var db backend
+	var err error
+	if *remoteURL != "" {
+		db, err = openRemote(ctx, *remoteURL, *user, *pass, ns, database)
+	} else {
+		db, err = openEmbedded(ctx, ns, database)
+	}
 	if err != nil {
-		return fmt.Errorf("failed to open the embedded engine: %w", err)
+		return err
 	}
-	if err := db.Use("probe", "probe"); err != nil {
-		return fmt.Errorf("failed to select namespace and database: %w", err)
-	}
+	defer db.Close()
+	fmt.Printf("== engine: %s ==\n\n", db.Name())
 
 	// "rm239" restricts the run to the tenancy probes, which is the fast loop
-	// while the RM-2, RM-3 and RM-9 query shapes are being settled.
-	only := ""
-	if len(os.Args) > 1 {
-		only = os.Args[1]
-	}
+	// while the RM-2, RM-3 and RM-9 query shapes are being settled. "risky"
+	// restricts it to the observations.
+	only := flag.Arg(0)
 
 	failed := 0
 	if only == "" {
@@ -78,9 +108,23 @@ func run() error {
 		fmt.Println()
 	}
 
-	fmt.Println("== RM-2, RM-3 and RM-9 runtime query shapes ==")
-	failed += probe(db, rm239Fixture())
-	failed += probeParams(db, rm239Cases())
+	if only == "" || only == "rm239" {
+		fmt.Println("== RM-2, RM-3 and RM-9 runtime query shapes ==")
+		failed += probe(db, rm239Fixture())
+		failed += probeParams(db, rm239Cases())
+
+		fmt.Println()
+		fmt.Println("== tenancy clauses as internal/storage renders them ==")
+		describeTenancy()
+		failed += probe(db, tenancyFixture())
+		failed += probeParams(db, tenancyCases())
+	}
+
+	if only == "" || only == "risky" {
+		fmt.Println()
+		fmt.Println("== risky constructs (observations, not assertions) ==")
+		probeObservations(db)
+	}
 
 	fmt.Printf("\n%d statements were rejected by the engine.\n", failed)
 	if failed > 0 {
@@ -89,9 +133,16 @@ func run() error {
 	return nil
 }
 
+func envOr(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
+
 // probe executes each statement and reports the outcome, returning how many
 // were rejected.
-func probe(db *surrealembedded.DB, statements []string) int {
+func probe(db backend, statements []string) int {
 	failed := 0
 	for _, stmt := range statements {
 		r, err := db.Query(stmt, nil)

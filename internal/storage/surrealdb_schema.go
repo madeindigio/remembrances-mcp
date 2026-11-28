@@ -47,6 +47,14 @@ func (s *SurrealDBStorage) InitializeSchema(ctx context.Context) error {
 		}
 	} else {
 		slog.Info("Schema is up to date", "version", currentVersion)
+		// v16 ran on an earlier start, possibly on another engine major (an
+		// in-place upgrade from 3.x): recordEngine rebuilds the full-text
+		// indexes the first time it sees a 4.x engine.
+		if currentVersion >= 16 {
+			if err := s.recordEngine(ctx); err != nil {
+				return fmt.Errorf("failed to record the engine version: %w", err)
+			}
+		}
 	}
 
 	// Once the store is at v13 or later the v13 data model is in force, and a
@@ -352,6 +360,8 @@ func (s *SurrealDBStorage) applyMigration(ctx context.Context, version int) erro
 		migration = migrations.NewV14ChangeFeed(s.db)
 	case 15:
 		migration = migrations.NewV15TeamMode(s.db)
+	case 16:
+		migration = migrations.NewV16EngineVersion(s.db)
 	default:
 		return fmt.Errorf("unknown migration version: %d", version)
 	}
@@ -365,6 +375,9 @@ func (s *SurrealDBStorage) applyMigration(ctx context.Context, version int) erro
 func (s *SurrealDBStorage) applyMigrationWithData(ctx context.Context, version int, opts migrations.V13Options) error {
 	if err := s.applyMigration(ctx, version); err != nil {
 		return err
+	}
+	if version == 16 {
+		return s.recordEngine(ctx)
 	}
 	if version != 13 {
 		return nil
@@ -422,4 +435,22 @@ func (s *SurrealDBStorage) isAlreadyExistsError(err error) bool {
 	return strings.Contains(errStr, "already exists") ||
 		strings.Contains(errStr, "already defined") ||
 		strings.Contains(errStr, "duplicate")
+}
+
+// recordEngine runs migrations.ApplyEngineRecord against this connection.
+func (s *SurrealDBStorage) recordEngine(ctx context.Context) error {
+	version, err := s.EngineVersion(ctx)
+	if err != nil {
+		slog.Warn("could not read the engine version; it is not recorded", "error", err)
+		version = ""
+	}
+	rec, err := migrations.ApplyEngineRecord(ctx, s, version)
+	if err != nil {
+		return err
+	}
+	if len(rec.Rebuilt) > 0 {
+		slog.Info("Rebuilt full-text indexes for the SurrealDB 4 BM25 scoring",
+			"engine", rec.Version, "previous_major", rec.PreviousMajor, "indexes", rec.Rebuilt)
+	}
+	return nil
 }

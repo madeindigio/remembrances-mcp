@@ -113,6 +113,85 @@ opened (an outdated one, for example); 2 bad flags or usage; 3 the datastore
 is in use (is the server running?) or another process is repairing (retry
 later).
 
+## ⬆️ Upgrading to SurrealDB 4
+
+Remembrances runs on SurrealDB 4.x. Which path applies depends on how you run it.
+
+**Embedded datastores (`--db-path`).** The SurrealDB 4 engine stores data in
+SurrealKV. It cannot open a RocksDB store, which every embedded 3.x install with
+a plain path has, nor a SurrealKV store written by 3.x. Opening such a store is
+not safe either: SurrealKV migrates it in place on open. So at startup the
+server classifies the path before opening it, refuses either kind, leaves the
+files untouched, and points you at `migrate-v4`:
+
+```bash
+# Check the preconditions and print the plan. Nothing is written.
+remembrances-mcp migrate-v4 --source ~/.remembrances/remembrances.db \
+  --target ~/.remembrances/remembrances4.db \
+  --surreal3-binary /opt/surreal-3.3.5/surreal --surreal4-binary /opt/surreal-4.0.1/surreal --dry-run
+
+# Run it, then point --db-path at the target.
+remembrances-mcp migrate-v4 --source ~/.remembrances/remembrances.db \
+  --target ~/.remembrances/remembrances4.db \
+  --surreal3-binary /opt/surreal-3.3.5/surreal --surreal4-binary /opt/surreal-4.0.1/surreal
+```
+
+`migrate-v4` works in this order:
+
+1. It backs up the source to `<source>.backup-<UTC timestamp>` and checks every
+   file's sha256. It refuses to start without enough free disk for the peak of
+   the run. With S the source size, D the dumps and T the target, the peak is
+   `S + D + max(S, T)`: the backup, the dumps, and the larger of the working
+   copy and the target, since the working copy is deleted before the import.
+   The check adds a 10% margin. Before the export, D and T are estimated as S,
+   so the first check needs 3.3 x S. After the export, the target's filesystem
+   is checked again for 1.1 x max(S, D). When the backup and the target are on
+   different filesystems, each filesystem is checked for its own share.
+2. It exports with a SurrealDB 3.x binary (3.2 or newer), running on a working
+   copy of the backup.
+3. It imports into a new SurrealKV store with a SurrealDB 4.x binary.
+4. It compares per-table row counts, one vector search and one full-text search
+   on both sides, and writes a JSON report next to the target.
+
+The source is never opened or modified, and the target must not exist.
+
+`--in-place-experimental` upgrades the store itself, for RocksDB and 3.x SurrealKV
+sources alike, but only after the verified backup. The upgrade is one-way, and the
+backup is your only rollback.
+
+**Remote servers (`--surrealdb-url`).** The server must run SurrealDB 4.x. A 3.x
+server is refused at startup, with a pointer to this runbook, and nothing is written
+to it. If the store needs `repair-v13`, run it with v2.5.1 against the 3.x server
+before moving. To move the data of a 3.x server onto a 4.x server:
+
+1. Take a server-side backup first: `surreal export` of every namespace and
+   database, or a snapshot of the server's storage. `migrate-v4` does not back up
+   a remote server.
+2. Run:
+
+   ```bash
+   REMEMBRANCES_MIGRATE_SOURCE_PASS=... REMEMBRANCES_MIGRATE_TARGET_PASS=... \
+   remembrances-mcp migrate-v4 --source ws://old:8000 --target ws://new:8000 \
+     --source-user root --target-user root --i-have-a-backup
+   ```
+
+`--source-pass` and `--target-pass` name where a password is, `env:<VAR>`
+or `file:<path>`, and the file must be mode 0600. The two variables above are
+the defaults. A literal password on the command line is refused.
+
+A local store that already defines root users, for example one that ran under
+`surreal start --user ... --pass ...` as the Docker image does, refuses the
+temporary credentials. Pass `--source-user` and `--source-pass` with one of its
+root users. migrate-v4 never falls back to `--unauthenticated`.
+
+**After the move.** Schema migration v16 records the engine in `schema_version`
+and, on the first start under 4.x, rebuilds the full-text index. SurrealDB 4
+changed BM25 scoring. Event search relevance is now in [0, 1] and ranks the same
+fixtures in the same order on 3.x and 4.x.
+
+Step-by-step guide, Docker commands and troubleshooting:
+[SurrealDB 4 on the website](https://madeindigio.github.io/remembrances-mcp/en/docs/surrealdb/).
+
 ## 🚀 GGUF Embeddings (NEW)
 
 Remembrances-MCP now supports loading local GGUF embedding models directly! This provides:
@@ -514,10 +593,12 @@ Serving without authentication on a non-loopback address (`:3000`,
 
 See [docs/TEAM_MODE.md](docs/TEAM_MODE.md) for invites, adopting an existing
 single-user memory, the threat model and every option.
+The user guide, with the Docker + Caddy deployment and MCP client setup, is
+[Team Mode on the website](https://madeindigio.github.io/remembrances-mcp/en/docs/team-mode/).
 
 ## Requirements
 
-- Go 1.20+
+- Go 1.24+
 - SurrealDB (embedded or external)
 - Ollama (optional, for local embeddings)
 - OpenAI API key (optional, for cloud embeddings)

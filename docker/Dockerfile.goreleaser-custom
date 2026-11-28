@@ -6,7 +6,7 @@
 # - CMake and build tools for llama.cpp
 # - Cross-compilation toolchains for C/C++
 
-FROM ghcr.io/goreleaser/goreleaser-cross:v1.23
+FROM ghcr.io/goreleaser/goreleaser-cross:v1.24.5
 
 # Metadata
 LABEL maintainer="remembrances-mcp"
@@ -16,7 +16,11 @@ LABEL description="Custom goreleaser-cross image with Rust and llama.cpp build s
 ENV RUSTUP_HOME=/usr/local/rustup \
     CARGO_HOME=/usr/local/cargo \
     PATH=/usr/local/cargo/bin:$PATH \
-    RUST_VERSION=1.86.0
+    # SurrealDB 4.0.1, which the embedded wrapper links, needs a recent stable
+    # toolchain: the wrapper pins channel = "stable" and builds on 1.99
+    # (nightly 1.101 fails in surrealdb-diskann). go.mod needs Go 1.24, hence
+    # goreleaser-cross v1.24.x above.
+    RUST_VERSION=1.99.0
 
 # Install additional dependencies for llama.cpp and Rust
 RUN apt-get update && apt-get install -y \

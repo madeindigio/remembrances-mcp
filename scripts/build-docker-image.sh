@@ -6,7 +6,7 @@ set -e
 
 # Configuration
 IMAGE_NAME="remembrances-mcp-builder"
-IMAGE_TAG="v1.23-rust"
+IMAGE_TAG="v1.24.5-rust"
 DOCKERFILE_PATH="docker/Dockerfile.goreleaser-custom"
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 PROJECT_ROOT="$(dirname "${SCRIPT_DIR}")"

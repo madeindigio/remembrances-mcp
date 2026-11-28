@@ -13,11 +13,13 @@ import (
 	"time"
 
 	embeddedlibs "github.com/madeindigio/remembrances-mcp/v2/internal/embedded"
+	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
+	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/storedetect"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/surrealembedded"
-	"github.com/surrealdb/surrealdb.go"
-	"github.com/surrealdb/surrealdb.go/pkg/connection"
-	"github.com/surrealdb/surrealdb.go/pkg/connection/gorillaws"
-	sdkhttp "github.com/surrealdb/surrealdb.go/pkg/connection/http"
+	"github.com/surrealdb/surrealdb.go/v2"
+	"github.com/surrealdb/surrealdb.go/v2/pkg/connection"
+	"github.com/surrealdb/surrealdb.go/v2/pkg/connection/gorillaws"
+	sdkhttp "github.com/surrealdb/surrealdb.go/v2/pkg/connection/http"
 )
 
 // SurrealDBStorage implements the Storage interface using SurrealDB
@@ -102,6 +104,11 @@ func (s *SurrealDBStorage) Connect(ctx context.Context) error {
 	if s.config.DBPath != "" && s.config.URL == "" {
 		// Use embedded SurrealDB with configurable backend (memory, rocksdb, surrealkv)
 		slog.Info("Connecting to embedded SurrealDB", "url", s.config.DBPath)
+		// A 4.x engine must never open a 3.x or RocksDB store, even to refuse
+		// it: SurrealKV rewrites such a store on open. Classify it first.
+		if err := refuseStoreFor4x(ctx, s.config.DBPath); err != nil {
+			return fmt.Errorf("failed to connect to embedded SurrealDB: %w", err)
+		}
 		s.embeddedDB, err = surrealembedded.NewFromURL(ctx, s.config.DBPath)
 		if err != nil {
 			s.embeddedDB = nil
@@ -144,6 +151,11 @@ func (s *SurrealDBStorage) Connect(ctx context.Context) error {
 		}
 
 		s.useEmbedded = false
+		if err := s.checkRemoteMajor(ctx); err != nil {
+			_ = s.db.Close(ctx)
+			s.db = nil
+			return err
+		}
 		slog.Info("Successfully connected to remote SurrealDB")
 	} else {
 		return fmt.Errorf("either DBPath or URL must be configured")
@@ -177,6 +189,35 @@ func (s *SurrealDBStorage) Close() error {
 	}
 
 	return errors.Join(errs...)
+}
+
+// MinRemoteMajor is the oldest SurrealDB major a remote server may run.
+// Remembrances runs on SurrealDB 4 for the embedded engine and for remote
+// servers alike; a 3.x server is moved with migrate-v4 first.
+const MinRemoteMajor = 4
+
+// ErrOutdatedRemote is returned by Connect for a remote server older than
+// MinRemoteMajor.
+var ErrOutdatedRemote = errors.New("the remote SurrealDB server runs 3.x; Remembrances needs SurrealDB 4")
+
+// checkRemoteMajor refuses a remote server older than MinRemoteMajor. A
+// version it cannot read is logged and allowed: the SDK itself refuses
+// servers it cannot talk to.
+func (s *SurrealDBStorage) checkRemoteMajor(ctx context.Context) error {
+	v, err := s.db.Version(ctx)
+	if err != nil {
+		slog.Warn("Could not read the remote SurrealDB version", "error", err)
+		return nil
+	}
+	major := migrations.EngineMajor(v.Version)
+	if major == 0 || major >= MinRemoteMajor {
+		return nil
+	}
+	return fmt.Errorf("%w (server version %s). Move its data to a SurrealDB 4 server first: "+
+		"`remembrances-mcp migrate-v4 --source ws://<3.x host>:8000 --target ws://<4.x host>:8000 --i-have-a-backup` "+
+		"(passwords in REMEMBRANCES_MIGRATE_SOURCE_PASS and REMEMBRANCES_MIGRATE_TARGET_PASS), "+
+		"or export on 3.x and import on 4.x; see \"Upgrading to SurrealDB 4\" in the README. "+
+		"Run any pending repair-v13 with v2.5.1 before moving", ErrOutdatedRemote, v.Version)
 }
 
 // ConnectRemoteSurrealDB creates a SurrealDB connection that preserves URL path prefixes.
@@ -235,4 +276,64 @@ func (s *SurrealDBStorage) Ping(ctx context.Context) error {
 		_, err := surrealdb.Query[[]map[string]interface{}](ctx, s.db, "SELECT 1", nil)
 		return err
 	}
+}
+
+// refuseStoreFor4x returns ErrRocksDBStore or ErrOutdated3xStore when the
+// loaded embedded engine is SurrealDB 4.x and url names a store 4.x must not
+// open, without opening it. With the 3.x library (no surreal_engine_version)
+// it returns nil: 3.x opens both kinds.
+func refuseStoreFor4x(ctx context.Context, url string) error {
+	path, ok := storedetect.PathOf(url)
+	if !ok {
+		return nil
+	}
+	version, known, err := surrealembedded.EngineVersion(ctx)
+	if err != nil || !known || engineMajor(version) < 4 {
+		return nil
+	}
+	kind, err := storedetect.Detect(expandHome(path))
+	if err != nil {
+		return nil
+	}
+	switch kind {
+	case storedetect.RocksDB:
+		return fmt.Errorf("%w (path %s, engine %s)", ErrRocksDBStore, path, version)
+	case storedetect.SurrealKV3:
+		return fmt.Errorf("%w (path %s, engine %s)", ErrOutdated3xStore, path, version)
+	}
+	return nil
+}
+
+// engineMajor returns the major of a SurrealDB version string.
+func engineMajor(version string) int { return migrations.EngineMajor(version) }
+
+// EngineVersion reports the SurrealDB version behind this connection: the
+// server's on the remote path, the linked engine's on the embedded one.
+func (s *SurrealDBStorage) EngineVersion(ctx context.Context) (string, error) {
+	if s.useEmbedded {
+		if v, ok, err := surrealembedded.EngineVersion(ctx); err == nil && ok {
+			return v, nil
+		}
+		if s.embeddedDB == nil {
+			return "", fmt.Errorf("embedded database not initialized")
+		}
+		return s.embeddedDB.Version()
+	}
+	if s.db == nil {
+		return "", fmt.Errorf("remote database not initialized")
+	}
+	v, err := s.db.Version(ctx)
+	if err != nil {
+		return "", err
+	}
+	return v.Version, nil
+}
+
+func expandHome(p string) string {
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			return home + strings.TrimPrefix(p, "~")
+		}
+	}
+	return p
 }

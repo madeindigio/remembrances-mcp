@@ -1,0 +1,8 @@
+#!/usr/bin/with-contenv sh
+# Refuse a SurrealDB 3.x volume before any SurrealDB 4 process can open it:
+# SurrealKV migrates RocksDB and 3.x SurrealKV stores in place on open.
+# check-store only reads a few bytes; on a 3.x store it prints the exact
+# migrate-v4 command and exits non-zero, which stops the container.
+STORE="${REMEMBRANCES_SURREAL_STORE:-/data/database.db}"
+echo "S6-INIT: checking the datastore at ${STORE}..."
+exec /usr/local/bin/remembrances-mcp check-store "${STORE}"

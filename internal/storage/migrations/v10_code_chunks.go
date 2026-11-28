@@ -4,7 +4,7 @@ import (
 	"context"
 	"log/slog"
 
-	"github.com/surrealdb/surrealdb.go"
+	"github.com/surrealdb/surrealdb.go/v2"
 )
 
 // V10CodeChunks applies schema version 10.
@@ -30,5 +30,5 @@ func (m *V10CodeChunks) Description() string {
 // Apply executes the migration.
 func (m *V10CodeChunks) Apply(ctx context.Context, db *surrealdb.DB) error {
 	slog.Info("Applying migration", "version", 10, "description", m.Description())
-	return m.ApplyElements(ctx, Statements(10, EmbeddingDimension()))
+	return m.ApplyVersion(ctx, 10)
 }

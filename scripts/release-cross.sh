@@ -5,7 +5,7 @@
 set -e
 
 # Configuration
-GORELEASER_CROSS_VERSION="${GORELEASER_CROSS_VERSION:-v1.23}"
+GORELEASER_CROSS_VERSION="${GORELEASER_CROSS_VERSION:-v1.24.5}"
 GORELEASER_CROSS_IMAGE="${GORELEASER_CROSS_IMAGE:-ghcr.io/goreleaser/goreleaser-cross:${GORELEASER_CROSS_VERSION}}"
 PROJECT_NAME="remembrances-mcp"
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
@@ -66,7 +66,7 @@ EXAMPLES:
     $0 release
 
 ENVIRONMENT VARIABLES:
-    GORELEASER_CROSS_VERSION    Docker image version (default: v1.23)
+    GORELEASER_CROSS_VERSION    Docker image version (default: v1.24.5)
     GORELEASER_CROSS_IMAGE      Full Docker image name (default: ghcr.io/goreleaser/goreleaser-cross:VERSION)
     GITHUB_TOKEN                GitHub token for releases
 

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
+	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
 )
 
 // repairTarget is one datastore the subcommand and the test open in turn:
@@ -95,13 +96,19 @@ func seedHiddenMemories(t *testing.T, st *storage.SurrealDBStorage) {
 		}
 		mustQuery(t, st, q, map[string]interface{}{"uid": r.uid, "key": r.key})
 	}
-	for _, q := range []string{
-		"DEFINE FIELD OVERWRITE org_id ON kv_memories TYPE record<org>;",
-		"DEFINE FIELD OVERWRITE scope ON kv_memories TYPE record<mem_scope>;",
-		"DEFINE FIELD OVERWRITE content_hash ON kv_memories TYPE string;",
-		"DEFINE FIELD OVERWRITE version ON kv_memories TYPE int DEFAULT 0;",
-	} {
-		mustQuery(t, st, q, nil)
+	// A 4.x database at compatibility level 4 checks every existing row when
+	// a field is redefined and refuses to tighten the columns over the hidden
+	// rows; there they stay optional, which is what a store moved by
+	// migrate-v4 from a defective 3.x store holds.
+	if migrations.CompatibilityLevel(ctx, st) < migrations.MigrateRowsLevel {
+		for _, q := range []string{
+			"DEFINE FIELD OVERWRITE org_id ON kv_memories TYPE record<org>;",
+			"DEFINE FIELD OVERWRITE scope ON kv_memories TYPE record<mem_scope>;",
+			"DEFINE FIELD OVERWRITE content_hash ON kv_memories TYPE string;",
+			"DEFINE FIELD OVERWRITE version ON kv_memories TYPE int DEFAULT 0;",
+		} {
+			mustQuery(t, st, q, nil)
+		}
 	}
 	// a2 was saved again through the legacy path while the old row was hidden.
 	if err := st.SaveFact(ctx, "alice", "a2", "a2-again"); err != nil {

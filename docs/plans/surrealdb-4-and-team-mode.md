@@ -43,7 +43,7 @@ Move from `surrealdb.go` v1.6.0 to `/v2` v2.0.1. Changes to handle:
 - Add `ORDER BY` wherever order matters.
 - Guard KNN queries against fields that have no HNSW index.
 
-### A3. Migration v15
+### A3. Migration v16 (planned as v15)
 
 Idempotent. It does two things:
 
@@ -90,7 +90,7 @@ Options and related changes:
 - README upgrade section.
 - `docs/SURREALDB_EMBEDDED.md`.
 - CHANGELOG breaking-change entry.
-- CI matrix: embedded 4, remote 3.3, remote 4.
+- CI matrix: embedded 4, remote 4, and a check that remote 3.3 is refused (amended 2026-11-28: remote 3.x is no longer supported).
 
 ## Stream B: OSS team mode
 
@@ -98,7 +98,7 @@ The goal is one shared memory for everyone who holds a valid team token. There a
 roles, ACLs or per-user filtering; fine-grained permissions belong to the commercial
 AlchemAI Mem module.
 
-### B1. Migration v16
+### B1. Migration v15 (planned as v16)
 
 Idempotent. It creates these tables:
 
@@ -168,6 +168,7 @@ Streamable HTTP and the REST API.
 
 ## Ordering
 
-- Migration numbers: Stream A takes v15 and Stream B takes v16. Whichever branch lands
-  second renumbers if needed.
+- Migration numbers: planned as Stream A v15 and Stream B v16, with whichever branch
+  landed second renumbering. Outcome (2026-11-28): team mode landed first and took v15;
+  the SurrealDB 4 engine migration is v16.
 - A0, A1 and B1 to B3 run in parallel.

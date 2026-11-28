@@ -239,3 +239,29 @@ func containsAny(statements []string, needle string) bool {
 	}
 	return false
 }
+
+// TestEveryFullTextIndexIsRebuiltByV16 keeps FullTextIndexes in step with the
+// statements: a FULLTEXT index v16 does not know about would keep its 3.x
+// BM25 data after the move to 4.x.
+func TestEveryFullTextIndexIsRebuiltByV16(t *testing.T) {
+	known := map[string]bool{}
+	for _, fi := range FullTextIndexes {
+		known[fi.Index+" ON "+fi.Table] = true
+	}
+	re := regexp.MustCompile(`DEFINE INDEX (?:IF NOT EXISTS |OVERWRITE )?(\S+) ON (?:TABLE )?(\S+) .*FULLTEXT`)
+	for v := 1; v <= TargetVersion; v++ {
+		for _, stmt := range StatementStrings(v, 768) {
+			if m := re.FindStringSubmatch(stmt); m != nil && !known[m[1]+" ON "+m[2]] {
+				t.Errorf("v%d defines FULLTEXT index %s on %s, which FullTextIndexes does not list", v, m[1], m[2])
+			}
+		}
+	}
+}
+
+func TestEngineMajor(t *testing.T) {
+	for in, want := range map[string]int{"4.0.1": 4, "surrealdb-3.3.5": 3, "v4.1.0": 4, "": 0, "unknown": 0} {
+		if got := EngineMajor(in); got != want {
+			t.Errorf("EngineMajor(%q) = %d, want %d", in, got, want)
+		}
+	}
+}

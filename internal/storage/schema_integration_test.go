@@ -181,6 +181,13 @@ func TestV13BackfillAttributesLegacyRows(t *testing.T) {
 	ctx := context.Background()
 	st := newIntegrationStorage(t)
 
+	// On a fresh 4.x datastore the database is at compatibility level 4, which
+	// refuses to add or tighten a required field on a SCHEMAFULL table with
+	// rows unless DEFINE FIELD carries MIGRATE EXISTING ROWS. The runner adds
+	// the clause at that level (migrations.ForCompatibility), so this test
+	// runs unchanged on 3.x and 4.x and records which case it exercised.
+	t.Logf("compatibility level %d", compatibilityLevel(t, st))
+
 	// Bring the schema up to v12 only, then seed, then run v13.
 	for version := 1; version <= 12; version++ {
 		if err := st.applyMigration(ctx, version); err != nil {
@@ -279,6 +286,17 @@ func toIntValue(v interface{}) int {
 	}
 }
 
+// compatibilityLevel reports the SurrealDB 4 compatibility level of the test
+// database, or 0 on engines that have none (3.x).
+func compatibilityLevel(t *testing.T, st *SurrealDBStorage) int {
+	t.Helper()
+	rows, err := st.Query(context.Background(), "SELECT compatibility FROM [(INFO FOR DB)];", nil)
+	if err != nil || len(rows) == 0 {
+		return 0
+	}
+	return toIntValue(rows[0]["compatibility"])
+}
+
 func envOrEmpty(key string) string { return os.Getenv(key) }
 
 func envOr(key, fallback string) string {
@@ -286,4 +304,55 @@ func envOr(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// TestV16RecordsTheEngineAndRebuildsOn4x checks v16 on whichever engine runs
+// the suite: the engine major is recorded, a second start is a no-op, and a
+// datastore recorded on 3.x is rebuilt (and re-recorded) the first time a 4.x
+// engine starts on it, which is what an in-place upgrade looks like.
+func TestV16RecordsTheEngineAndRebuildsOn4x(t *testing.T) {
+	ctx := context.Background()
+	st := newIntegrationStorage(t)
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("schema initialisation failed: %v", err)
+	}
+	version, err := st.EngineVersion(ctx)
+	if err != nil {
+		t.Fatalf("EngineVersion: %v", err)
+	}
+	major := migrations.EngineMajor(version)
+	t.Logf("engine %q (major %d)", version, major)
+
+	read := func() (int, string) {
+		rows, err := st.Query(ctx, "SELECT engine_major, engine_version FROM schema_version:current;", nil)
+		if err != nil || len(rows) == 0 {
+			t.Fatalf("read schema_version: %v %v", rows, err)
+		}
+		v, _ := rows[0]["engine_version"].(string)
+		return toIntValue(rows[0]["engine_major"]), v
+	}
+	if got, v := read(); got != major || v != version {
+		t.Fatalf("recorded engine %d %q, want %d %q", got, v, major, version)
+	}
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatalf("second start: %v", err)
+	}
+
+	// Pretend the datastore was last migrated on 3.x.
+	if _, err := st.query(ctx, "UPDATE schema_version:current SET engine_major = 3;", nil); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := migrations.ApplyEngineRecord(ctx, st, version)
+	if err != nil {
+		t.Fatalf("ApplyEngineRecord: %v", err)
+	}
+	if major >= 4 && len(rec.Rebuilt) != len(migrations.FullTextIndexes) {
+		t.Errorf("4.x after a 3.x record rebuilt %v", rec.Rebuilt)
+	}
+	if major < 4 && len(rec.Rebuilt) != 0 {
+		t.Errorf("3.x rebuilt %v", rec.Rebuilt)
+	}
+	if got, _ := read(); got != major {
+		t.Errorf("engine_major after the record = %d, want %d", got, major)
+	}
 }

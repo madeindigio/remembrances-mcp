@@ -1,7 +1,7 @@
 ---
 title: "Help System (how_to_use)"
 linkTitle: "Help System"
-weight: 6
+weight: 7
 description: >
   On-demand documentation for reduced token consumption
 ---

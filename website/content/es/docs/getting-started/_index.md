@@ -38,6 +38,14 @@ Esto:
 - Compilará llama.cpp para soporte GPU AMD (ROCm)
 - Construirá el binario `remembrances-mcp` con soporte para GPU AMD (ROCm)
 
+### Actualizar desde v2.5.x o anteriores
+
+Esta versión funciona con SurrealDB 4.x. Un datastore embebido creado por
+v2.5.x o anterior (SurrealDB 3.x, normalmente RocksDB) se rechaza al arrancar,
+sin tocarlo, hasta que lo muevas con `remembrances-mcp migrate-v4`; un servidor
+SurrealDB remoto debe ser 4.x. Ver [SurrealDB 4](../surrealdb/) para la
+actualización paso a paso.
+
 ### Descargar un Modelo GGUF
 
 Este paso sólo es necesario si no tienes ya un modelo GGUF descargado (el script de instalación descarga el modelo recomendado)
@@ -60,3 +68,12 @@ Búscalos en HuggingFace: https://huggingface.co/nomic-ai y en https://huggingfa
 Si te gusta usar ollama y quieres configurar diferentes modelos de embeddings puedes alternativamente usar ollama. Remembrances soporta paso de parámetros de múltiples formas, ver el apartado de Configuración para más detalles.
 
 Alternativamente si no tienes GPU soportada (Intel i7 Ultra o procesadores sin una GPU dedicada) puedes usar modelos de embeddings en la nube como los de OpenAI o cualquiera compatible con la API de OpenAI (Azure OpenAI, OpenRouter, etc). Ver Configuración para más detalles. La generación de embeddings en la nube puede tener costes asociados pero no requiere hardware específico y no impacta en el rendimiento de la aplicación.
+
+## Siguientes pasos
+
+- [Configuración](../configuration/) - todas las opciones. Los transportes de
+  red (`--mcp-http`, `--http`) se niegan a escuchar en una dirección no
+  loopback sin autenticación: enlaza `127.0.0.1` para uso local.
+- [SurrealDB 4](../surrealdb/) - base de datos embebida o externa, actualizar un datastore 3.x.
+- [Modo equipo](../team-mode/) - un servidor como memoria compartida online de un equipo.
+- [Clientes AI](../ai-clients-setup/) - conectar Claude, Cursor y otros clientes MCP.

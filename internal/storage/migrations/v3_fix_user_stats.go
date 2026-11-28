@@ -4,7 +4,7 @@ import (
 	"context"
 	"log/slog"
 
-	"github.com/surrealdb/surrealdb.go"
+	"github.com/surrealdb/surrealdb.go/v2"
 )
 
 // MigrationV3 applies schema version 3.
@@ -30,5 +30,5 @@ func (m *MigrationV3) Description() string {
 // Apply executes the migration.
 func (m *MigrationV3) Apply(ctx context.Context, db *surrealdb.DB) error {
 	slog.Info("Applying migration", "version", 3, "description", m.Description())
-	return m.ApplyElements(ctx, Statements(3, EmbeddingDimension()))
+	return m.ApplyVersion(ctx, 3)
 }

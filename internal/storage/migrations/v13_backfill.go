@@ -745,13 +745,42 @@ func idOf(row map[string]interface{}) interface{} {
 func tightenColumns(ctx context.Context, exec Executor) error {
 	// One statement per call: the embedded wrapper reports only the first
 	// statement's error, so a failing second statement in a pair would pass
-	// unseen there.
+	// unseen there. Each statement goes through the rewriter, which at
+	// compatibility level 4 expands a DEFINE FIELD on a populated table into
+	// its MIGRATE EXISTING ROWS form, also one statement per call. Every row
+	// already holds a value after the backfill, so the fallback that clause
+	// carries is never used and only satisfies the engine's static check.
+	rw := NewRewriter(ctx, exec)
+	run := func(stmt string) error {
+		for _, s := range rw.Rewrite(ctx, stmt, 13) {
+			if _, err := exec.Query(ctx, s, nil); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	for _, table := range MemoryTables {
+		// At level 4 the rewriter's MIGRATE EXISTING ROWS fallback for a
+		// record<org> column is the legacy org and the unassigned scope, so
+		// tightening a table that still holds rows without an org (a
+		// quarantined label's, left out on purpose) would silently hand them
+		// to every legacy principal. Such a table keeps its optional columns;
+		// 3.x never rewrites existing rows and is tightened as before.
+		if rw.Level() >= MigrateRowsLevel {
+			stranded, err := hasStrandedRow(ctx, exec, table)
+			if err != nil && !isMissingTableError(err) {
+				return fmt.Errorf("failed to check %s for rows without an org: %w", table, err)
+			}
+			if stranded {
+				slog.Warn("Scope columns left optional: the table holds rows without an org", "table", table)
+				continue
+			}
+		}
 		for _, stmt := range []string{
 			fmt.Sprintf(`DEFINE FIELD OVERWRITE org_id ON %s TYPE record<org>;`, table),
 			fmt.Sprintf(`DEFINE FIELD OVERWRITE scope ON %s TYPE record<mem_scope>;`, table),
 		} {
-			if _, err := exec.Query(ctx, stmt, nil); err != nil {
+			if err := run(stmt); err != nil {
 				if isMissingTableError(err) {
 					break
 				}
@@ -776,7 +805,7 @@ func tightenColumns(ctx context.Context, exec Executor) error {
 			fmt.Sprintf(`DEFINE FIELD OVERWRITE content_hash ON %s TYPE string;`, table),
 			index,
 		} {
-			if _, err := exec.Query(ctx, stmt, nil); err != nil {
+			if err := run(stmt); err != nil {
 				if isMissingTableError(err) {
 					break
 				}

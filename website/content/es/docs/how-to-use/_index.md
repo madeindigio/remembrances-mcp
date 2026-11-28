@@ -1,7 +1,7 @@
 ---
 title: "Sistema de Ayuda (how_to_use)"
 linkTitle: "Sistema de Ayuda"
-weight: 6
+weight: 7
 description: >
   Documentación bajo demanda para reducir el consumo de tokens
 ---

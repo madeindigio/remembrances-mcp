@@ -22,6 +22,11 @@
 #   GOMEM_SURREALDB_PASS  - SurrealDB password (default: root)
 
 # Use lightweight Debian base for minimal image size (~100MB base)
+# SurrealDB binaries for `remembrances-mcp migrate-v4` only: the server
+# itself runs the embedded engine. Pinned, never :latest.
+FROM surrealdb/surrealdb:v3.3.5 AS surrealdb3
+FROM surrealdb/surrealdb:v4.0.1 AS surrealdb4
+
 FROM debian:bookworm-slim
 
 # Build arguments for versioning and paths
@@ -45,6 +50,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Create non-root user for security
 RUN groupadd -r remembrances && useradd -r -g remembrances remembrances
+
+COPY --from=surrealdb3 /surreal /usr/local/bin/surreal3
+COPY --from=surrealdb4 /surreal /usr/local/bin/surreal4
+
+# The embedded SurrealDB 4 engine refuses a 3.x datastore at startup without
+# opening it; this is the command it prints for the volume.
+ENV REMEMBRANCES_DOCKER_MIGRATE_HINT="docker run --rm -v <your /data volume>:/data --entrypoint /app/remembrances-mcp <this image> migrate-v4 --source {source} --target {target} --surreal3-binary /usr/local/bin/surreal3 --surreal4-binary /usr/local/bin/surreal4   # then run the image with -e GOMEM_DB_PATH=surrealkv://{target}"
 
 # Create directories for data, config, models, and knowledge base
 RUN mkdir -p /app /data /config /models /knowledge-base \

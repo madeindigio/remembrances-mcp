@@ -13,8 +13,6 @@ package main
 
 import (
 	"fmt"
-
-	"github.com/madeindigio/remembrances-mcp/v2/internal/surrealembedded"
 )
 
 // paramCase is one runtime query shape with its parameters and the number of
@@ -25,6 +23,9 @@ type paramCase struct {
 	Params   map[string]interface{}
 	WantRows int
 	WantErr  bool
+	// AnyRows accepts any row count: the case only asserts that the
+	// statement runs.
+	AnyRows bool
 }
 
 // rm239Fixture builds the smallest datastore that can answer the questions:
@@ -169,7 +170,7 @@ func rm239Cases() []paramCase {
 
 // probeParams runs the parameterised cases and returns the number that did not
 // behave as documented.
-func probeParams(db *surrealembedded.DB, cases []paramCase) int {
+func probeParams(db backend, cases []paramCase) int {
 	failed := 0
 	for _, c := range cases {
 		rows, err := db.Query(c.Query, c.Params)
@@ -187,7 +188,7 @@ func probeParams(db *surrealembedded.DB, cases []paramCase) int {
 			fmt.Printf("ERR  %-60s -> expected a rejection, got %d rows\n", truncate(c.Name, 60), len(rows))
 			continue
 		}
-		if len(rows) != c.WantRows {
+		if !c.AnyRows && len(rows) != c.WantRows {
 			failed++
 			fmt.Printf("ERR  %-60s -> %d rows, wanted %d\n", truncate(c.Name, 60), len(rows), c.WantRows)
 			continue

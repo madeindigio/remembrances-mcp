@@ -26,7 +26,7 @@ description: >
    sudo dnf install gcc-c++ cmake
    ```
 
-2. **Verifica la versión de Go** (requiere Go 1.20+):
+2. **Verifica la versión de Go** (requiere Go 1.24+):
    ```bash
    go version
    ```
@@ -149,6 +149,37 @@ description: >
 
 ## Problemas de Base de Datos
 
+### "this datastore is a RocksDB store written by SurrealDB 3.x" / "this datastore was written by SurrealDB 3.x"
+
+**Problema**: El servidor no arranca y muestra uno de estos mensajes.
+
+**Causa**: `db-path` apunta a un datastore embebido creado por v2.5.x o
+anterior (SurrealDB 3.x). Esta versión embebe SurrealDB 4, que reescribiría ese
+store de forma irreversible al abrirlo, así que se rechaza antes de abrirlo.
+Los ficheros no se han modificado.
+
+**Solución**: Muévelo con `migrate-v4` y apunta `db-path` al nuevo store:
+
+```bash
+remembrances-mcp migrate-v4 --source ./remembrances.db --target ./remembrances4.db \
+  --surreal3-binary /opt/surreal-3.3.5/surreal --surreal4-binary /opt/surreal-4.0.1/surreal --dry-run
+```
+
+Ver [SurrealDB 4](../surrealdb/) para el procedimiento completo, los comandos
+Docker y el procedimiento para servidores remotos. `remembrances-mcp check-store <ruta>`
+indica qué tipo de store hay en una ruta (salida 0: SurrealDB 4, 3: 3.x, 4: no reconocido).
+
+### Servidor SurrealDB remoto rechazado
+
+**Problema**: El servidor se niega a conectar con un SurrealDB remoto, con un error
+que empieza por `the remote SurrealDB server runs 3.x; Remembrances needs SurrealDB 4`.
+
+**Causa**: Los servidores remotos deben ser SurrealDB 4.x; los servidores 3.x ya no están soportados.
+
+**Solución**: Mueve los datos a un servidor 4.x (`migrate-v4` con endpoints `ws://`,
+o `surreal export` / `surreal import`) y apunta `surrealdb-url` a él. Ver
+[SurrealDB 4](../surrealdb/#servidor-externo-3x).
+
 ### La Conexión a la Base de Datos Falla
 
 **Problema**: No se puede conectar a SurrealDB (embebida o externa).
@@ -168,8 +199,9 @@ description: >
 
 2. **Para SurrealDB externa**:
    ```bash
-   # Verifica que SurrealDB está ejecutándose
+   # Verifica que SurrealDB (se requiere 4.x) está ejecutándose
    curl http://localhost:8000/health
+   curl http://localhost:8000/version
    
    # Comprueba los parámetros de conexión
    --surrealdb-url ws://localhost:8000
@@ -185,11 +217,11 @@ description: >
 
 1. **Respalda y recrea**:
    ```bash
-   # Respalda datos existentes
-   cp ./remembrances.db ./remembrances.db.backup
+   # Respalda datos existentes (el datastore es un directorio)
+   cp -a ./remembrances.db ./remembrances.db.backup
    
    # Elimina base de datos corrupta
-   rm ./remembrances.db
+   rm -rf ./remembrances.db
    
    # Reinicia - creará una base de datos nueva
    ./remembrances-mcp --gguf-model-path ./model.gguf
@@ -250,15 +282,53 @@ description: >
 
 2. **Usa un puerto diferente**:
    ```bash
-   --mcp-http --mcp-http-addr ":3001"
-   --http --http-addr ":8081"
+   --mcp-http --mcp-http-addr "127.0.0.1:3001"
+   --http --http-addr "127.0.0.1:8081"
    ```
 
-3. **Verifica la configuración del firewall**:
+3. **Verifica la configuración del firewall** (solo para un servidor con
+   autenticación, como el [modo equipo](../team-mode/) detrás de TLS):
    ```bash
    # Permitir puerto (Linux con ufw)
-   sudo ufw allow 8080/tcp
+   sudo ufw allow 443/tcp
    ```
+
+### "refusing to serve without authentication on a non-loopback address"
+
+**Problema**: El servidor termina al arrancar con este error.
+
+**Causa**: `mcp-http-addr` o `http-addr` escucha en todas las interfaces o en
+una dirección pública (`3000`, `:3000`, `:8080`, `0.0.0.0:...`) y no hay ningún
+proveedor de autenticación cargado. Es un cambio incompatible deliberado.
+
+**Soluciones** (de mejor a peor):
+
+1. Úsalo como memoria compartida con autenticación: `--team-mode` (ver [Modo equipo](../team-mode/)).
+2. Para uso local, enlaza loopback: `--mcp-http-addr 127.0.0.1:3000 --http-addr 127.0.0.1:8080`.
+3. Solo en una máquina privada: `--insecure-no-auth` (`GOMEM_INSECURE_NO_AUTH=true`).
+
+### 503 "team mode is on but no team exists yet"
+
+**Problema**: Todas las peticiones salvo `GET /health` responden `503 Service Unavailable`.
+
+**Causa**: El modo equipo está activo (las imágenes Docker lo traen por defecto) pero no se ha creado el equipo.
+
+**Solución**: Crea el equipo en el servidor, con el usuario del servidor:
+
+```bash
+remembrances-mcp team init --name "Acme"
+# Docker
+docker exec remembrances-mcp remembrances-mcp team init --name "Acme"
+```
+
+### 401 del endpoint MCP en modo equipo
+
+**Problema**: El cliente MCP es rechazado.
+
+**Soluciones**: Envía el token como `Authorization: Bearer rmt_...` (ver
+[Modo equipo: conectar clientes MCP](../team-mode/#conectar-clientes-mcp));
+comprueba con `remembrances-mcp team token list` que el token no está revocado
+ni caducado. Revocar un token revoca también los tokens canjeados con sus invitaciones.
 
 ## Problemas de Embeddings
 
@@ -322,4 +392,6 @@ Si sigues experimentando problemas:
 
 - [Primeros Pasos](../getting-started/) - Guía de instalación
 - [Configuración](../configuration/) - Opciones de configuración
+- [SurrealDB 4](../surrealdb/) - Versiones soportadas y actualización de datastores 3.x
+- [Modo equipo](../team-mode/) - Memoria compartida con tokens de equipo
 - [Modelos GGUF](../gguf-models/) - Selección y optimización de modelos
