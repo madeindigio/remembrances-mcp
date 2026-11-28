@@ -67,12 +67,18 @@ MCP clients send the token as a bearer token:
 ### Adopting an existing single-user memory
 
 A datastore that was used before team mode holds its rows in the legacy
-single-user org, which team members cannot see. `--adopt-legacy` copies them
-into the team scope:
+single-user org, which team members cannot see. `--adopt-legacy` copies the
+local user's legacy memory (its personal scope and the unassigned scope, what
+stdio mode reads) into the team scope:
 
 ```bash
 remembrances-mcp team init --name "Acme" --adopt-legacy
 ```
+
+An HTTP deployment that told users apart by `user_id` also holds one personal
+scope per label. Those are private to each label and are left out by default,
+because every team member can read whatever is adopted; the CLI says how many
+rows it left out. Add `--adopt-legacy-all-users` to copy them as well.
 
 It prints how many rows of each table it will copy, then copies them. It
 copies and never moves: the originals stay, so stdio mode keeps seeing them.
@@ -85,7 +91,7 @@ default `team init` does not touch legacy data.
 ## The team CLI
 
 ```text
-remembrances-mcp team init [--name NAME] [--token-file FILE] [--adopt-legacy]
+remembrances-mcp team init [--name NAME] [--token-file FILE] [--adopt-legacy [--adopt-legacy-all-users]]
 remembrances-mcp team token issue [--label LABEL] [--expires 30d|RFC3339] [--token-file FILE]
 remembrances-mcp team token list [--json]
 remembrances-mcp team token revoke ID
@@ -137,6 +143,9 @@ Members create invites with their own token:
 - `POST /team/invites` on the HTTP API, body `{"max_uses": 1, "expires_at":
   "2026-12-31T00:00:00Z"}`, both optional.
 
+A member invite expires after 7 days by default and at most 30 days ahead,
+and allows at most 1000 uses. Operator invites from the CLI are not capped.
+
 The operator creates them with `team invite create`. Setting
 `team-invites: admin-cli` (`GOMEM_TEAM_INVITES`) turns the member surface off:
 the tools and `POST /team/invites` answer 403, and only the CLI can create,
@@ -157,7 +166,7 @@ does not exist, expired, was revoked or is used up. Redemption is one database
 transaction that checks and spends a use together, so concurrent redemptions
 of the last use yield exactly one token.
 
-It is rate limited per client IP with a token bucket, `team-redeem-rate`
+It is rate limited per client IP (per /64 for IPv6) with a token bucket, `team-redeem-rate`
 attempts per minute (default 5; `GOMEM_TEAM_REDEEM_RATE`), answering 429 with
 `Retry-After`.
 
@@ -165,8 +174,10 @@ The client IP is the connection's peer address. `X-Forwarded-For` is a header
 any client can send, so by default it is ignored, and behind a reverse proxy
 every client then shares the proxy's bucket. To give each client its own
 bucket, list the proxy's addresses in `trusted-proxies`
-(`GOMEM_TRUSTED_PROXIES=172.30.42.0/24,fd00:42::/64`, CIDRs or single
-addresses). The header is then read only when the direct peer is inside one
+(`GOMEM_TRUSTED_PROXIES=172.30.42.10/32,fd00:42::10/128`, CIDRs or single
+addresses). Name the proxy's own addresses, not its whole network: a Docker
+network also holds its gateway, which every client arriving through
+docker-proxy appears as, and trusting it would put them all in one bucket. The header is then read only when the direct peer is inside one
 of those networks, and only from right to left: each proxy appends the
 address it received the request from, so the first address that is not itself
 a trusted proxy is the client, and whatever the client wrote further left is
@@ -187,7 +198,11 @@ single-user org, or another org), manage tokens (issue, list, revoke tokens is
 CLI only), or touch the admin socket.
 
 Revocation: `team token revoke ID` takes effect on the next request; there is
-no token cache. Revoking an invite stops further redemptions; tokens already
+no token cache. It also revokes every invite that token created, the tokens
+redeemed from those invites, and in turn their invites, so a member about to
+leave cannot mint an invite and come back with a fresh token. People invited
+by a revoked member therefore lose access with it; issue them new tokens.
+Revoking an invite on its own stops further redemptions; tokens already
 redeemed from it stay valid and are revoked one by one. A lost token is
 revoked, not rotated.
 
@@ -216,6 +231,10 @@ team mode already carries a principal, because the team auth provider fails
 closed and installs one; what `--require-principal` would add is refusing the
 stdio local principal and the legacy fallback, which would break the stdio
 path described above. Turn it on separately if no local stdio use is wanted.
+
+In team mode the MCP server instructions do not list indexed code projects:
+they are built once at startup, possibly before the team exists, and would
+show the local user's projects. Members run `code_list_projects`.
 
 The core's own background work (the knowledge-base watcher, code indexing
 started at boot) runs as a service principal of the team once a team exists,

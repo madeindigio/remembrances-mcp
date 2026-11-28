@@ -18,10 +18,13 @@ services:
       - "3000"
       - "8080"
     environment:
-      # Caddy is the only proxy, on the compose network below, so its
+      # Caddy is the only proxy, at its fixed address below, so its
       # X-Forwarded-For is believed and each client gets its own redeem
-      # rate-limit bucket. Keep this in step with the subnet.
-      GOMEM_TRUSTED_PROXIES: "172.30.42.0/24"
+      # rate-limit bucket. Trust that one address, not the subnet: the
+      # subnet also holds the Docker gateway, which every client arriving
+      # through docker-proxy appears as. Keep this in step with Caddy's
+      # ipv4_address.
+      GOMEM_TRUSTED_PROXIES: "172.30.42.10/32"
     networks:
       - team
     volumes:
@@ -42,7 +45,8 @@ services:
     environment:
       TEAM_DOMAIN: ${TEAM_DOMAIN:?set TEAM_DOMAIN to the public host name}
     networks:
-      - team
+      team:
+        ipv4_address: 172.30.42.10
     volumes:
       - ./Caddyfile.team:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
