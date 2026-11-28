@@ -18,7 +18,8 @@ import (
 // TargetSchemaVersion is the schema version a current binary migrates to.
 // v13 adds the tenant, scope, principal and validity model and is one-way:
 // there is no v13 to v12 path and none will be written. v14 adds the change
-// feed sequence RM-9 orders the feed by. v15 adds the OSS team mode tables.
+// feed sequence RM-9 orders the feed by. v15 adds the OSS team mode tables,
+// v16 records the engine and v17 adds the kb_doc document table.
 const TargetSchemaVersion = migrations.TargetVersion
 
 // InitializeSchema creates all required tables and indexes
@@ -362,6 +363,8 @@ func (s *SurrealDBStorage) applyMigration(ctx context.Context, version int) erro
 		migration = migrations.NewV15TeamMode(s.db)
 	case 16:
 		migration = migrations.NewV16EngineVersion(s.db)
+	case 17:
+		migration = migrations.NewV17KBDoc(s.db)
 	default:
 		return fmt.Errorf("unknown migration version: %d", version)
 	}

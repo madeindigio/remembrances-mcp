@@ -485,6 +485,14 @@ func TestAdoptLegacyCopiesOnceAndLeavesTheOriginals(t *testing.T) {
 	if err := st.SaveFact(ctx, "eve", "colour", "red"); err != nil {
 		t.Fatal(err)
 	}
+	// A v17 document: its kb_doc row is adopted with its chunk.
+	if _, err := st.SaveKBDocument(ctx, storage.KBDocWrite{
+		Doc:        storage.KBDoc{FilePath: "notes/a.md", Tags: []string{"x"}, Content: "body"},
+		Chunks:     []string{"body"},
+		Embeddings: [][]float32{make([]float32, storage.EmbeddingDimension())},
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	// By default only the local user's memory is copied: eve's personal
 	// scope is private to her label.
@@ -499,7 +507,7 @@ func TestAdoptLegacyCopiesOnceAndLeavesTheOriginals(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AdoptLegacy: %v", err)
 	}
-	if copied["kv_memories"] != 2 {
+	if copied["kv_memories"] != 2 || copied["kb_doc"] != 1 || copied["knowledge_base"] != 1 {
 		t.Fatalf("copied = %v", copied)
 	}
 	again, err := svc.AdoptLegacy(ctx, false)
@@ -548,6 +556,10 @@ func TestAdoptLegacyCopiesOnceAndLeavesTheOriginals(t *testing.T) {
 	got, err := st.GetFact(principal.NewContext(ctx, m.Principal()), "", "pet")
 	if err != nil || got != "cat" {
 		t.Fatalf("member reads %v, %v; want cat", got, err)
+	}
+	doc, err := st.GetKBDocument(principal.NewContext(ctx, m.Principal()), "notes/a.md")
+	if err != nil || doc == nil || len(doc.Tags) != 1 || doc.Tags[0] != "x" {
+		t.Fatalf("member reads the adopted kb document as %+v, %v", doc, err)
 	}
 }
 

@@ -127,9 +127,13 @@ type KBListQuery struct {
 
 // KBMetadataPatch is a partial metadata update; nil fields are unchanged.
 type KBMetadataPatch struct {
-	Title        *string
-	Tags         *[]string // normalised
-	Aliases      *[]string
+	Title   *string
+	Tags    *[]string // normalised
+	Aliases *[]string
+	// Slugs replaces the stored slugs (kbmeta.Slugs(path, aliases)); when
+	// nil and Aliases is set, storage recomputes them with its minimal slug
+	// rule. Callers changing Aliases should pass it.
+	Slugs        *[]string
 	Status       *string
 	SupersededBy *string
 	ValidUntil   **time.Time // pointer to nil clears
