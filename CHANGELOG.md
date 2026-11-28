@@ -1,5 +1,23 @@
 # Changelog
 
+## [v2.5.1](https://github.com/madeindigio/remembrances-mcp/compare/v2.5.0...v2.5.1) (2026-11-28)
+
+v2.5.1 is the first published release of the v2.5 line; v2.5.0 was tagged but
+not released. Read the v2.5.0 notes below as well.
+
+### Fixes
+
+* **embedded:** embedded builds open memory and plain-path datastores again
+  - the Rust SurrealDB library has no SONAME, so the SurrealDB loader mapped a
+    second copy of it next to the one the embedded loader had already loaded
+    with RTLD_GLOBAL. The copies interposed each other's symbols, and every
+    embedded build failed with "invalid database handle". The loader now
+    reuses the exact copy that is already mapped
+* **build:** shared-libs variant builds report their version, commit and
+  variant instead of "dev"
+* **build:** `scripts/release-cross.sh` mounts `${HOME}/www/MCP/Remembrances`
+  instead of the literal `~/...` path that docker refused
+
 ## [v2.5.0](https://github.com/madeindigio/remembrances-mcp/compare/v2.3.2...v2.5.0) (2026-11-28)
 
 ### Breaking changes
