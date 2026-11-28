@@ -90,7 +90,7 @@ func runMigrate(ctx context.Context, args []string) int {
 	pass := fs.String("surrealdb-pass", "root", "remote SurrealDB password")
 	namespace := fs.String("surrealdb-namespace", "test", "SurrealDB namespace")
 	database := fs.String("surrealdb-database", "test", "SurrealDB database")
-	dimension := fs.Int("embedding-dimension", storage.DefaultEmbeddingDimension, "embedding vector width for the schema")
+	dimension := fs.Int("embedding-dimension", 0, "embedding vector width for the schema (default: the width the store was built at, 768 for a new store)")
 	backup := fs.String("backup", "", "write a backup here before migrating")
 	noBackup := fs.Bool("no-backup", false, "migrate without a backup (v13 is one-way)")
 	dryRun := fs.Bool("dry-run", false, "report what v13 would do and write nothing")
@@ -114,8 +114,6 @@ func runMigrate(ctx context.Context, args []string) int {
 		return 2
 	}
 
-	storage.SetEmbeddingDimension(*dimension)
-
 	st := storage.NewSurrealDBStorage(&storage.ConnectionConfig{
 		URL:             *url,
 		Username:        *user,
@@ -131,6 +129,10 @@ func runMigrate(ctx context.Context, args []string) int {
 		return 1
 	}
 	defer func() { _ = st.Close() }()
+	if _, err := adoptStoreDimension(ctx, st, *dimension); err != nil {
+		fmt.Fprintf(os.Stderr, "migration refused: %v\n", err)
+		return 1
+	}
 
 	if *dryRun {
 		report, err := st.V13DryRun(ctx)

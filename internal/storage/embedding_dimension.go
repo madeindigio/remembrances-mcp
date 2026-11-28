@@ -1,6 +1,10 @@
 package storage
 
 import (
+	"log/slog"
+	"sync"
+	"sync/atomic"
+
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
 )
 
@@ -12,9 +16,9 @@ const DefaultEmbeddingDimension = migrations.DefaultEmbeddingDimension
 // indexes and array<float, N> field types) and by embedding normalisation.
 // Values below 1 are ignored so a zero-valued configuration keeps the default.
 //
-// Call it before InitializeSchema. Changing the dimension of a populated
-// datastore requires re-embedding: SurrealDB 3.x reads array<float, N> as
-// exactly N elements, so vectors written at the old width no longer coerce.
+// Call it before InitializeSchema, which refuses a store built at another
+// width (ErrEmbeddingDimensionMismatch). Changing the width of a populated
+// store is `remembrances-mcp reembed`.
 func SetEmbeddingDimension(dim int) {
 	migrations.SetEmbeddingDimension(dim)
 }
@@ -25,13 +29,36 @@ func EmbeddingDimension() int {
 	return migrations.EmbeddingDimension()
 }
 
+var (
+	widthMismatches   atomic.Int64
+	widthMismatchOnce sync.Once
+)
+
+// EmbeddingWidthMismatches returns how many vectors this process handed to
+// the storage layer at a width other than the configured one.
+func EmbeddingWidthMismatches() int64 {
+	return widthMismatches.Load()
+}
+
 // normalizeEmbedding pads with zeros or truncates so the vector always matches
 // the configured dimension, and converts to []float64 for SurrealDB's JSON
-// numeric handling. Under SurrealDB 3.x array<float, N> means exactly N
-// elements, so this is a correctness requirement rather than a convenience: a
-// vector of the wrong width is rejected at write time.
+// numeric handling. SurrealDB reads array<float, N> as exactly N elements,
+// so a vector of another width would be rejected at write time.
+//
+// A width mismatch means the embedder and the configured dimension disagree
+// (startup sets the dimension from the embedder, so this is an override that
+// does not match the model). It is counted and logged once per process, with
+// numbers only. An empty vector is "no embedding", not a mismatch.
 func normalizeEmbedding(embedding []float32) []float64 {
 	dim := EmbeddingDimension()
+	if n := len(embedding); n != 0 && n != dim {
+		widthMismatches.Add(1)
+		widthMismatchOnce.Do(func() {
+			slog.Warn("an embedding does not have the configured width; it is padded or truncated and searches over it are degraded",
+				"code", CodeEmbeddingWidthMismatch, "got", n, "want", dim,
+				"hint", "the embedding model and the configured embedding dimension disagree")
+		})
+	}
 	out := make([]float64, dim)
 	for i := 0; i < dim && i < len(embedding); i++ {
 		out[i] = float64(embedding[i])

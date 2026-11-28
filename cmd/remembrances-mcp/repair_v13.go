@@ -63,7 +63,7 @@ func runRepairV13(ctx context.Context, args []string, stdin io.Reader, out, errO
 	pass := fs.String("surrealdb-pass", "root", "remote SurrealDB password")
 	namespace := fs.String("surrealdb-namespace", "test", "SurrealDB namespace")
 	database := fs.String("surrealdb-database", "test", "SurrealDB database")
-	dimension := fs.Int("embedding-dimension", storage.DefaultEmbeddingDimension, "embedding vector width for the schema")
+	dimension := fs.Int("embedding-dimension", 0, "embedding vector width for rebuilt indexes (default: the width the store was built at)")
 	dryRun := fs.Bool("dry-run", false, "print what would be repaired and write nothing")
 	yes := fs.Bool("yes", false, "run without asking for confirmation")
 	verbose := fs.Bool("verbose", false, "print the full error on failure (it can name legacy labels, orgs and records)")
@@ -91,8 +91,6 @@ func runRepairV13(ctx context.Context, args []string, stdin io.Reader, out, errO
 			return repairExitFailed
 		}
 	}
-	storage.SetEmbeddingDimension(*dimension)
-
 	st := storage.NewSurrealDBStorage(&storage.ConnectionConfig{
 		URL:             *url,
 		Username:        *user,
@@ -123,6 +121,18 @@ func runRepairV13(ctx context.Context, args []string, stdin io.Reader, out, errO
 		return repairExitFailed
 	}
 	defer func() { _ = st.Close() }()
+
+	// Indexes the repair rebuilds are rendered at the store's own width.
+	if _, err := adoptStoreDimension(ctx, st, *dimension); err != nil {
+		reportFailure(errOut, *verbose, storage.CodeEmbeddingDimensionMismatch, err)
+		return repairExitFailed
+	}
+	if *dimension > 0 {
+		if err := st.CheckEmbeddingDimension(ctx); err != nil {
+			reportFailure(errOut, *verbose, storage.CodeEmbeddingDimensionMismatch, err)
+			return repairExitFailed
+		}
+	}
 
 	version, err := st.SchemaVersion(ctx)
 	if err != nil {
