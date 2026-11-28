@@ -23,9 +23,19 @@ const piecesQuery = "storage room access code quokka marmalade zeppelin"
 // it outranks the long memory (see topVectorResult).
 const piecesDistractor = "The storage room is on the second floor, next to the printer."
 
+// piecesEmbedder is the bag embedder behind the full-text wrapper, with
+// pieces small enough for a bag of words: the fake has no attention, so one
+// sentence in an 800-byte piece is still diluted where a real model is not
+// (gguf_pieces_integration_test.go measures the real model at 800).
+func piecesEmbedder() embedder.Embedder {
+	e := embedder.NewFullTextEmbedder(bagEmbedder{}, 4000)
+	embedder.ConfigurePieces(e, 200, 30)
+	return e
+}
+
 func TestPiecesToolsFindTheTailFactAheadOfADistractor(t *testing.T) {
 	env := newKBToolEnv(t, false)
-	emb := embedder.NewFullTextEmbedder(bagEmbedder{}, 4000)
+	emb := piecesEmbedder()
 	tm := NewToolManager(env.st, emb, "")
 	ctx := asP(env.alice)
 
@@ -75,7 +85,7 @@ func TestPiecesToolsFindTheTailFactAheadOfADistractor(t *testing.T) {
 
 func TestPiecesSaveEventFindsTheTailFact(t *testing.T) {
 	env := newKBToolEnv(t, false)
-	tm := NewToolManager(env.st, embedder.NewFullTextEmbedder(bagEmbedder{}, 4000), "")
+	tm := NewToolManager(env.st, piecesEmbedder(), "")
 	ctx := asP(env.alice)
 
 	for _, c := range []string{piecesDistractor, fullTextLongMemory()} {
