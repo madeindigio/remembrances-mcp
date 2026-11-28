@@ -164,6 +164,12 @@ func (s *SurrealDBStorage) PlanReembed(ctx context.Context, dim, pieceSize int) 
 	return migrations.PlanReembed(ctx, s, dim, pieceSize)
 }
 
+// PlanReembedCounted is PlanReembed counting rows cut at another piece size
+// as pending (migrations.PlanReembedCounted). It reads only.
+func (s *SurrealDBStorage) PlanReembedCounted(ctx context.Context, dim, pieceSize int, count migrations.PieceCountFunc) (*migrations.ReembedPlan, error) {
+	return migrations.PlanReembedCounted(ctx, s, dim, pieceSize, count)
+}
+
 // Reembed brings every vector table to opts.Dimension (see
 // migrations.Reembed). It is operator-run (`remembrances-mcp reembed`);
 // startup never calls it.

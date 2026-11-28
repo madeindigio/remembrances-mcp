@@ -39,6 +39,13 @@ type ReembedFunc func(ctx context.Context, table string, texts []string) ([][]fl
 // table (vector_memories or events), nil when the text fits one piece.
 type ReembedPiecesFunc func(ctx context.Context, table, text string) ([][]float32, error)
 
+// PieceCountFunc returns how many pieces the pieces pass would cut text
+// into (0 when it fits one piece), without embedding anything. With it, a
+// row whose stored piece count differs from the current cut (the piece size
+// changed) is rebuilt; without it, a row with any piece at the target width
+// counts as done.
+type PieceCountFunc func(table, text string) int
+
 // ReembedOptions configures Reembed.
 type ReembedOptions struct {
 	// Dimension is the target width. Required.
@@ -53,6 +60,9 @@ type ReembedOptions struct {
 	// them. Either unset skips the pass.
 	Pieces    ReembedPiecesFunc
 	PieceSize int
+	// PieceCount, when set, makes the pieces pass rebuild rows cut at
+	// another piece size (see PieceCountFunc).
+	PieceCount PieceCountFunc
 }
 
 // PieceTables are the tables whose long rows carry search pieces: the
@@ -123,6 +133,11 @@ type ReembedReport struct {
 	TablesRebuilt int
 	// Pieced is, per table, how many rows got search pieces.
 	Pieced map[string]int
+	// SkippedEmpty is, per table, how many rows have no text to embed (the
+	// model refuses an empty text). They get a zero vector at the target
+	// width, so they are not pending and the index can be defined; a zero
+	// vector carries no meaning, as the empty text.
+	SkippedEmpty map[string]int
 }
 
 // reembedSource says where a table's text lives and how to compose the text
@@ -179,6 +194,13 @@ func pendingWhere(mode string) string {
 // PlanReembed reports, per vector table, what Reembed would do at dim. It
 // reads only. pieceSize > 0 also plans the pieces pass at that size.
 func PlanReembed(ctx context.Context, exec Executor, dim, pieceSize int) (*ReembedPlan, error) {
+	return PlanReembedCounted(ctx, exec, dim, pieceSize, nil)
+}
+
+// PlanReembedCounted is PlanReembed with the pieces pass counting rows whose
+// stored piece count differs from count's cut as pending (nil: any piece at
+// dim is done), as Reembed does with ReembedOptions.PieceCount.
+func PlanReembedCounted(ctx context.Context, exec Executor, dim, pieceSize int, count PieceCountFunc) (*ReembedPlan, error) {
 	if dim < 1 {
 		return nil, fmt.Errorf("reembed: invalid dimension %d", dim)
 	}
@@ -218,7 +240,7 @@ func PlanReembed(ctx context.Context, exec Executor, dim, pieceSize int) (*Reemb
 	if pieceSize > 0 {
 		plan.PieceSize = pieceSize
 		for _, table := range PieceTables {
-			pp, err := planPieces(ctx, exec, table, dim, pieceSize, plan)
+			pp, err := planPieces(ctx, exec, table, dim, pieceSize, count)
 			if err != nil {
 				return nil, err
 			}
@@ -279,7 +301,8 @@ func Reembed(ctx context.Context, exec Executor, opts ReembedOptions) (*ReembedR
 	if err != nil {
 		return nil, err
 	}
-	report := &ReembedReport{Reembedded: map[string]int{}, Cleared: map[string]int{}, Pieced: map[string]int{}}
+	report := &ReembedReport{Reembedded: map[string]int{}, Cleared: map[string]int{}, Pieced: map[string]int{},
+		SkippedEmpty: map[string]int{}}
 	level := CompatibilityLevel(ctx, exec)
 	codeWork := false
 	for _, tp := range plan.Tables {
@@ -327,8 +350,11 @@ func Reembed(ctx context.Context, exec Executor, opts ReembedOptions) (*ReembedR
 					return report, fmt.Errorf("reembed %s: drop piece vectors: %w", tp.Table, err)
 				}
 			}
-			n, err := reembedRows(ctx, exec, opts.Embed, tp.Table, src, dim, batch)
+			n, skipped, err := reembedRows(ctx, exec, opts.Embed, tp.Table, src, dim, batch)
 			report.Reembedded[tp.Table] = n
+			if skipped > 0 {
+				report.SkippedEmpty[tp.Table] = skipped
+			}
 			if err != nil {
 				return report, err
 			}
@@ -345,7 +371,8 @@ func Reembed(ctx context.Context, exec Executor, opts ReembedOptions) (*ReembedR
 		}
 		report.TablesRebuilt++
 		slog.Info("reembed: table done", "table", tp.Table, "mode", src.mode,
-			"reembedded", report.Reembedded[tp.Table], "cleared", report.Cleared[tp.Table])
+			"reembedded", report.Reembedded[tp.Table], "cleared", report.Cleared[tp.Table],
+			"skipped_empty", report.SkippedEmpty[tp.Table])
 	}
 	if codeWork {
 		n, err := countRows(ctx, exec, "code_files", "file_hash != ''", dim)
@@ -362,7 +389,7 @@ func Reembed(ctx context.Context, exec Executor, opts ReembedOptions) (*ReembedR
 	}
 	if pieceSize > 0 {
 		for _, table := range PieceTables {
-			n, err := buildPieces(ctx, exec, opts.Pieces, table, dim, pieceSize, batch)
+			n, err := buildPieces(ctx, exec, opts.Pieces, opts.PieceCount, table, dim, pieceSize, batch)
 			report.Pieced[table] = n
 			if err != nil {
 				return report, err
@@ -382,13 +409,10 @@ const eventPiecesStale = EventPieceField + " != NONE AND array::len(" + EventPie
 // not picked up here; saving it again rebuilds its pieces.
 const longLive = "valid_to = NONE AND string::len(content) > $size"
 
-// planPieces counts what the pieces pass would do to table. It reuses the
-// plan's view of the piece table: when vector_pieces is not defined (a store
-// below v18) nothing can be built.
-func planPieces(ctx context.Context, exec Executor, table string, dim, size int, plan *ReembedPlan) (ReembedPiecesPlan, error) {
+// planPieces counts what the pieces pass would do to table.
+func planPieces(ctx context.Context, exec Executor, table string, dim, size int, count PieceCountFunc) (ReembedPiecesPlan, error) {
 	pp := ReembedPiecesPlan{Table: table}
-	params := map[string]interface{}{"dim": dim, "size": size}
-	long, err := countLive(ctx, exec, table, longLive, params)
+	long, err := countLive(ctx, exec, table, longLive, map[string]interface{}{"dim": dim, "size": size})
 	if err != nil {
 		return pp, err
 	}
@@ -396,17 +420,14 @@ func planPieces(ctx context.Context, exec Executor, table string, dim, size int,
 	if long == 0 {
 		return pp, nil
 	}
-	switch table {
-	case "events":
-		pp.Pending, err = countLive(ctx, exec, table, longLive+" AND ("+EventPieceField+" = NONE OR array::len("+EventPieceField+"[0] ?? []) != $dim)", params)
-		return pp, err
-	default:
-		err = pendingMemories(ctx, exec, dim, size, 256, func(string, string) error {
-			pp.Pending++
-			return nil
-		})
-		return pp, err
+	visit := func(string, string) error {
+		pp.Pending++
+		return nil
 	}
+	if table == "events" {
+		return pp, pendingEvents(ctx, exec, dim, size, 256, count, visit)
+	}
+	return pp, pendingMemories(ctx, exec, dim, size, 256, count, visit)
 }
 
 func countLive(ctx context.Context, exec Executor, table, where string, params map[string]interface{}) (int, error) {
@@ -424,8 +445,9 @@ func countLive(ctx context.Context, exec Executor, table, where string, params m
 }
 
 // pendingMemories calls visit, in id order, for every live memory longer
-// than size characters that has no live piece at dim.
-func pendingMemories(ctx context.Context, exec Executor, dim, size, batch int, visit func(id, content string) error) error {
+// than size characters that has no live piece at dim or, with count, whose
+// stored piece count differs from count's cut.
+func pendingMemories(ctx context.Context, exec Executor, dim, size, batch int, count PieceCountFunc, visit func(id, content string) error) error {
 	after := ""
 	for {
 		if err := ctx.Err(); err != nil {
@@ -453,24 +475,89 @@ func pendingMemories(ctx context.Context, exec Executor, dim, size, batch int, v
 			return fmt.Errorf("reembed pieces: %w", ErrReembedNoProgress)
 		}
 		have, err := exec.Query(ctx, fmt.Sprintf(
-			"SELECT <string> memory AS memory FROM %s WHERE valid_to = NONE AND array::len(embedding) = $dim AND memory IN $ids.map(|$s| type::record($s)) ORDER BY memory;",
+			"SELECT <string> memory AS memory, piece_count FROM %s WHERE valid_to = NONE AND array::len(embedding) = $dim AND memory IN $ids.map(|$s| type::record($s)) ORDER BY memory;",
 			VectorPiecesTable), map[string]interface{}{"dim": dim, "ids": ids})
 		if err != nil && !isMissingTableError(err) {
 			return fmt.Errorf("reembed pieces: read pieces: %w", err)
 		}
-		done := make(map[string]bool, len(have))
+		stored := make(map[string]int, len(have))
 		for _, h := range have {
-			done[stringOf(h["memory"])] = true
+			n, _ := toInt(h["piece_count"])
+			stored[stringOf(h["memory"])] = n
 		}
 		for i, r := range rows {
-			if done[ids[i]] {
+			content := stringOf(r["content"])
+			if n, ok := stored[ids[i]]; ok && !pieceCountStale(count, "vector_memories", content, n) {
 				continue
 			}
-			if err := visit(ids[i], stringOf(r["content"])); err != nil {
+			if err := visit(ids[i], content); err != nil {
 				return err
 			}
 		}
 		after = ids[len(ids)-1]
+	}
+}
+
+// pieceCountStale reports whether a row stored with n pieces at the target
+// width must be rebuilt: count's cut gives another number of pieces. A text
+// the cut no longer splits keeps its pieces (they still cover the whole
+// text, and the write would find nothing to replace them with).
+func pieceCountStale(count PieceCountFunc, table, content string, n int) bool {
+	if count == nil {
+		return false
+	}
+	want := count(table, content)
+	return want > 0 && want != n
+}
+
+// pendingEvents calls visit, in id order, for every live event longer than
+// size characters whose piece vectors are missing or not at dim or, with
+// count, whose number of pieces differs from count's cut.
+func pendingEvents(ctx context.Context, exec Executor, dim, size, batch int, count PieceCountFunc, visit func(id, content string) error) error {
+	stale := EventPieceField + " = NONE OR array::len(" + EventPieceField + "[0] ?? []) != $dim"
+	where := longLive + " AND (" + stale + ")"
+	if count != nil {
+		// Rows with pieces at dim are read too: their count is checked here.
+		where = longLive
+	}
+	after := ""
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		w := where
+		params := map[string]interface{}{"size": size, "dim": dim}
+		if after != "" {
+			w += " AND id > type::record($after)"
+			params["after"] = after
+		}
+		rows, err := exec.Query(ctx, fmt.Sprintf(
+			"SELECT <string> id AS id, content, (%s) AS stale, array::len(%s ?? []) AS pieces FROM events WHERE %s ORDER BY id LIMIT %d;",
+			stale, EventPieceField, w, batch), params)
+		if err != nil {
+			return fmt.Errorf("reembed pieces events: read: %w", err)
+		}
+		if len(rows) == 0 {
+			return nil
+		}
+		last := ""
+		for _, r := range rows {
+			last = stringOf(idOf(r))
+			content := stringOf(r["content"])
+			if st, _ := r["stale"].(bool); !st {
+				n, _ := toInt(r["pieces"])
+				if !pieceCountStale(count, "events", content, n) {
+					continue
+				}
+			}
+			if err := visit(last, content); err != nil {
+				return err
+			}
+		}
+		if last == after {
+			return fmt.Errorf("reembed pieces events: %w", ErrReembedNoProgress)
+		}
+		after = last
 	}
 }
 
@@ -497,7 +584,7 @@ COMMIT TRANSACTION;`
 
 // buildPieces gives every pending long row of table its search pieces. It is
 // resumable: a row that has pieces at dim is not pending any more.
-func buildPieces(ctx context.Context, exec Executor, pieces ReembedPiecesFunc, table string, dim, size, batch int) (int, error) {
+func buildPieces(ctx context.Context, exec Executor, pieces ReembedPiecesFunc, count PieceCountFunc, table string, dim, size, batch int) (int, error) {
 	done := 0
 	write := func(id, content string) error {
 		vecs, err := pieces(ctx, table, content)
@@ -537,40 +624,10 @@ func buildPieces(ctx context.Context, exec Executor, pieces ReembedPiecesFunc, t
 		return nil
 	}
 
-	if table != "events" {
-		return done, pendingMemories(ctx, exec, dim, size, batch, write)
+	if table == "events" {
+		return done, pendingEvents(ctx, exec, dim, size, batch, count, write)
 	}
-	after := ""
-	for {
-		if err := ctx.Err(); err != nil {
-			return done, err
-		}
-		where := longLive + " AND (" + EventPieceField + " = NONE OR array::len(" + EventPieceField + "[0] ?? []) != $dim)"
-		params := map[string]interface{}{"size": size, "dim": dim}
-		if after != "" {
-			where += " AND id > type::record($after)"
-			params["after"] = after
-		}
-		rows, err := exec.Query(ctx, fmt.Sprintf(
-			"SELECT <string> id AS id, content FROM events WHERE %s ORDER BY id LIMIT %d;", where, batch), params)
-		if err != nil {
-			return done, fmt.Errorf("reembed pieces %s: read: %w", table, err)
-		}
-		if len(rows) == 0 {
-			return done, nil
-		}
-		last := ""
-		for _, r := range rows {
-			last = stringOf(idOf(r))
-			if err := write(last, stringOf(r["content"])); err != nil {
-				return done, err
-			}
-		}
-		if last == after {
-			return done, fmt.Errorf("reembed pieces %s: %w", table, ErrReembedNoProgress)
-		}
-		after = last
-	}
+	return done, pendingMemories(ctx, exec, dim, size, batch, count, write)
 }
 
 func vectorIndexFor(table string) struct{ Table, Index, Field string } {
@@ -584,16 +641,24 @@ func vectorIndexFor(table string) struct{ Table, Index, Field string } {
 
 // reembedRows re-embeds the rows of table whose vector is not at dim, in id
 // order, batch rows at a time. Rows written drop out of the pending filter;
-// the id cursor guards against a row that does not.
-func reembedRows(ctx context.Context, exec Executor, embed ReembedFunc, table string, src reembedSource, dim, batch int) (int, error) {
+// the id cursor guards against a row that does not. A row without text (the
+// model refuses an empty text) is not embedded: it gets a zero vector at dim
+// and is counted in skipped.
+func reembedRows(ctx context.Context, exec Executor, embed ReembedFunc, table string, src reembedSource, dim, batch int) (done, skipped int, err error) {
 	if embed == nil {
-		return 0, fmt.Errorf("reembed %s: no embedder", table)
+		return 0, 0, fmt.Errorf("reembed %s: no embedder", table)
 	}
-	done := 0
+	write := func(id string, f []float64) error {
+		if _, err := exec.Query(ctx, "UPDATE type::record($id) SET embedding = $embedding RETURN NONE;",
+			map[string]interface{}{"id": id, "embedding": f}); err != nil {
+			return fmt.Errorf("reembed %s: write: %w", table, err)
+		}
+		return nil
+	}
 	after := ""
 	for {
 		if err := ctx.Err(); err != nil {
-			return done, err
+			return done, skipped, err
 		}
 		where := pendingWhere(src.mode)
 		params := map[string]interface{}{"dim": dim}
@@ -605,42 +670,57 @@ func reembedRows(ctx context.Context, exec Executor, embed ReembedFunc, table st
 			"SELECT <string> id AS id, %s FROM %s WHERE %s ORDER BY id LIMIT %d;",
 			src.columns, table, where, batch), params)
 		if err != nil {
-			return done, fmt.Errorf("reembed %s: read: %w", table, err)
+			return done, skipped, fmt.Errorf("reembed %s: read: %w", table, err)
 		}
 		if len(rows) == 0 {
-			return done, nil
+			return done, skipped, nil
 		}
-		ids := make([]string, len(rows))
-		texts := make([]string, len(rows))
-		for i, r := range rows {
-			ids[i] = stringOf(idOf(r))
-			texts[i] = src.text(r)
-		}
-		if ids[len(ids)-1] == after {
-			return done, fmt.Errorf("reembed %s: %w", table, ErrReembedNoProgress)
-		}
-		vecs, err := embed(ctx, table, texts)
-		if err != nil {
-			return done, fmt.Errorf("reembed %s: %w: %v", table, ErrReembedEmbedFailed, err)
-		}
-		if len(vecs) != len(texts) {
-			return done, fmt.Errorf("reembed %s: %w: %d vectors for %d texts", table, ErrReembedEmbedFailed, len(vecs), len(texts))
-		}
-		for i, v := range vecs {
-			if len(v) != dim {
-				return done, fmt.Errorf("reembed %s: %w: the embedder returned %d values, the target is %d", table, ErrReembedWidth, len(v), dim)
+		var ids, texts, emptyIDs []string
+		for _, r := range rows {
+			id := stringOf(idOf(r))
+			if text := src.text(r); strings.TrimSpace(text) != "" {
+				ids = append(ids, id)
+				texts = append(texts, text)
+			} else {
+				emptyIDs = append(emptyIDs, id)
 			}
-			f := make([]float64, dim)
-			for j, x := range v {
-				f[j] = float64(x)
-			}
-			if _, err := exec.Query(ctx, "UPDATE type::record($id) SET embedding = $embedding RETURN NONE;",
-				map[string]interface{}{"id": ids[i], "embedding": f}); err != nil {
-				return done, fmt.Errorf("reembed %s: write: %w", table, err)
-			}
-			done++
 		}
-		after = ids[len(ids)-1]
+		last := stringOf(idOf(rows[len(rows)-1]))
+		if last == after {
+			return done, skipped, fmt.Errorf("reembed %s: %w", table, ErrReembedNoProgress)
+		}
+		if len(emptyIDs) > 0 {
+			zero := make([]float64, dim)
+			for _, id := range emptyIDs {
+				if err := write(id, zero); err != nil {
+					return done, skipped, err
+				}
+				skipped++
+			}
+		}
+		if len(texts) > 0 {
+			vecs, err := embed(ctx, table, texts)
+			if err != nil {
+				return done, skipped, fmt.Errorf("reembed %s: %w: %v", table, ErrReembedEmbedFailed, err)
+			}
+			if len(vecs) != len(texts) {
+				return done, skipped, fmt.Errorf("reembed %s: %w: %d vectors for %d texts", table, ErrReembedEmbedFailed, len(vecs), len(texts))
+			}
+			for i, v := range vecs {
+				if len(v) != dim {
+					return done, skipped, fmt.Errorf("reembed %s: %w: the embedder returned %d values, the target is %d", table, ErrReembedWidth, len(v), dim)
+				}
+				f := make([]float64, dim)
+				for j, x := range v {
+					f[j] = float64(x)
+				}
+				if err := write(ids[i], f); err != nil {
+					return done, skipped, err
+				}
+				done++
+			}
+		}
+		after = last
 	}
 }
 

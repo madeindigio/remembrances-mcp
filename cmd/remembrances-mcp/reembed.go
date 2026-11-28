@@ -39,7 +39,10 @@ Per vector table it drops the HNSW index, re-embeds every row from the text
 the store keeps (memories, events and knowledge base chunks), then defines
 the index at the new width. Long memories and events also get their search
 pieces (one vector per piece, so a search finds them by their best-matching
-piece); this runs at the same width too, for memories stored before v18. Code embeddings are not kept as text: they are
+piece); this runs at the same width too, for memories stored before v18,
+and rebuilds the pieces of rows cut at another --chunk-size. Rows without
+text (the model refuses an empty text) are skipped and counted; they hold
+a zero vector. Code embeddings are not kept as text: they are
 cleared and the indexed files are marked changed, so re-index each code
 project (code_index_project) afterwards.
 
@@ -162,7 +165,8 @@ func reembedStore(ctx context.Context, st *storage.SurrealDBStorage, emb, codeEm
 	storage.SetEmbeddingDimension(dim)
 
 	pieceSize := embedder.PieceSizeOf(emb)
-	plan, err := st.PlanReembed(ctx, dim, pieceSize)
+	pieceCount := reembedPieceCountFunc(emb)
+	plan, err := st.PlanReembedCounted(ctx, dim, pieceSize, pieceCount)
 	if err != nil {
 		reembedFailure(errOut, o.Verbose, "plan-failed", err)
 		return repairExitFailed
@@ -193,8 +197,9 @@ func reembedStore(ctx context.Context, st *storage.SurrealDBStorage, emb, codeEm
 		Dimension: dim,
 		BatchSize: o.BatchSize,
 		Embed:     reembedFunc(emb),
-		Pieces:    reembedPiecesFunc(emb),
-		PieceSize: pieceSize,
+		Pieces:     reembedPiecesFunc(emb),
+		PieceSize:  pieceSize,
+		PieceCount: pieceCount,
 	})
 	if err != nil {
 		printReembedReport(out, report)
@@ -244,6 +249,14 @@ func reembedFunc(emb embedder.Embedder) migrations.ReembedFunc {
 func reembedPiecesFunc(emb embedder.Embedder) migrations.ReembedPiecesFunc {
 	return func(ctx context.Context, table, text string) ([][]float32, error) {
 		return embedder.EmbedPieces(ctx, emb, text, table != "events")
+	}
+}
+
+// reembedPieceCountFunc counts the pieces the write paths would cut a text
+// into, so rows cut at another --chunk-size are rebuilt.
+func reembedPieceCountFunc(emb embedder.Embedder) migrations.PieceCountFunc {
+	return func(_ string, text string) int {
+		return embedder.PieceCountOf(emb, text)
 	}
 }
 
@@ -299,6 +312,13 @@ func printReembedReport(w io.Writer, r *migrations.ReembedReport) {
 	}
 	fmt.Fprintf(w, "Re-embedded %d rows, cleared %d code or derived vectors, marked %d code files for re-indexing, rebuilt %d indexes, built pieces for %d long rows.\n",
 		re, cl, r.CodeFilesReset, r.TablesRebuilt, pc)
+	sk := 0
+	for _, n := range r.SkippedEmpty {
+		sk += n
+	}
+	if sk > 0 {
+		fmt.Fprintf(w, "Skipped %d rows without text (reason: empty-text); they hold a zero vector and match no search.\n", sk)
+	}
 }
 
 // reembedFailure prints a fixed failure code and, only with --verbose, the

@@ -372,7 +372,8 @@ type PieceEmbedder interface {
 // SetPieceSize sets the piece size and overlap EmbedPieces uses, in bytes.
 // Values below 1 (size) or 0 (overlap) keep the current setting. Pieces only
 // affect texts written afterwards; `remembrances-mcp reembed` rebuilds the
-// pieces of stored memories.
+// pieces of stored memories and events whose piece count differs from the
+// new cut (PieceCount).
 func (f *FullTextEmbedder) SetPieceSize(size, overlap int) {
 	if size >= minPieceChars {
 		f.pieceBytes = size
@@ -394,21 +395,7 @@ func (f *FullTextEmbedder) PieceSize() int { return f.pieceBytes }
 // split and averaged, never cut), so no part of the text is lost. Any piece
 // failing fails the call: a partial piece set is never returned.
 func (f *FullTextEmbedder) EmbedPieces(ctx context.Context, text string, asQuery bool) ([][]float32, error) {
-	size := f.pieceBytes
-	if size < minPieceChars {
-		size = DefaultPieceSize
-	}
-	if len(text) <= size {
-		return nil, nil
-	}
-	if limit, fits := f.pieceSize(text); !fits && limit > 0 && limit < size {
-		size = limit
-	}
-	overlap := f.pieceOverlap
-	if overlap >= size {
-		overlap = size / 4
-	}
-	pieces := ChunkText(text, size, overlap)
+	pieces, size := f.cutPieces(text)
 	if len(pieces) == 0 {
 		return nil, nil
 	}
@@ -442,6 +429,45 @@ func (f *FullTextEmbedder) EmbedPieces(ctx context.Context, text string, asQuery
 	}
 	slog.Debug("Embedded search pieces", "text_length", len(text), "pieces", len(vecs), "piece_size", size)
 	return vecs, nil
+}
+
+// cutPieces cuts text into the search pieces EmbedPieces embeds and returns
+// them with the piece size used; nil when the text fits one piece.
+func (f *FullTextEmbedder) cutPieces(text string) ([]string, int) {
+	size := f.pieceBytes
+	if size < minPieceChars {
+		size = DefaultPieceSize
+	}
+	if len(text) <= size {
+		return nil, size
+	}
+	if limit, fits := f.pieceSize(text); !fits && limit > 0 && limit < size {
+		size = limit
+	}
+	overlap := f.pieceOverlap
+	if overlap >= size {
+		overlap = size / 4
+	}
+	return ChunkText(text, size, overlap), size
+}
+
+// PieceCount returns how many search pieces EmbedPieces cuts text into, 0
+// when the text fits one piece. It embeds nothing.
+func (f *FullTextEmbedder) PieceCount(text string) int {
+	pieces, _ := f.cutPieces(text)
+	return len(pieces)
+}
+
+// PieceCountOf returns how many search pieces EmbedPieces(e, text) builds,
+// 0 when the text fits one piece.
+func PieceCountOf(e Embedder, text string) int {
+	if e == nil {
+		return 0
+	}
+	if pc, ok := e.(interface{ PieceCount(string) int }); ok {
+		return pc.PieceCount(text)
+	}
+	return NewFullTextEmbedder(e, 0).(*FullTextEmbedder).PieceCount(text)
 }
 
 // EmbedPieces returns the search-piece vectors of text through e: e's own

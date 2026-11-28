@@ -185,3 +185,22 @@ func TestFullTextEmbedder_ZeroMeanIsAnError(t *testing.T) {
 		t.Fatal("want an error for a zero mean vector")
 	}
 }
+
+// PieceCount matches the number of pieces EmbedPieces builds, so reembed
+// can tell a row cut at another piece size from one at the current cut.
+func TestPieceCountMatchesEmbedPieces(t *testing.T) {
+	text := longTextWithTailFact()
+	for _, size := range []int{0, 200, 400, 100000} {
+		fe := NewFullTextEmbedder(newWindowedBag(100000, "toomany"), 100000).(*FullTextEmbedder)
+		if size > 0 {
+			fe.SetPieceSize(size, 30)
+		}
+		pieces, err := fe.EmbedPieces(context.Background(), text, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := PieceCountOf(fe, text); got != len(pieces) {
+			t.Fatalf("size %d: PieceCount %d, EmbedPieces %d", size, got, len(pieces))
+		}
+	}
+}
