@@ -32,7 +32,7 @@ import (
 // issue)` captures exactly the secret.
 
 const teamUsage = `usage:
-  remembrances-mcp team init [--name NAME] [--token-file FILE] [--adopt-legacy]
+  remembrances-mcp team init [--name NAME] [--token-file FILE] [--adopt-legacy [--adopt-legacy-all-users]]
   remembrances-mcp team token issue [--label LABEL] [--expires 30d|RFC3339] [--token-file FILE]
   remembrances-mcp team token list [--json]
   remembrances-mcp team token revoke ID
@@ -304,7 +304,8 @@ func (cli *teamCLI) init(ctx context.Context, args []string) int {
 	fs := cli.flagSet("init")
 	name := fs.String("name", "team", "team name")
 	tokenFile := tokenFileFlag(fs)
-	adopt := fs.Bool("adopt-legacy", false, "copy (never move) the memory of the legacy single-user org into the team scope")
+	adopt := fs.Bool("adopt-legacy", false, "copy (never move) the local user's legacy memory (its personal and the unassigned scope) into the team scope")
+	adoptAll := fs.Bool("adopt-legacy-all-users", false, "with --adopt-legacy, also copy the personal memory of every other legacy user_id label, which every team member can then read")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -328,20 +329,41 @@ func (cli *teamCLI) init(ctx context.Context, args []string) int {
 		return code
 	}
 
+	if *adoptAll && !*adopt {
+		fmt.Fprintln(cli.stderr, "error: --adopt-legacy-all-users needs --adopt-legacy")
+		return 2
+	}
 	if *adopt {
-		return cli.adoptLegacy(ctx, client)
+		return cli.adoptLegacy(ctx, client, *adoptAll)
 	}
 	return 0
 }
 
-func (cli *teamCLI) adoptLegacy(ctx context.Context, client team.AdminClient) int {
-	plan, code := cli.do(ctx, client, team.AdminRequest{Op: team.OpAdoptPlan})
+func (cli *teamCLI) adoptLegacy(ctx context.Context, client team.AdminClient, allUsers bool) int {
+	plan, code := cli.do(ctx, client, team.AdminRequest{Op: team.OpAdoptPlan, AllUsers: allUsers})
 	if code != 0 {
 		return code
 	}
-	fmt.Fprintln(cli.stderr, "Copying the legacy memory into the team scope (the originals stay where they are):")
+	if allUsers {
+		fmt.Fprintln(cli.stderr, "Copying the memory of every legacy user into the team scope, where every member can read it (the originals stay where they are):")
+	} else {
+		fmt.Fprintln(cli.stderr, "Copying the local user's legacy memory into the team scope (the originals stay where they are):")
+	}
 	printCounts(cli.stderr, plan.Counts)
-	done, code := cli.do(ctx, client, team.AdminRequest{Op: team.OpAdoptRun})
+	if !allUsers {
+		all, code := cli.do(ctx, client, team.AdminRequest{Op: team.OpAdoptPlan, AllUsers: true})
+		if code != 0 {
+			return code
+		}
+		skipped := 0
+		for t, n := range all.Counts {
+			skipped += n - plan.Counts[t]
+		}
+		if skipped > 0 {
+			fmt.Fprintf(cli.stderr, "Left out: %d rows in the personal scopes of other legacy user_id labels. Add --adopt-legacy-all-users to copy them too.\n", skipped)
+		}
+	}
+	done, code := cli.do(ctx, client, team.AdminRequest{Op: team.OpAdoptRun, AllUsers: allUsers})
 	if code != 0 {
 		return code
 	}

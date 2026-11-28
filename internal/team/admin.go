@@ -45,6 +45,9 @@ type AdminRequest struct {
 	ID        string     `json:"id,omitempty"`
 	MaxUses   int        `json:"max_uses,omitempty"`
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	// AllUsers widens adopt.plan and adopt.run to every legacy user's
+	// personal scope; see Service.AdoptLegacy.
+	AllUsers bool `json:"all_users,omitempty"`
 }
 
 // AdminResponse is the answer to an AdminRequest. Error is empty on success.
@@ -116,9 +119,9 @@ func Dispatch(ctx context.Context, svc *Service, req AdminRequest) *AdminRespons
 	case OpInviteRevoke:
 		err = svc.RevokeInvite(ctx, req.ID)
 	case OpAdoptPlan:
-		resp.Counts, err = svc.AdoptLegacyPlan(ctx)
+		resp.Counts, err = svc.AdoptLegacyPlan(ctx, req.AllUsers)
 	case OpAdoptRun:
-		resp.Counts, err = svc.AdoptLegacy(ctx)
+		resp.Counts, err = svc.AdoptLegacy(ctx, req.AllUsers)
 	default:
 		err = fmt.Errorf("unknown admin operation %q", req.Op)
 	}

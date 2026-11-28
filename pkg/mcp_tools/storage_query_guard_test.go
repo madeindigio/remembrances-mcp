@@ -85,7 +85,7 @@ var rawQueryAllowlist = map[string]int{
 	// Its one read of memory tables is --adopt-legacy, which filters on the
 	// legacy org explicitly and is reachable only from the team CLI and the
 	// peer-uid-checked admin socket, never from a tool or a route.
-	"internal/team/service.go|team.Querier.Query": 16,
+	"internal/team/service.go|team.Querier.Query": 20,
 
 	// Developer diagnostics: separate binaries that open an engine of their
 	// own and query it directly. They hold no principal, serve no request

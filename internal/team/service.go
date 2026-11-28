@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/principal"
 )
@@ -399,10 +400,73 @@ func (s *Service) touch(ctx context.Context, tokenID string, stored *time.Time) 
 	}
 }
 
-// RevokeToken revokes a member token. Revoking an already revoked token is a
-// no-op; an unknown id is ErrNotFound.
+// RevokeToken revokes a member token, and with it everything the member
+// could still use to get back in: the invites the token created, and the
+// tokens redeemed from those invites, recursively. Without the cascade a
+// member about to be revoked could mint a long-lived invite and redeem it
+// for a fresh token afterwards. Revoking an already revoked token is a no-op;
+// an unknown id is ErrNotFound.
 func (s *Service) RevokeToken(ctx context.Context, tokenID string) error {
-	return s.revoke(ctx, "team_token", tokenID)
+	if err := s.revoke(ctx, "team_token", tokenID); err != nil {
+		return err
+	}
+	invites, tokens, err := s.revokeDescendants(ctx, tokenID)
+	if invites > 0 || tokens > 0 {
+		slog.Info("Team credentials revoked with their creator", "token_id", tokenID,
+			"invites", invites, "tokens", tokens)
+	}
+	return err
+}
+
+// revokeDescendants revokes the invites created by tokenID and the tokens
+// redeemed from them, then repeats for each of those tokens. The seen set
+// bounds the walk on any cycle.
+func (s *Service) revokeDescendants(ctx context.Context, tokenID string) (invites, tokens int, err error) {
+	seen := map[string]bool{tokenID: true}
+	queue := []string{tokenID}
+	for len(queue) > 0 {
+		creator := queue[0]
+		queue = queue[1:]
+		rows, qerr := s.db.Query(ctx,
+			`SELECT record::id(id) AS id FROM team_invite WHERE created_by = $creator;`,
+			map[string]interface{}{"creator": creator})
+		if qerr != nil {
+			return invites, tokens, fmt.Errorf("team: listing the invites of token %s: %w", creator, qerr)
+		}
+		for _, r := range rows {
+			inviteID := str(r["id"])
+			if inviteID == "" {
+				continue
+			}
+			if _, qerr := s.db.Query(ctx,
+				`UPDATE type::record($rec) SET revoked_at = time::now() WHERE revoked_at = NONE;`,
+				map[string]interface{}{"rec": "team_invite:" + inviteID}); qerr != nil {
+				return invites, tokens, fmt.Errorf("team: revoking invite %s: %w", inviteID, qerr)
+			}
+			invites++
+			redeemed, qerr := s.db.Query(ctx,
+				`SELECT record::id(id) AS id FROM team_token WHERE invite = type::record($invite);`,
+				map[string]interface{}{"invite": "team_invite:" + inviteID})
+			if qerr != nil {
+				return invites, tokens, fmt.Errorf("team: listing the tokens of invite %s: %w", inviteID, qerr)
+			}
+			for _, t := range redeemed {
+				id := str(t["id"])
+				if id == "" || seen[id] {
+					continue
+				}
+				seen[id] = true
+				if _, qerr := s.db.Query(ctx,
+					`UPDATE type::record($rec) SET revoked_at = time::now() WHERE revoked_at = NONE;`,
+					map[string]interface{}{"rec": "team_token:" + id}); qerr != nil {
+					return invites, tokens, fmt.Errorf("team: revoking token %s: %w", id, qerr)
+				}
+				tokens++
+				queue = append(queue, id)
+			}
+		}
+	}
+	return invites, tokens, nil
 }
 
 // RevokeInvite revokes an invite, so it can no longer be redeemed. Tokens
@@ -789,17 +853,37 @@ var AdoptTables = []string{"kv_memories", "vector_memories", "knowledge_base", "
 // what makes adoption idempotent: a row whose copy exists is skipped.
 const adoptKey = "type::record('%[1]s', 'adopt_' + <string>record::id(%[2]s))"
 
-// AdoptLegacyPlan counts, per table, the live rows of the legacy org that have
-// no team copy yet. Nothing is written.
-func (s *Service) AdoptLegacyPlan(ctx context.Context) (map[string]int, error) {
+// adoptFilter selects the legacy rows --adopt-legacy copies. By default that
+// is what the local single-user path reads: its personal scope and the
+// unassigned scope. The personal scopes of the other legacy user_id labels
+// (an HTTP deployment that told users apart by user_id) are private to each
+// label, and copying them into the shared team scope would show every
+// member's memory to every token holder, so they are copied only when
+// allUsers is set.
+func adoptFilter(allUsers bool) (string, map[string]interface{}) {
+	params := map[string]interface{}{"legacy": migrations.LegacyOrgID}
+	where := "org_id = type::record($legacy) AND valid_to = NONE"
+	if !allUsers {
+		local := storage.LocalPrincipal()
+		scopes := append([]string{local.WriteScope}, local.Scopes...)
+		where += " AND <string>scope IN $scopes"
+		params["scopes"] = scopes
+	}
+	return where, params
+}
+
+// AdoptLegacyPlan counts, per table, the live rows of the legacy org that
+// AdoptLegacy would copy and that have no team copy yet. Nothing is written.
+func (s *Service) AdoptLegacyPlan(ctx context.Context, allUsers bool) (map[string]int, error) {
 	if _, err := s.Team(ctx); err != nil {
 		return nil, err
 	}
+	where, params := adoptFilter(allUsers)
 	out := make(map[string]int, len(AdoptTables))
 	for _, table := range AdoptTables {
-		q := fmt.Sprintf("SELECT count() AS n FROM %[1]s WHERE org_id = type::record($legacy) AND valid_to = NONE AND !record::exists("+adoptKey+") GROUP ALL;",
+		q := fmt.Sprintf("SELECT count() AS n FROM %[1]s WHERE "+where+" AND !record::exists("+adoptKey+") GROUP ALL;",
 			table, "id")
-		rows, err := s.db.Query(ctx, q, map[string]interface{}{"legacy": migrations.LegacyOrgID})
+		rows, err := s.db.Query(ctx, q, params)
 		if err != nil {
 			return nil, fmt.Errorf("team: counting legacy rows of %s: %w", table, err)
 		}
@@ -812,17 +896,20 @@ func (s *Service) AdoptLegacyPlan(ctx context.Context) (map[string]int, error) {
 	return out, nil
 }
 
-// AdoptLegacy copies, never moves, the live rows of the legacy org into the
-// team scope. The originals are untouched, so the stdio local user keeps
+// AdoptLegacy copies, never moves, the live rows of the legacy org that
+// adoptFilter selects into the team scope. The originals are untouched, so the stdio local user keeps
 // seeing them. Each copy gets a deterministic id, so a second run copies only
 // what appeared since the first. It returns the number of rows copied per
 // table.
-func (s *Service) AdoptLegacy(ctx context.Context) (map[string]int, error) {
+func (s *Service) AdoptLegacy(ctx context.Context, allUsers bool) (map[string]int, error) {
 	t, err := s.Team(ctx)
 	if err != nil {
 		return nil, err
 	}
-	before, err := s.AdoptLegacyPlan(ctx)
+	where, params := adoptFilter(allUsers)
+	params["org"] = t.Org
+	params["scope"] = t.Scope
+	before, err := s.AdoptLegacyPlan(ctx, allUsers)
 	if err != nil {
 		return nil, err
 	}
@@ -830,7 +917,7 @@ func (s *Service) AdoptLegacy(ctx context.Context) (map[string]int, error) {
 		if before[table] == 0 {
 			continue
 		}
-		q := fmt.Sprintf(`FOR $row IN (SELECT * FROM %[1]s WHERE org_id = type::record($legacy) AND valid_to = NONE) {
+		q := fmt.Sprintf(`FOR $row IN (SELECT * FROM %[1]s WHERE `+where+`) {
 	LET $nid = `+adoptKey+`;
 	IF !record::exists($nid) {
 		CREATE $nid CONTENT object::extend(object::remove($row, 'id'), {
@@ -841,15 +928,11 @@ func (s *Service) AdoptLegacy(ctx context.Context) (map[string]int, error) {
 		});
 	};
 };`, table, "$row.id")
-		if _, err := s.db.Query(ctx, q, map[string]interface{}{
-			"legacy": migrations.LegacyOrgID,
-			"org":    t.Org,
-			"scope":  t.Scope,
-		}); err != nil {
+		if _, err := s.db.Query(ctx, q, params); err != nil {
 			return nil, fmt.Errorf("team: adopting legacy rows of %s: %w", table, err)
 		}
 	}
-	after, err := s.AdoptLegacyPlan(ctx)
+	after, err := s.AdoptLegacyPlan(ctx, allUsers)
 	if err != nil {
 		return nil, err
 	}

@@ -474,34 +474,35 @@ func TestAdoptLegacyCopiesOnceAndLeavesTheOriginals(t *testing.T) {
 	ctx := context.Background()
 	svc, st := newTeamService(t)
 
-	// Legacy data: two users' facts with the same key, and a vector.
-	if err := st.SaveFact(ctx, "bob", "colour", "green"); err != nil {
+	// Legacy data: the local user's two facts, and another legacy label's
+	// fact with the same key, in that label's own personal scope.
+	if err := st.SaveFact(ctx, "", "colour", "green"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveFact(ctx, "", "pet", "cat"); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.SaveFact(ctx, "eve", "colour", "red"); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SaveFact(ctx, "bob", "pet", "cat"); err != nil {
-		t.Fatal(err)
-	}
 
-	plan, err := svc.AdoptLegacyPlan(ctx)
+	// By default only the local user's memory is copied: eve's personal
+	// scope is private to her label.
+	plan, err := svc.AdoptLegacyPlan(ctx, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plan["kv_memories"] != 3 {
-		t.Fatalf("plan = %v, want 3 facts", plan)
+	if plan["kv_memories"] != 2 {
+		t.Fatalf("plan = %v, want the local user's 2 facts", plan)
 	}
-
-	copied, err := svc.AdoptLegacy(ctx)
+	copied, err := svc.AdoptLegacy(ctx, false)
 	if err != nil {
 		t.Fatalf("AdoptLegacy: %v", err)
 	}
-	if copied["kv_memories"] != 3 {
+	if copied["kv_memories"] != 2 {
 		t.Fatalf("copied = %v", copied)
 	}
-
-	again, err := svc.AdoptLegacy(ctx)
+	again, err := svc.AdoptLegacy(ctx, false)
 	if err != nil {
 		t.Fatalf("second AdoptLegacy: %v", err)
 	}
@@ -509,6 +510,18 @@ func TestAdoptLegacyCopiesOnceAndLeavesTheOriginals(t *testing.T) {
 		if n != 0 {
 			t.Errorf("second run copied %d rows of %s", n, table)
 		}
+	}
+
+	// Asked for explicitly, the other labels' memory follows.
+	all, err := svc.AdoptLegacyPlan(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if all["kv_memories"] != 1 {
+		t.Fatalf("all-users plan = %v, want eve's 1 fact", all)
+	}
+	if copied, err := svc.AdoptLegacy(ctx, true); err != nil || copied["kv_memories"] != 1 {
+		t.Fatalf("AdoptLegacy(all users) = %v, %v", copied, err)
 	}
 
 	team, _ := svc.Team(ctx)
@@ -598,5 +611,63 @@ func TestInviteFlowOverHTTP(t *testing.T) {
 		if b != bodies[0] {
 			t.Fatalf("refusals differ: %v", bodies)
 		}
+	}
+}
+
+// TestRevokingAMemberRevokesWhatItCouldUseToComeBack checks the revocation
+// cascade: a member's invites, the tokens redeemed from them, and in turn
+// their invites stop working with it, while unrelated members keep theirs.
+func TestRevokingAMemberRevokesWhatItCouldUseToComeBack(t *testing.T) {
+	ctx := context.Background()
+	svc, _ := newTeamService(t)
+
+	leaving, err := svc.IssueToken(ctx, "leaving", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := svc.IssueToken(ctx, "other", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv, err := svc.CreateInvite(ctx, InviteOptions{MaxUses: 5, CreatedBy: leaving.Info.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spare, err := svc.CreateInvite(ctx, InviteOptions{MaxUses: 5, CreatedBy: leaving.Info.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := svc.RedeemInvite(ctx, inv.Code, "second identity")
+	if err != nil {
+		t.Fatalf("redeem: %v", err)
+	}
+	grandchild, err := svc.CreateInvite(ctx, InviteOptions{MaxUses: 5, CreatedBy: second.Info.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherInv, err := svc.CreateInvite(ctx, InviteOptions{MaxUses: 5, CreatedBy: other.Info.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := svc.RevokeToken(ctx, leaving.Info.ID); err != nil {
+		t.Fatalf("RevokeToken: %v", err)
+	}
+
+	for name, tok := range map[string]string{"leaving": leaving.Token, "redeemed": second.Token} {
+		if _, err := svc.VerifyToken(ctx, tok); err == nil {
+			t.Errorf("the %s token still verifies after the revocation", name)
+		}
+	}
+	for name, code := range map[string]string{"spare": spare.Code, "grandchild": grandchild.Code} {
+		if _, err := svc.RedeemInvite(ctx, code, "x"); err == nil {
+			t.Errorf("the %s invite still redeems after the revocation", name)
+		}
+	}
+	if _, err := svc.VerifyToken(ctx, other.Token); err != nil {
+		t.Errorf("an unrelated member lost access: %v", err)
+	}
+	if _, err := svc.RedeemInvite(ctx, otherInv.Code, "y"); err != nil {
+		t.Errorf("an unrelated member's invite stopped working: %v", err)
 	}
 }
