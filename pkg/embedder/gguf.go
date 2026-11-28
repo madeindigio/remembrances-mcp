@@ -122,19 +122,52 @@ func NewGGUFEmbedderFromConfig(cfg GGUFConfig) (*GGUFEmbedder, error) {
 	return embedder, nil
 }
 
-// EmbedDocuments generates embeddings for a batch of texts.
-// This function continues processing even if individual embeddings fail.
+// ggufMaxBatch is the most texts one EmbedDocuments call processes at a
+// time. Larger calls are processed in runs of this size.
+const ggufMaxBatch = 10
+
+// MaxBatch reports the batch size EmbedDocuments works in (BatchLimiter), so
+// FullTextEmbedder sends at most this many texts per call.
+func (g *GGUFEmbedder) MaxBatch() int { return ggufMaxBatch }
+
+// EmbedDocuments generates embeddings for a batch of texts, in runs of
+// MaxBatch. Individual failures leave a nil entry (FullTextEmbedder retries
+// those one by one); the call fails only when every text fails.
 func (g *GGUFEmbedder) EmbedDocuments(ctx context.Context, texts []string) ([][]float32, error) {
 	if len(texts) == 0 {
 		return [][]float32{}, nil
 	}
-
-	// Limit batch size to prevent memory exhaustion
-	const maxBatchSize = 10
-	if len(texts) > maxBatchSize {
-		return nil, fmt.Errorf("batch size %d exceeds maximum allowed %d", len(texts), maxBatchSize)
+	if len(texts) <= ggufMaxBatch {
+		return g.embedBatch(ctx, texts)
 	}
+	result := make([][]float32, 0, len(texts))
+	allFailed := true
+	var lastErr error
+	for start := 0; start < len(texts); start += ggufMaxBatch {
+		end := start + ggufMaxBatch
+		if end > len(texts) {
+			end = len(texts)
+		}
+		vecs, err := g.embedBatch(ctx, texts[start:end])
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			lastErr = err
+			vecs = make([][]float32, end-start)
+		} else {
+			allFailed = false
+		}
+		result = append(result, vecs...)
+	}
+	if allFailed {
+		return nil, lastErr
+	}
+	return result, nil
+}
 
+// embedBatch embeds at most ggufMaxBatch texts sequentially.
+func (g *GGUFEmbedder) embedBatch(ctx context.Context, texts []string) ([][]float32, error) {
 	result := make([][]float32, len(texts))
 	var lastError error
 	failedCount := 0
@@ -150,6 +183,7 @@ func (g *GGUFEmbedder) EmbedDocuments(ctx context.Context, texts []string) ([][]
 
 		if text == "" {
 			slog.Warn("Empty text at index, skipping", "index", i)
+			lastError = fmt.Errorf("text cannot be empty")
 			failedCount++
 			continue
 		}

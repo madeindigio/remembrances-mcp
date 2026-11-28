@@ -113,6 +113,9 @@ func (f *FullTextEmbedder) EmbedQuery(ctx context.Context, text string) ([]float
 	pieceSize, ok := f.pieceSize(text)
 	if ok {
 		vec, err := f.inner.EmbedQuery(ctx, text)
+		if err == nil && len(vec) == 0 {
+			return nil, fmt.Errorf("embedder returned no vector for the query")
+		}
 		if err == nil || !errors.Is(err, llama.ErrTooManyTokens) {
 			return vec, err
 		}
@@ -122,9 +125,18 @@ func (f *FullTextEmbedder) EmbedQuery(ctx context.Context, text string) ([]float
 	return f.embedSplit(ctx, text, pieceSize, f.queryOne)
 }
 
+// BatchLimiter is implemented by embedders that refuse more than MaxBatch
+// texts in one EmbedDocuments call (GGUFEmbedder). FullTextEmbedder cuts its
+// inner calls to that size. MaxBatch <= 0 means no limit.
+type BatchLimiter interface {
+	MaxBatch() int
+}
+
 // EmbedDocuments embeds every text in full. Texts that fit go to the inner
-// embedder in one batch (keeping its per-item behaviour); longer texts are
-// split. A long text that cannot be embedded fails the whole call.
+// embedder in batches no larger than its MaxBatch (keeping its per-item
+// behaviour); longer texts are split. A missing or empty vector for a text is
+// retried on its own (and split when the model refuses it as too long); a
+// text that still cannot be embedded fails the whole call.
 func (f *FullTextEmbedder) EmbedDocuments(ctx context.Context, texts []string) ([][]float32, error) {
 	if len(texts) == 0 {
 		return [][]float32{}, nil
@@ -132,34 +144,51 @@ func (f *FullTextEmbedder) EmbedDocuments(ctx context.Context, texts []string) (
 
 	result := make([][]float32, len(texts))
 	var fitIdx []int
-	var fitTexts []string
-	long := map[int]int{} // index -> piece size
+	long := map[int]int{} // index -> piece size (0: retry whole, then split)
 	for i, t := range texts {
 		if size, ok := f.pieceSize(t); ok {
 			fitIdx = append(fitIdx, i)
-			fitTexts = append(fitTexts, t)
 		} else {
 			long[i] = size
 		}
 	}
 
-	if len(fitTexts) > 0 {
-		vecs, err := f.inner.EmbedDocuments(ctx, fitTexts)
+	batch := len(fitIdx)
+	if bl, ok := f.inner.(BatchLimiter); ok && bl.MaxBatch() > 0 && bl.MaxBatch() < batch {
+		batch = bl.MaxBatch()
+	}
+	for start := 0; start < len(fitIdx); start += batch {
+		end := start + batch
+		if end > len(fitIdx) {
+			end = len(fitIdx)
+		}
+		idx := fitIdx[start:end]
+		batchTexts := make([]string, len(idx))
+		for j, i := range idx {
+			batchTexts[j] = texts[i]
+		}
+		vecs, err := f.inner.EmbedDocuments(ctx, batchTexts)
 		if err != nil {
 			if !errors.Is(err, llama.ErrTooManyTokens) {
 				return nil, err
 			}
 			// Some text was larger than estimated: embed each on its own.
-			for _, i := range fitIdx {
+			for _, i := range idx {
 				long[i] = 0
 			}
-		} else {
-			if len(vecs) != len(fitTexts) {
-				return nil, fmt.Errorf("embedder returned %d vectors for %d texts", len(vecs), len(fitTexts))
+			continue
+		}
+		if len(vecs) != len(idx) {
+			return nil, fmt.Errorf("embedder returned %d vectors for %d texts", len(vecs), len(idx))
+		}
+		for j, i := range idx {
+			if len(vecs[j]) == 0 {
+				// The inner embedder skipped this item (a partial batch
+				// failure): embed it on its own so its error surfaces.
+				long[i] = 0
+				continue
 			}
-			for j, i := range fitIdx {
-				result[i] = vecs[j]
-			}
+			result[i] = vecs[j]
 		}
 	}
 
@@ -260,7 +289,7 @@ func (f *FullTextEmbedder) embedSplit(ctx context.Context, text string, size int
 		"pieces", embedded,
 		"piece_size", size)
 
-	return normalizeMean(sum), nil
+	return normalizeMean(sum)
 }
 
 // accumulate embeds piece and adds its weighted vector to sum, halving the
@@ -308,21 +337,22 @@ func (f *FullTextEmbedder) accumulate(ctx context.Context, piece string, one emb
 }
 
 // normalizeMean L2-normalises the weighted sum (dividing by the total weight
-// first would not change the direction).
-func normalizeMean(sum []float64) []float32 {
+// first would not change the direction). A zero (or non-finite) sum has no
+// direction and is an error: normalising it would give a zero or NaN vector.
+func normalizeMean(sum []float64) ([]float32, error) {
 	var norm float64
 	for _, v := range sum {
 		norm += v * v
 	}
 	norm = math.Sqrt(norm)
-	out := make([]float32, len(sum))
-	if norm == 0 {
-		return out
+	if norm == 0 || math.IsNaN(norm) || math.IsInf(norm, 0) {
+		return nil, fmt.Errorf("the piece vectors of a long text average to a vector without direction (norm %v)", norm)
 	}
+	out := make([]float32, len(sum))
 	for i, v := range sum {
 		out[i] = float32(v / norm)
 	}
-	return out
+	return out, nil
 }
 
 // PieceEmbedder is implemented by embedders that can return one vector per
