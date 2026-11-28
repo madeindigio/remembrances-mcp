@@ -83,7 +83,7 @@ func (s *SurrealDBStorage) SearchSimilar(ctx context.Context, userID string, que
 		%s
 		ORDER BY similarity DESC
 		LIMIT %d
-	`, t.where(exactKNNCondition("embedding", "query_embedding", limit)), limit)
+	`, t.where(knnCondition("vector_memories", "embedding", "query_embedding", limit)), limit)
 
 	result, err := s.query(ctx, query, t.params(map[string]interface{}{
 		"query_embedding": normalizeEmbedding(queryEmbedding),

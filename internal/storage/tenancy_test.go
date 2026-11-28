@@ -399,14 +399,17 @@ func TestContentHashMatchesTheSurrealExpression(t *testing.T) {
 	}
 }
 
-// TestKNNIsAlwaysExact pins the vector predicate to the brute-force
-// `<|k,COSINE|>` operator: the HNSW `<|k,ef|>` one returns fewer than k rows
-// once tenancy or valid_to filters its candidates (SurrealDB 4.0.1).
-func TestKNNIsAlwaysExact(t *testing.T) {
-	if got, want := exactKNNCondition("embedding", "q", 5), "embedding <|5,COSINE|> $q"; got != want {
-		t.Errorf("got %q, want %q", got, want)
+// TestKNNConditionForms pins both vector predicates: the HNSW `<|k,ef|>` one
+// only on a field with an HNSW index (SurrealDB 4 refuses it elsewhere), the
+// exact `<|k,COSINE|>` one otherwise and for searches with selective filters.
+func TestKNNConditionForms(t *testing.T) {
+	if got, want := knnCondition("vector_memories", "embedding", "q", 5), fmt.Sprintf("embedding <|5,%d|> $q", knnEF); got != want {
+		t.Errorf("indexed field: got %q, want %q", got, want)
 	}
-	if got := exactKNNCondition("embedding", "q", 5); strings.Contains(got, fmt.Sprintf(",%d|>", knnEF)) {
-		t.Errorf("HNSW spelling leaked: %q", got)
+	if got, want := knnCondition("no_such_table", "embedding", "q", 5), "embedding <|5,COSINE|> $q"; got != want {
+		t.Errorf("unindexed field: got %q, want %q", got, want)
+	}
+	if got, want := exactKNNCondition("embedding", "q", 5), "embedding <|5,COSINE|> $q"; got != want {
+		t.Errorf("exact: got %q, want %q", got, want)
 	}
 }

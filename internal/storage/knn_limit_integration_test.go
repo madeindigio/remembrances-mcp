@@ -11,11 +11,13 @@ import (
 )
 
 // The vector reads must honour `limit` however many nearer rows the tenancy
-// and valid_to conditions remove. On SurrealDB 4.0.1 the HNSW operator
-// `<|k,ef|>` filters inside its candidate list: with the nearest rows in a
-// scope the caller cannot read (or invalidated), it returned fewer than k rows,
-// often none. exactKNNCondition is the fix; these tests pin it against the real
-// engine (embedded by default, remote with SURREALDB_URL set).
+// and valid_to conditions remove. With selective extra conditions the HNSW
+// operator `<|k,ef|>` returns fewer than k rows on SurrealDB 4.0.1 (see
+// exactKNNCondition); with the tenancy and valid_to equalities alone it
+// returned exactly k rows in exact order, embedded and remote, even with
+// hundreds of nearer rows unreadable or invalidated. These tests are the
+// regression guard for that, against the real engine (embedded by default,
+// remote with SURREALDB_URL set).
 
 // knnLimit is the limit every search below asks for.
 const knnLimit = 5
