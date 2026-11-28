@@ -48,10 +48,18 @@ func normalizeBindAddr(addr string, defaultAddr string) string {
 	return addr
 }
 
-func generateInstructions(storageInstance storage.FullStorage) string {
+func generateInstructions(storageInstance storage.FullStorage, teamMode bool) string {
 	// Startup work with no request behind it: it lists the indexed projects to
 	// put them in the server instructions, and with require_principal on that
 	// read needs an identity like any other.
+	//
+	// In team mode the instructions are built once, possibly before the team
+	// exists, when the service identity is still the legacy local user: the
+	// list would show that user's projects to every member. Members list the
+	// team's projects with code_list_projects instead.
+	if teamMode {
+		return instructionsText("Run code_list_projects to see the team's indexed projects.")
+	}
 	ctx := storage.ServiceContext(context.Background())
 	projects, err := storageInstance.ListCodeProjects(ctx)
 	projectList := "None currently indexed."
@@ -62,6 +70,12 @@ func generateInstructions(storageInstance storage.FullStorage) string {
 		}
 		projectList = strings.Join(list, ", ")
 	}
+	return instructionsText(projectList)
+}
+
+// instructionsText renders the MCP server instructions around the list of
+// indexed projects.
+func instructionsText(projectList string) string {
 
 	return fmt.Sprintf(`Welcome to Remembrances-MCP Server!
 
@@ -483,7 +497,7 @@ func Main() {
 	}
 
 	// Generate dynamic instructions
-	instructions := withStartupNotices(generateInstructions(storageInstance))
+	instructions := withStartupNotices(generateInstructions(storageInstance, cfg.TeamMode))
 
 	// Instantiate MCP server with basic metadata
 	srv, err := mcpserver.NewServer(
