@@ -1,9 +1,13 @@
 # Changelog
 
-## Unreleased
+## [v3.0.0](https://github.com/madeindigio/remembrances-mcp/compare/v2.5.1...v3.0.0) (2026-11-28)
 
 ### Breaking changes
 
+* **release:** v3.0.0 ships as release binaries. The Go module path stays
+  `github.com/madeindigio/remembrances-mcp/v2`, so `go install ...@v3.0.0` does
+  not resolve; the embedded packages carry a library built from
+  surrealdb-embedded 5b84378 (SurrealDB 4.0.1)
 * **storage:** SurrealDB 4 for the embedded engine and remote servers; SurrealDB 3.x is no longer supported
   - the remote path uses `surrealdb.go/v2` (v2.0.1). `surrealdb.go` v1 could not
     talk to 4.0
