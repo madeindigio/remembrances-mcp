@@ -7,9 +7,32 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/ebitengine/purego"
 )
+
+// loadedPaths records the absolute path every library was loaded from, keyed
+// by file name, across all loaders in the process.
+//
+// The Rust SurrealDB library carries no SONAME, so a later dlopen by bare
+// name cannot find the copy this package already loaded and would map a
+// second, independent copy from another directory. With RTLD_GLOBAL the two
+// copies then interpose each other's symbols, and a handle created through
+// one is unknown to the other ("invalid database handle"). Consumers call
+// LoadedLibraryPath and dlopen that exact path, which returns the same link
+// map instead of a new one.
+var loadedPaths sync.Map
+
+// LoadedLibraryPath returns the path a library with the given file name was
+// loaded from by this package, if it was.
+func LoadedLibraryPath(name string) (string, bool) {
+	v, ok := loadedPaths.Load(name)
+	if !ok {
+		return "", false
+	}
+	return v.(string), true
+}
 
 // Loader handles dlopen/dlclose using purego for the extracted libraries.
 type Loader struct {
@@ -60,6 +83,7 @@ func (l *Loader) Load(files map[string]string, variant string) error {
 								return fmt.Errorf("dlopen %s: %w", depPath, depErr)
 							}
 							l.handles[dep] = depHandle
+							loadedPaths.Store(dep, depPath)
 						} else {
 							return fmt.Errorf(
 								"dlopen %s: %w (missing dependency %s next to extracted libraries; ensure you built/embedded the full library set for your variant)",
@@ -79,6 +103,7 @@ func (l *Loader) Load(files map[string]string, variant string) error {
 			}
 		}
 		l.handles[name] = handle
+		loadedPaths.Store(name, path)
 	}
 
 	l.variant = variant
