@@ -55,24 +55,42 @@ const livePredicate = scopePredicate + " AND valid_to = NONE"
 
 // knnEF is the search-time ef parameter of the HNSW KNN operator. SurrealDB
 // 3.x removed the bare `<|k|>` spelling with the M-Tree it belonged to: the
-// operator now needs either an ef (HNSW) or a distance (brute force). It is
-// pinned rather than left to the engine default for the same reason the index
-// build parameters are, and matches the EFC the indexes are built with.
+// operator now needs either an ef (HNSW) or a distance (brute force). The
+// storage layer no longer issues the HNSW spelling (see exactKNNCondition);
+// the constant stays for the SurrealQL probe, which exercises both forms.
 const knnEF = 150
 
-// knnCondition renders the KNN predicate on table.field against $param.
+// exactKNNCondition renders the vector predicate on field against $param: the
+// exact brute-force operator `<|k,COSINE|>`, not the HNSW `<|k,ef|>`.
 //
-// The HNSW spelling `<|k,ef|>` is used only on a field migrations.VectorIndexes
-// declares an index for: SurrealDB 4 refuses it on a field without an HNSW
-// index ("needs an HNSW or DiskANN index"), and 3.3 silently returns no rows,
-// which is worse. Any other field gets the brute-force `<|k,COSINE|>` form,
-// which both majors run without an index.
-func knnCondition(table, field, param string, k int) string {
-	for _, vi := range migrations.VectorIndexes {
-		if vi.Table == table && vi.Field == field {
-			return fmt.Sprintf("%s <|%d,%d|> $%s", field, k, knnEF, param)
-		}
-	}
+// Every vector read combines the predicate with other conditions (tenancy and
+// valid_to always; tags, path, dates and status in SearchKBDocuments), and on
+// SurrealDB 4.0.1 the HNSW operator filters inside its candidate list, so a
+// selective condition starves it and the query returns fewer than k rows.
+// Probed with 3000 chunk rows of which 5 carry a given tag (embedded unless
+// noted):
+//
+//   - `embedding <|3,150|> $q AND tag_index CONTAINSANY [...]` returned the
+//     three tagged rows, but the same conditions in the other order returned
+//     one, and with an index on tag_index the planner served the tag index
+//     and returned one;
+//   - `<|3,150|>` with a `string::starts_with(...)` condition matched by
+//     hundreds of rows returned two;
+//   - `<|k,COSINE|>` with the same conditions returned exactly k rows, the
+//     same set as a full `ORDER BY similarity` scan, in every order, on the
+//     embedded engine and on a remote server;
+//   - on that (deliberately tie-heavy) data set the unfiltered `<|5,150|>`
+//     returned rows of similarity 0 while rows of 0.89 existed, embedded
+//     and remote.
+//
+// The same starvation hits search_vectors and search_documents when the
+// nearest rows belong to a scope the caller cannot read or were invalidated
+// (knn_limit_integration_test.go). The brute-force operator applies the
+// conditions first. The cost is a cosine per live row of the caller's scopes
+// (about 10 to 60 ms per 3000 rows in the probe); a store with very many rows
+// would want an HNSW path for unfiltered queries. Both majors run the
+// operator with or without an index.
+func exactKNNCondition(field, param string, k int) string {
 	return fmt.Sprintf("%s <|%d,COSINE|> $%s", field, k, param)
 }
 

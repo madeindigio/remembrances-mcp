@@ -25,6 +25,30 @@ type observation struct {
 }
 
 func riskyFixture() []string {
+	return append(riskyBaseFixture(), riskyFilteredKNNFixture()...)
+}
+
+// riskyFilteredKNNFixture is an HNSW-indexed table whose 40 rows nearest the
+// query fail the condition grp = 'mine' and whose 3 matching rows are farther
+// away: the shape of a vector search whose nearest rows sit in a scope the
+// caller cannot read, or were invalidated.
+func riskyFilteredKNNFixture() []string {
+	out := []string{
+		`DEFINE TABLE IF NOT EXISTS risky_fknn SCHEMAFULL`,
+		`DEFINE FIELD OVERWRITE grp ON risky_fknn TYPE string`,
+		`DEFINE FIELD OVERWRITE emb ON risky_fknn TYPE array<float, 4>`,
+		`DEFINE INDEX IF NOT EXISTS idx_risky_fknn ON risky_fknn FIELDS emb HNSW DIMENSION 4 TYPE F32 DIST COSINE EFC 150 M 12`,
+	}
+	for i := 0; i < 40; i++ {
+		out = append(out, fmt.Sprintf(`CREATE risky_fknn:o%02d SET grp = 'other', emb = [1.0, %.3f, 0.0, 0.0]`, i, 0.001*float64(i+1)))
+	}
+	for i := 0; i < 3; i++ {
+		out = append(out, fmt.Sprintf(`CREATE risky_fknn:m%d SET grp = 'mine', emb = [1.0, %.1f, 0.0, 0.0]`, i, 0.5+0.5*float64(i)))
+	}
+	return out
+}
+
+func riskyBaseFixture() []string {
 	return []string{
 		`DEFINE TABLE IF NOT EXISTS risky_ent SCHEMAFULL`,
 		`DEFINE FIELD OVERWRITE name ON risky_ent TYPE string`,
@@ -96,10 +120,13 @@ func observations() []observation {
 		{Name: "RETURN inside BEGIN..COMMIT", Query: "BEGIN TRANSACTION;\nCREATE risky_tx:1 SET n = 1;\nRETURN 'early';\nCREATE risky_tx:2 SET n = 2;\nCOMMIT TRANSACTION;", Show: true},
 		{Name: "rows after RETURN inside a transaction", Query: `SELECT VALUE record::id(id) FROM risky_tx ORDER BY id`, Show: true},
 
-		// KNN without an HNSW index, and the storage layer's own spelling.
+		// KNN without an HNSW index, the storage layer's own spelling, and a
+		// filtered KNN whose nearest rows the condition removes.
 		{Name: fmt.Sprintf("KNN <|k,%d|> on a field without HNSW", storage.KNNEF), Query: fmt.Sprintf(`SELECT record::id(id) AS id FROM risky_knn WHERE emb <|2,%d|> $q`, storage.KNNEF), Params: map[string]interface{}{"q": vecQ}},
 		{Name: "KNN <|k,COSINE|> brute force on a field without HNSW", Query: `SELECT record::id(id) AS id FROM risky_knn WHERE emb <|2,COSINE|> $q`, Params: map[string]interface{}{"q": vecQ}},
 		{Name: fmt.Sprintf("KNN <|k,%d|> on an HNSW field (probe_vec)", storage.KNNEF), Query: fmt.Sprintf(`SELECT id FROM probe_vec WHERE emb <|2,%d|> $q`, storage.KNNEF), Params: map[string]interface{}{"q": vecQ}},
+		{Name: fmt.Sprintf("filtered KNN <|3,%d|> with the nearest rows failing the condition (expect m0 m1 m2)", storage.KNNEF), Query: fmt.Sprintf(`SELECT record::id(id) AS id, vector::similarity::cosine(emb, $q) AS s FROM risky_fknn WHERE grp = 'mine' AND emb <|3,%d|> $q ORDER BY s DESC, id`, storage.KNNEF), Params: map[string]interface{}{"q": []float64{1, 0, 0, 0}}, Show: true},
+		{Name: "filtered KNN <|3,COSINE|> with the nearest rows failing the condition (the storage spelling, expect m0 m1 m2)", Query: `SELECT record::id(id) AS id, vector::similarity::cosine(emb, $q) AS s FROM risky_fknn WHERE grp = 'mine' AND emb <|3,COSINE|> $q ORDER BY s DESC, id`, Params: map[string]interface{}{"q": []float64{1, 0, 0, 0}}, Show: true},
 		{Name: "brute-force cosine ORDER BY (no KNN operator)", Query: `SELECT record::id(id) AS id, vector::similarity::cosine(emb, $q) AS s FROM risky_knn ORDER BY s DESC LIMIT 2`, Params: map[string]interface{}{"q": vecQ}, Show: true},
 
 		// Order without ORDER BY.

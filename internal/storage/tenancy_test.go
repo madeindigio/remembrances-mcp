@@ -399,16 +399,14 @@ func TestContentHashMatchesTheSurrealExpression(t *testing.T) {
 	}
 }
 
-// TestKNNUsesHNSWOnlyWhereAnIndexExists pins the KNN guard: the ef spelling on
-// an indexed field, the brute-force distance spelling everywhere else.
-func TestKNNUsesHNSWOnlyWhereAnIndexExists(t *testing.T) {
-	if got, want := knnCondition("vector_memories", "embedding", "q", 5), fmt.Sprintf("embedding <|5,%d|> $q", knnEF); got != want {
-		t.Errorf("indexed field: got %q, want %q", got, want)
+// TestKNNIsAlwaysExact pins the vector predicate to the brute-force
+// `<|k,COSINE|>` operator: the HNSW `<|k,ef|>` one returns fewer than k rows
+// once tenancy or valid_to filters its candidates (SurrealDB 4.0.1).
+func TestKNNIsAlwaysExact(t *testing.T) {
+	if got, want := exactKNNCondition("embedding", "q", 5), "embedding <|5,COSINE|> $q"; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
-	if got, want := knnCondition("knowledge_base", "embedding", "q", 3), fmt.Sprintf("embedding <|3,%d|> $q", knnEF); got != want {
-		t.Errorf("indexed field: got %q, want %q", got, want)
-	}
-	if got, want := knnCondition("vector_memories", "other", "q", 5), "other <|5,COSINE|> $q"; got != want {
-		t.Errorf("unindexed field: got %q, want %q", got, want)
+	if got := exactKNNCondition("embedding", "q", 5); strings.Contains(got, fmt.Sprintf(",%d|>", knnEF)) {
+		t.Errorf("HNSW spelling leaked: %q", got)
 	}
 }
