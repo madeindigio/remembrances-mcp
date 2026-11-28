@@ -113,6 +113,14 @@ code-gguf-model-path: "/www/Remembrances/coderankembed.Q4_K_M.gguf"
 # OpenAI model for code embeddings (default: uses default openai-model)
 #code-openai-model: ""
 
+# ========== Embedding Dimension ==========
+# The vector width is measured from the embedder at startup (one probe embed)
+# and must match the width the datastore was built at; a mismatch is refused
+# (run `remembrances-mcp reembed` to re-embed the store at the new width).
+# Set it only when the embedder may be unreachable at startup; it must match
+# what the model produces. Env: GOMEM_EMBEDDING_DIMENSION. 0 = measure.
+#embedding-dimension: 0
+
 # ========== Text Chunking Configuration ==========
 # Maximum chunk size in characters for text splitting (default: 1500)
 # This applies to all embedding providers (GGUF, Ollama, OpenAI)

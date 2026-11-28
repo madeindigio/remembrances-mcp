@@ -67,6 +67,11 @@ type Config struct {
 	CodeGGUFModelPath string `mapstructure:"code-gguf-model-path"`
 	CodeOllamaModel   string `mapstructure:"code-ollama-model"`
 	CodeOpenAIModel   string `mapstructure:"code-openai-model"`
+	// EmbeddingDimension overrides the vector width. 0, the default, makes
+	// the server measure it from the embedder at startup (one probe embed).
+	// Set it when the embedder may be unreachable at startup; it must match
+	// what the model produces. Env: GOMEM_EMBEDDING_DIMENSION.
+	EmbeddingDimension int `mapstructure:"embedding-dimension"`
 	// Chunking configuration for embeddings
 	ChunkSize    int    `mapstructure:"chunk-size"`
 	ChunkOverlap int    `mapstructure:"chunk-overlap"`
@@ -187,6 +192,7 @@ func Load() (*Config, error) {
 	pflag.String("code-gguf-model-path", "", "Path to GGUF model for code embeddings (e.g., CodeRankEmbed)")
 	pflag.String("code-ollama-model", "", "Ollama model to use for code embeddings (e.g., jina/jina-embeddings-v2-base-code)")
 	pflag.String("code-openai-model", "", "OpenAI model to use for code embeddings")
+	pflag.Int("embedding-dimension", 0, "Embedding vector width; 0 (default) measures it from the embedder at startup (env GOMEM_EMBEDDING_DIMENSION)")
 	pflag.Int("chunk-size", 800, "Maximum chunk size in characters for text splitting (default: 800)")
 	pflag.Int("chunk-overlap", 100, "Overlap between chunks in characters (default: 100)")
 	pflag.String("log", "", "Path to the log file (logs will be written to both stdout and file)")
@@ -452,6 +458,15 @@ func (c *Config) GetCodeOpenAIModel() string {
 // HasCodeSpecificEmbedder returns true if a code-specific embedding model is configured.
 func (c *Config) HasCodeSpecificEmbedder() bool {
 	return c.CodeGGUFModelPath != "" || c.CodeOllamaModel != "" || c.CodeOpenAIModel != ""
+}
+
+// GetEmbeddingDimension returns the configured embedding width override, 0
+// when the width is to be measured from the embedder.
+func (c *Config) GetEmbeddingDimension() int {
+	if c.EmbeddingDimension < 0 {
+		return 0
+	}
+	return c.EmbeddingDimension
 }
 
 // GetChunkSize returns the chunk size for text splitting.

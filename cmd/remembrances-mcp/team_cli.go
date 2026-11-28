@@ -78,7 +78,7 @@ func addConnFlags(fs *flag.FlagSet) *teamConn {
 		pass:        fs.String("surrealdb-pass", "", "remote SurrealDB password"),
 		namespace:   fs.String("surrealdb-namespace", "", "SurrealDB namespace"),
 		database:    fs.String("surrealdb-database", "", "SurrealDB database"),
-		dimension:   fs.Int("embedding-dimension", storage.DefaultEmbeddingDimension, "embedding width, for a datastore the CLI creates"),
+		dimension:   fs.Int("embedding-dimension", 0, "embedding width, for a datastore the CLI creates (default: the store's width, 768 for a new store)"),
 		offline:     fs.Bool("offline", false, "do not try the admin socket; open the datastore directly"),
 	}
 }
@@ -157,7 +157,6 @@ func (c *teamConn) client(ctx context.Context, stderr io.Writer) (team.AdminClie
 		}
 	}
 
-	storage.SetEmbeddingDimension(*c.dimension)
 	cfg := &storage.ConnectionConfig{
 		URL:             *c.url,
 		Username:        *c.user,
@@ -174,6 +173,10 @@ func (c *teamConn) client(ctx context.Context, stderr io.Writer) (team.AdminClie
 	st := storage.NewSurrealDBStorage(cfg)
 	if err := st.Connect(ctx); err != nil {
 		return nil, nil, fmt.Errorf("opening the datastore: %w (if the server is running, run the CLI as its user so the admin socket answers)", err)
+	}
+	if _, err := adoptStoreDimension(ctx, st, *c.dimension); err != nil {
+		_ = st.Close()
+		return nil, nil, fmt.Errorf("reading the store's embedding width: %w", err)
 	}
 	if err := st.InitializeSchema(ctx); err != nil {
 		_ = st.Close()
