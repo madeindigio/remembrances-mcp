@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
-	"github.com/madeindigio/remembrances-mcp/v2/pkg/embedder"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/treesitter"
 )
 
@@ -91,56 +90,25 @@ func (idx *Indexer) generateEmbeddings(ctx context.Context, symbols []*treesitte
 	return nil
 }
 
-// prepareSymbolText creates the text representation for embedding
+// prepareSymbolText creates the text representation for embedding: the
+// symbol type and name, the signature and the docstring in full, and the
+// source code when the symbol is small enough not to be chunked (a larger
+// body is embedded piece by piece in code_chunks, processLargeSymbols).
+// Nothing is cut: the embedder is a FullTextEmbedder (NewIndexer), which
+// embeds a text that does not fit the model in pieces instead of
+// truncating it.
 func (idx *Indexer) prepareSymbolText(sym *treesitter.CodeSymbol) string {
-	// Get dynamic limits from embedder (falls back to safe defaults)
-	maxTextLength := 900 // Fallback default
-	if ggufEmb, ok := idx.embedder.(*embedder.GGUFEmbedder); ok {
-		maxTextLength = ggufEmb.MaxChars()
-	}
-
-	// Each part limited to avoid overflow when concatenated
-	maxPartLength := maxTextLength / 3 // Divide by 3 to allow for 3 parts safely
-	if maxPartLength < 100 {
-		maxPartLength = 100 // Minimum reasonable size
-	}
-
-	var parts []string
-
-	// Add symbol type and name (short, usually safe)
-	parts = append(parts, fmt.Sprintf("%s %s", sym.SymbolType, sym.Name))
-
-	// Add signature if available (truncate if too long)
+	parts := []string{fmt.Sprintf("%s %s", sym.SymbolType, sym.Name)}
 	if sym.Signature != "" {
-		sig := sym.Signature
-		if len(sig) > maxPartLength {
-			sig = sig[:maxPartLength]
-		}
-		parts = append(parts, sig)
+		parts = append(parts, sym.Signature)
 	}
-
-	// Add docstring if available (truncate if too long)
 	if sym.DocString != "" {
-		doc := sym.DocString
-		if len(doc) > maxPartLength {
-			doc = doc[:maxPartLength]
-		}
-		parts = append(parts, doc)
+		parts = append(parts, sym.DocString)
 	}
-
-	// Add source code if available and not too long (truncate if needed)
-	if sym.SourceCode != "" && len(sym.SourceCode) < maxPartLength {
+	if sym.SourceCode != "" && len(sym.SourceCode) < ChunkThreshold {
 		parts = append(parts, sym.SourceCode)
 	}
-
-	text := strings.Join(parts, "\n")
-
-	// Final safety check: truncate if still too long
-	if len(text) > maxTextLength {
-		text = text[:maxTextLength]
-	}
-
-	return text
+	return strings.Join(parts, "\n")
 }
 
 // generateChunkEmbeddings generates embeddings for chunks in batches
@@ -150,36 +118,11 @@ func (idx *Indexer) generateChunkEmbeddings(ctx context.Context, chunks []*stora
 		return nil
 	}
 
-	// Get dynamic limits from embedder (falls back to safe defaults)
-	maxTextLength := 900 // Fallback default
-	if ggufEmb, ok := idx.embedder.(*embedder.GGUFEmbedder); ok {
-		maxTextLength = ggufEmb.MaxChars()
-	}
-
-	// Prepare texts with context
+	// Each chunk is embedded whole, with its symbol as context; the
+	// FullTextEmbedder splits a text the model cannot take in one call.
 	texts := make([]string, len(chunks))
 	for i, chunk := range chunks {
-		// Truncate chunk content first to avoid overflow
-		// Leave ~50 chars for symbol type and name
-		maxContentLength := maxTextLength - 50
-		if maxContentLength < 100 {
-			maxContentLength = 100
-		}
-
-		content := chunk.Content
-		if len(content) > maxContentLength {
-			content = content[:maxContentLength]
-		}
-
-		// Add symbol context to the chunk
-		text := fmt.Sprintf("%s %s:\n%s", chunk.SymbolType, chunk.SymbolName, content)
-
-		// Final safety check: truncate if still too long
-		if len(text) > maxTextLength {
-			text = text[:maxTextLength]
-		}
-
-		texts[i] = text
+		texts[i] = fmt.Sprintf("%s %s:\n%s", chunk.SymbolType, chunk.SymbolName, chunk.Content)
 	}
 
 	totalFailed := 0
