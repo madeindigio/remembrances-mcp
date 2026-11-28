@@ -16,8 +16,9 @@ import (
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/embedder"
 )
 
-// Logging rule for this file: counts, fixed codes and the document path only,
-// never document content, front matter or metadata.
+// Logging rule for this file: counts, fixed codes and the KB-relative path
+// only, never document content, front matter or metadata, and never the
+// error of a storage call (it can embed record, org or scope ids).
 
 // maxFileSize is the largest file the watcher indexes.
 const maxFileSize = 500 * 1024
@@ -30,9 +31,10 @@ const (
 	outcomeUnchanged                // stored content hash matches
 	outcomeSkipped                  // not indexable (too large, empty, outside the root)
 	outcomeFailed                   // read, embed or write error
+	outcomeRemoved                  // emptied file: its document was invalidated
 )
 
-type scanStats struct{ indexed, unchanged, skipped, failed int }
+type scanStats struct{ indexed, unchanged, skipped, removed, failed int }
 
 func (s *scanStats) add(o outcome) {
 	switch o {
@@ -42,6 +44,8 @@ func (s *scanStats) add(o outcome) {
 		s.unchanged++
 	case outcomeSkipped:
 		s.skipped++
+	case outcomeRemoved:
+		s.removed++
 	default:
 		s.failed++
 	}
@@ -63,15 +67,22 @@ func legacyKeys(canonical string) []string {
 // the document up with GetKBDocument (single events).
 //
 // Rules:
-//   - files over 500 KB and files that are empty or whitespace only are
-//     skipped (an editor creating a file usually writes it empty first);
+//   - files over 500 KB are skipped;
+//   - a file that is empty or whitespace only is not indexed; when it has an
+//     origin=file document (it was emptied), that document is invalidated.
+//     An editor creating a file usually writes it empty first: the event
+//     debounce gives it the time to write the content;
 //   - a file whose stored kb_doc row has the same content hash is skipped, so
 //     re-processing a file a tool has just written (front matter rewrite) is
 //     idempotent;
 //   - a file without a kb_doc row (new, or only legacy chunk rows) is indexed,
 //     so KBs written before v17 migrate on the next start;
 //   - a file whose body is empty but has front matter is stored as a
-//     document with no chunks: its metadata, tags and links stay queryable.
+//     document with no chunks: its metadata, tags and links stay queryable;
+//   - doc_created_at is the file mtime only when storage has nothing at all
+//     for the path (no kb_doc row of any origin, no legacy chunk rows);
+//     otherwise it stays zero and storage keeps the stored date. A virtual
+//     document the file replaces passes its caller metadata on.
 func (w *Watcher) processFile(ctx context.Context, fullPath string, known map[string]string) outcome {
 	rel := w.relativePath(fullPath)
 
@@ -105,7 +116,8 @@ func (w *Watcher) processFile(ctx context.Context, fullPath string, known map[st
 		return outcomeSkipped
 	}
 	raw := string(content)
-	if strings.TrimSpace(raw) == "" {
+	empty := strings.TrimSpace(raw) == ""
+	if empty && w.docs == nil {
 		slog.Debug("skipping empty kb file", "file", rel)
 		return outcomeSkipped
 	}
@@ -119,30 +131,36 @@ func (w *Watcher) processFile(ctx context.Context, fullPath string, known map[st
 		slog.Warn("skipping kb file with an invalid path", "code", "kb_invalid_path", "file", rel)
 		return outcomeSkipped
 	}
+	if empty {
+		return w.emptied(processingCtx, rel, canonical, known)
+	}
 	hash := kbindex.ContentHash(raw)
 
-	// existing is the stored document when one is known. In the initial scan
-	// it is fetched only for files that changed, to keep its metadata.
-	var existingMeta map[string]interface{}
-	exists := false
+	// In the initial scan an unchanged file document is skipped without a
+	// lookup. Any other file is looked up, to keep the metadata and the
+	// creation date of what storage already has for the path.
 	if known != nil {
-		var stored string
-		stored, exists = known[canonical]
-		if exists && stored == hash {
+		if stored, ok := known[canonical]; ok && stored == hash {
 			return outcomeUnchanged
 		}
 	}
-	if known == nil || exists {
-		doc, err := w.docs.GetKBDocument(processingCtx, canonical)
-		if err != nil {
-			slog.Warn("failed to read the stored kb document, reindexing", "code", "kb_get_failed", "file", rel, "error", err)
-		} else if doc != nil {
-			exists = true
-			if doc.Origin == kbmeta.OriginFile && doc.ContentHash == hash {
-				return outcomeUnchanged
-			}
-			existingMeta = doc.Metadata
+	// stored: storage has something for the path (or the lookup failed, in
+	// which case the stored creation date must not be overridden either).
+	stored := false
+	var existingMeta map[string]interface{}
+	doc, err := w.docs.GetKBDocument(processingCtx, canonical, legacyKeys(canonical)...)
+	switch {
+	case err != nil:
+		slog.Warn("failed to read the stored kb document, reindexing", "code", "kb_get_failed", "file", rel)
+		stored = true
+	case doc != nil:
+		stored = true
+		if doc.Origin == kbmeta.OriginFile && doc.FilePath == canonical && doc.ContentHash == hash {
+			return outcomeUnchanged
 		}
+		existingMeta = doc.Metadata
+	default:
+		stored = w.hasLegacyRows(processingCtx, rel, canonical)
 	}
 
 	// Caller metadata of the stored document (kb_add_document's metadata
@@ -171,19 +189,68 @@ func (w *Watcher) processFile(ctx context.Context, fullPath string, known map[st
 		return outcomeFailed
 	}
 	// A new document without a front matter date was created, at the latest,
-	// when the file was last written (ADR section 1). An existing one keeps
-	// its stored doc_created_at (zero DocCreatedAt).
-	if !exists && res.Write.Doc.DocCreatedAt.IsZero() {
+	// when the file was last written (ADR section 1). One storage already
+	// has keeps its stored doc_created_at (zero DocCreatedAt).
+	if !stored && res.Write.Doc.DocCreatedAt.IsZero() {
 		res.Write.Doc.DocCreatedAt = info.ModTime().UTC()
 	}
 
 	if _, err := w.docs.SaveKBDocument(processingCtx, res.Write); err != nil {
-		slog.Warn("failed saving kb document", "code", "kb_save_failed", "file", rel, "error", err)
+		slog.Warn("failed saving kb document", "code", "kb_save_failed", "file", rel)
 		return outcomeFailed
 	}
 	slog.Info("kb document synced", "file", rel, "bytes", len(content), "chunks", len(res.Write.Chunks),
 		"warnings", len(res.Warnings), "duration", time.Since(startTime))
 	return outcomeIndexed
+}
+
+// hasLegacyRows reports whether pre-v17 chunk rows exist for the file,
+// under its canonical key, its relative path or its extensionless key. A
+// lookup error counts as rows: the stored creation date must not be
+// overridden on a guess.
+func (w *Watcher) hasLegacyRows(ctx context.Context, rel, canonical string) bool {
+	seen := map[string]bool{}
+	for _, p := range append([]string{canonical, rel}, legacyKeys(canonical)...) {
+		if seen[p] {
+			continue
+		}
+		seen[p] = true
+		d, err := w.storage.GetDocument(ctx, p)
+		if err != nil {
+			slog.Warn("failed to look up legacy kb rows", "code", "kb_legacy_get_failed", "file", rel)
+			return true
+		}
+		if d != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// emptied handles a file that is empty or whitespace only: its origin=file
+// document, when it has one, is invalidated (with the legacy keys). A
+// virtual document at the same path is not the file's and is kept.
+func (w *Watcher) emptied(ctx context.Context, rel, canonical string, known map[string]string) outcome {
+	if known != nil {
+		if _, ok := known[canonical]; !ok {
+			return outcomeSkipped
+		}
+	} else {
+		doc, err := w.docs.GetKBDocument(ctx, canonical)
+		if err != nil {
+			slog.Warn("failed to read the stored kb document of an empty file", "code", "kb_get_failed", "file", rel)
+			return outcomeFailed
+		}
+		if doc == nil || doc.Origin != kbmeta.OriginFile {
+			return outcomeSkipped
+		}
+	}
+	if _, err := w.docs.DeleteKBDocument(ctx, canonical, legacyKeys(canonical)...); err != nil {
+		slog.Warn("failed to delete the document of an emptied file", "code", "kb_delete_failed", "file", rel)
+		return outcomeFailed
+	}
+	slog.Info("document deleted after its file was emptied", "code", "kb_file_emptied", "file", rel)
+	return outcomeRemoved
 }
 
 // processLegacy is the pre-v17 write, for a storage without the document
@@ -211,7 +278,7 @@ func (w *Watcher) processLegacy(ctx context.Context, rel, raw string, modTime ti
 		"last_modified": modTime.Format(time.RFC3339),
 	}
 	if err := w.storage.SaveDocumentChunks(ctx, rel, chunks, embeddings, metadata); err != nil {
-		slog.Warn("failed saving kb document chunks", "code", "kb_save_failed", "file", rel, "error", err)
+		slog.Warn("failed saving kb document chunks", "code", "kb_save_failed", "file", rel)
 		return outcomeFailed
 	}
 	slog.Info("kb document synced", "file", rel, "bytes", len(raw), "chunks", len(chunks), "duration", time.Since(startTime))
@@ -224,7 +291,7 @@ func (w *Watcher) removeFile(ctx context.Context, fullPath string) {
 	rel := w.relativePath(fullPath)
 	if w.docs == nil {
 		if err := w.storage.DeleteDocument(ctx, rel); err != nil {
-			slog.Warn("failed to delete document after file removal", "code", "kb_delete_failed", "file", rel, "error", err)
+			slog.Warn("failed to delete document after file removal", "code", "kb_delete_failed", "file", rel)
 			return
 		}
 		slog.Info("document deleted after file removal", "file", rel)
@@ -241,7 +308,7 @@ func (w *Watcher) removeFile(ctx context.Context, fullPath string) {
 	}
 	deleted, err := w.docs.DeleteKBDocument(ctx, canonical, alt...)
 	if err != nil {
-		slog.Warn("failed to delete document after file removal", "code", "kb_delete_failed", "file", rel, "error", err)
+		slog.Warn("failed to delete document after file removal", "code", "kb_delete_failed", "file", rel)
 		return
 	}
 	if deleted {

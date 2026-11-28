@@ -158,7 +158,13 @@ func kbNewTool(name, description string, input interface{}) *protocol.Tool {
 	return tool
 }
 
-// kbMarkdownName appends ".md" to a path without a markdown extension.
+// kbMarkdownName is the file name of a document path under the KB
+// directory: the path itself when it ends in ".md", else the path plus ".md"
+// (the name the tools have always written). With the canonical paths of
+// kbmeta.CanonicalPath, which end in .md unless they end in .markdown or
+// .mdx, and with the files the watcher indexes (.md only), it is the
+// canonical path. Every file helper (read, write, remove, exists) names the
+// file through it.
 func kbMarkdownName(p string) string {
 	if kbIsMarkdown(p) {
 		return p

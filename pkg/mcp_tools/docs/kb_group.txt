@@ -68,8 +68,15 @@ TAGS AND LINKS
 ORIGINS
 -------
 - file: written under the KB directory (when one is configured); the watcher
-  keeps it in sync, and metadata updates rewrite its front matter.
-- virtual: stored in the database only (virtual: true, or no KB directory).
+  keeps it in sync, and metadata updates rewrite the front matter keys they
+  change (other keys, comments and order kept).
+- virtual: stored in the database only (virtual: true, no KB directory, a
+  .markdown/.mdx path, or a caller outside the service scope).
+- The KB directory belongs to the service scope (the watcher indexes it as the
+  service principal). Callers whose write scope differs never touch the
+  files: add stores virtual, get does not read files, delete does not remove
+  them, metadata updates leave them as they are. In single-scope and team
+  mode every caller is in the service scope.
 
 TEAM MODE
 ---------

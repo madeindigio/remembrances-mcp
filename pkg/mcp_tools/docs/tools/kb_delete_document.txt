@@ -9,7 +9,9 @@ DESCRIPTION
 -----------
 Removes the document and its chunks (also those stored under the older key
 without '.md'). The file under the KB directory is removed when the document
-is file-backed; virtual documents have no file.
+is file-backed and the caller is in the service scope the KB directory
+belongs to (otherwise the file is kept, with a warning); virtual documents
+have no file.
 
 ARGUMENTS
 ---------

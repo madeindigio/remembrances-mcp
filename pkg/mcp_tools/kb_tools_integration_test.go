@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/ThinkInAIXYZ/go-mcp/protocol"
+	"github.com/madeindigio/remembrances-mcp/v2/internal/kbindex"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/kbmeta"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/principal"
@@ -96,6 +97,15 @@ func newKBToolEnv(t *testing.T, withKBDir bool) *kbToolEnv {
 	}
 	if withKBDir {
 		env.kbDir = t.TempDir()
+		// The KB directory belongs to the service scope (the watcher's):
+		// here alice's, so alice's tool calls touch the files and the other
+		// principals' do not.
+		storage.SetServicePrincipalProvider(func() *principal.Principal {
+			sp := env.alice.Clone()
+			sp.User, sp.IsService = "", true
+			return sp
+		})
+		t.Cleanup(func() { storage.SetServicePrincipalProvider(nil) })
 	}
 	env.tm = NewToolManager(st, bagEmbedder{}, env.kbDir)
 	return env
@@ -311,10 +321,28 @@ func TestKBToolFileAndVirtualOrigins(t *testing.T) {
 		t.Error("a virtual document wrote a file")
 	}
 
-	// The tags argument replaces the front matter tags.
+	// The tags argument replaces the front matter tags, in the file too.
 	out = e.do(t, a, "add", map[string]interface{}{"file_path": "tagged.md", "content": content, "tags": []string{"Override"}})
 	mustContain(t, out, "override")
 	mustNotContain(t, out, "tags[1]: a")
+	got, _ = os.ReadFile(filepath.Join(e.kbDir, "tagged.md"))
+	if p := kbmeta.Parse(string(got)); strings.Join(p.Tags, ",") != "override" || p.Extra["owner"] != "ops" {
+		t.Errorf("the tags argument was not written to the file:\n%s", got)
+	}
+
+	// A path with a dot but no markdown extension is a file document now.
+	out = e.do(t, a, "add", map[string]interface{}{"file_path": "notes/v1.2", "content": "version notes"})
+	mustContain(t, out, "origin: file", "file_path: notes/v1.2.md")
+	if _, err := os.Stat(filepath.Join(e.kbDir, "notes", "v1.2.md")); err != nil {
+		t.Errorf("notes/v1.2.md not written: %v", err)
+	}
+
+	// A reason without a status change is refused with a clear error.
+	e.do(t, a, "outdate", map[string]interface{}{"file_path": "notes/v1.2"})
+	if _, err := call(t, e.tm.markOutdatedHandler, asP(a), map[string]interface{}{"file_path": "notes/v1.2", "reason": "again"}); err == nil ||
+		!strings.Contains(err.Error(), "status change") {
+		t.Errorf("a reason without a status change: %v", err)
+	}
 
 	// A metadata update rewrites the front matter of a file-backed document.
 	out = e.do(t, a, "update", map[string]interface{}{"file_path": "notes/filed.md", "tags": []string{"b", "c/d"}, "review_by": "2027-01-01"})
@@ -448,4 +476,91 @@ func TestKBToolScopeIsolation(t *testing.T) {
 	mustContain(t, out, `updated_by: "app_user:dave"`, "outdated_reason: stale")
 	out = e.do(t, e.bob, "list", map[string]interface{}{"include_outdated": true})
 	mustContain(t, out, "count: 0")
+}
+
+// Delete finds the file a pre-v17 kb_add_document("notes/v1.2") wrote
+// (notes/v1.2.md) next to its legacy chunk rows (notes/v1.2).
+func TestKBToolDeleteFindsTheLegacyFile(t *testing.T) {
+	e := newKBToolEnv(t, true)
+	a := e.alice
+	ctx := asP(a)
+	emb, _ := bagEmbedder{}.EmbedQuery(ctx, "legacy version notes")
+	if err := e.st.SaveDocumentChunks(ctx, "notes/v1.2", []string{"legacy version notes"}, [][]float32{emb}, nil); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(e.kbDir, "notes", "v1.2.md")
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("legacy version notes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := e.do(t, a, "delete", map[string]interface{}{"file_path": "notes/v1.2"})
+	mustContain(t, out, "database: true", "file_removed: true")
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Errorf("the legacy file survived the delete: %v", err)
+	}
+}
+
+// The KB files belong to the service scope: a caller writing to another
+// scope never touches them. add stores a virtual document with a warning,
+// get does not fall back to a file, delete does not remove one, and a
+// metadata update does not rewrite one.
+func TestKBToolFilesystemIsTheServiceScopes(t *testing.T) {
+	e := newKBToolEnv(t, true) // service scope: alice's (a1)
+	amy := e.amy               // same org, write scope a2
+
+	out := e.do(t, amy, "add", map[string]interface{}{"file_path": "amy/notes", "content": "# Amy\n\namy body\n", "tags": []string{"x"}})
+	mustContain(t, out, "origin: virtual", "warnings", "service scope")
+	if _, err := os.Stat(filepath.Join(e.kbDir, "amy", "notes.md")); !os.IsNotExist(err) {
+		t.Errorf("a caller of another scope wrote a KB file: %v", err)
+	}
+
+	// A file the watcher has not indexed yet.
+	file := filepath.Join(e.kbDir, "service", "only.md")
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("service file body"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out = e.do(t, amy, "get", map[string]interface{}{"file_path": "service/only.md"})
+	mustContain(t, out, "No document found")
+	mustNotContain(t, out, "service file body", "filesystem")
+	out = e.do(t, amy, "delete", map[string]interface{}{"file_path": "service/only.md"})
+	mustContain(t, out, "No document found")
+	if _, err := os.Stat(file); err != nil {
+		t.Errorf("a caller of another scope removed a KB file: %v", err)
+	}
+
+	// The service scope's caller does get the file fallback and the removal.
+	out = e.do(t, e.alice, "get", map[string]interface{}{"file_path": "service/only.md"})
+	mustContain(t, out, "source: filesystem", "service file body")
+	out = e.do(t, e.alice, "delete", map[string]interface{}{"file_path": "service/only.md"})
+	mustContain(t, out, "file_removed: true")
+
+	// A file-backed document in amy's scope (stored before the rule) keeps
+	// its file on update and delete.
+	other := filepath.Join(e.kbDir, "amy", "old.md")
+	if err := os.MkdirAll(filepath.Dir(other), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const oldRaw = "# Old\n\nold body\n"
+	if err := os.WriteFile(other, []byte(oldRaw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := kbindex.Build(asP(amy), bagEmbedder{}, oldRaw, kbindex.Options{FilePath: "amy/old.md", Origin: kbmeta.OriginFile})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.SaveKBDocument(asP(amy), res.Write); err != nil {
+		t.Fatal(err)
+	}
+	out = e.do(t, amy, "update", map[string]interface{}{"file_path": "amy/old.md", "tags": []string{"t"}})
+	mustContain(t, out, "file_updated: false", "service scope")
+	out = e.do(t, amy, "delete", map[string]interface{}{"file_path": "amy/old.md"})
+	mustContain(t, out, "database: true", "file_removed: false", "file was kept")
+	if got, _ := os.ReadFile(other); string(got) != oldRaw {
+		t.Errorf("a caller of another scope changed a KB file: %q", got)
+	}
 }

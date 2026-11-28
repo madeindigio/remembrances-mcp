@@ -22,6 +22,10 @@ KB_TOOL_NAMES = {
     "kb_search_documents",
     "kb_get_document",
     "kb_delete_document",
+    "kb_update_document_metadata",
+    "kb_mark_outdated",
+    "kb_related_documents",
+    "kb_list_documents",
 }
 
 

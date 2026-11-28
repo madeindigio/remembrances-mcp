@@ -68,3 +68,25 @@ func TestKnowledgeBaseFilesStayInsideTheDirectory(t *testing.T) {
 		t.Fatalf("the inside symlink was removed: %v", err)
 	}
 }
+
+// kbFileExists names the file like the other file helpers: a document path
+// without a markdown extension finds path + ".md" (a pre-v17 file).
+func TestKBFileExistsUsesTheFileNameRule(t *testing.T) {
+	kb := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(kb, "notes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(kb, "notes", "v1.2.md"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tm := &ToolManager{knowledgeBasePath: kb}
+	for _, p := range []string{"notes/v1.2", "notes/v1.2.md"} {
+		got, _ := tm.readMarkdownFile(p)
+		if !tm.kbFileExists(p) || got != "x" {
+			t.Errorf("%s: exists %v, read %q; both helpers must find notes/v1.2.md", p, tm.kbFileExists(p), got)
+		}
+	}
+	if tm.kbFileExists("notes/v1") {
+		t.Error("a missing file was reported")
+	}
+}

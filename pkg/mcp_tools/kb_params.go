@@ -327,53 +327,106 @@ func kbMarkOutdatedPatch(in MarkOutdatedInput) storage.KBMetadataPatch {
 	return p
 }
 
-// kbFrontMatterFields merges a metadata change into the front matter of a
-// file-backed document. raw is the file as read; doc is the stored document
-// after the update; patch says which fields changed. Unchanged known keys
-// keep their value in the file, unknown keys are kept by SetFrontMatter.
-func kbFrontMatterFields(raw string, doc *storage.KBDoc, patch storage.KBMetadataPatch) kbmeta.FrontMatterFields {
-	p := kbmeta.Parse(raw)
-	f := kbmeta.FrontMatterFields{
-		Tags:         p.Tags,
-		Aliases:      p.Aliases,
-		Status:       p.Status,
-		SupersededBy: p.SupersededBy,
-		ValidUntil:   p.ValidUntil,
-		ReviewBy:     p.ReviewBy,
-		CreatedAt:    p.CreatedAt,
-		UpdatedAt:    p.UpdatedAt,
-	}
-	// Parse falls back to the first heading for the title; only a title the
-	// front matter itself carries is written back.
-	if p.HasFrontMatter && p.Title != "" && p.Title != kbmeta.Parse(p.Body).Title {
-		f.Title = p.Title
-	}
-	if patch.Title != nil {
-		f.Title = doc.Title
-		if f.Title == kbmeta.Parse(p.Body).Title {
-			f.Title = "" // the heading already gives it
+// kbFrontMatterKeys maps a metadata patch to the front matter keys to set
+// and remove in the file of a file-backed document
+// (kbmeta.SetFrontMatterKeys). Only the keys the patch touches are listed:
+// every other key keeps the value written in the file, including values
+// Parse could not read. raw is the file as read.
+func kbFrontMatterKeys(raw string, patch storage.KBMetadataPatch) (map[string]any, []string) {
+	set := map[string]any{}
+	var remove []string
+	str := func(key, v string) {
+		if v == "" {
+			remove = append(remove, key)
+		} else {
+			set[key] = v
 		}
+	}
+	list := func(key string, v []string) {
+		if len(v) == 0 {
+			remove = append(remove, key)
+		} else {
+			set[key] = v
+		}
+	}
+	date := func(key string, v *time.Time) {
+		if v == nil {
+			remove = append(remove, key)
+		} else {
+			set[key] = v.UTC()
+		}
+	}
+	p := kbmeta.Parse(raw)
+	if patch.Title != nil {
+		title := strings.TrimSpace(*patch.Title)
+		// The first heading already gives this title: no key is needed.
+		if title == kbmeta.Parse(p.Body).Title {
+			title = ""
+		}
+		str("title", title)
 	}
 	if patch.Tags != nil {
-		f.Tags = doc.Tags
+		list("tags", *patch.Tags)
 	}
 	if patch.Aliases != nil {
-		f.Aliases = doc.Aliases
+		list("aliases", *patch.Aliases)
 	}
 	if patch.Status != nil {
-		f.Status = doc.Status
-		if f.Status == kbmeta.StatusActive && p.Status == "" {
-			f.Status = "" // active is the default
+		status := *patch.Status
+		if status == kbmeta.StatusActive && p.Status == "" {
+			status = "" // active is the default
 		}
+		str("status", status)
 	}
 	if patch.SupersededBy != nil {
-		f.SupersededBy = doc.SupersededBy
+		str("superseded_by", *patch.SupersededBy)
 	}
 	if patch.ValidUntil != nil {
-		f.ValidUntil = doc.ValidUntil
+		date("valid_until", *patch.ValidUntil)
 	}
 	if patch.ReviewBy != nil {
-		f.ReviewBy = doc.ReviewBy
+		date("review_by", *patch.ReviewBy)
 	}
-	return f
+	return set, remove
+}
+
+// kbRevertPatch is the patch that undoes patch on the document cur (as
+// stored before it): the fields patch touched get cur's values back, and the
+// content hash too.
+func kbRevertPatch(cur *storage.KBDoc, patch storage.KBMetadataPatch) storage.KBMetadataPatch {
+	var r storage.KBMetadataPatch
+	if patch.Title != nil {
+		v := cur.Title
+		r.Title = &v
+	}
+	if patch.Tags != nil {
+		v := append([]string{}, cur.Tags...)
+		r.Tags = &v
+	}
+	if patch.Aliases != nil || patch.Slugs != nil {
+		a := append([]string{}, cur.Aliases...)
+		sl := append([]string{}, cur.Slugs...)
+		r.Aliases, r.Slugs = &a, &sl
+	}
+	if patch.Status != nil {
+		v := cur.Status
+		r.Status = &v
+	}
+	if patch.SupersededBy != nil {
+		v := cur.SupersededBy
+		r.SupersededBy = &v
+	}
+	if patch.ValidUntil != nil {
+		v := cur.ValidUntil
+		r.ValidUntil = &v
+	}
+	if patch.ReviewBy != nil {
+		v := cur.ReviewBy
+		r.ReviewBy = &v
+	}
+	if patch.ContentHash != nil {
+		v := cur.ContentHash
+		r.ContentHash = &v
+	}
+	return r
 }

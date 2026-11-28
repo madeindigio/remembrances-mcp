@@ -122,7 +122,7 @@ func (w *Watcher) initialScan(ctx context.Context) {
 		known, err = w.docs.ListKBFileDocuments(ctx)
 		if err != nil {
 			// Without the list every file is checked with GetKBDocument.
-			slog.Warn("kb watcher could not list stored documents", "code", "kb_list_failed", "error", err)
+			slog.Warn("kb watcher could not list stored documents", "code", "kb_list_failed")
 			known = nil
 		}
 		w.reconcile(ctx, known, len(files), rootErr)
@@ -141,7 +141,7 @@ func (w *Watcher) initialScan(ctx context.Context) {
 
 	slog.Info("initial knowledge base scan completed",
 		"files", len(files), "indexed", stats.indexed, "unchanged", stats.unchanged,
-		"skipped", stats.skipped, "failed", stats.failed)
+		"skipped", stats.skipped, "removed", stats.removed, "failed", stats.failed)
 }
 
 // walk collects the regular .md files under the KB root and watches every
@@ -213,20 +213,13 @@ func (w *Watcher) run(ctx context.Context) {
 			if !strings.HasSuffix(strings.ToLower(evt.Name), ".md") {
 				continue
 			}
-			// Delete / rename events -> remove from DB, unless the file is
-			// already back (an editor that saves by renaming over it): then
-			// it is reprocessed, which the content hash makes cheap.
-			if evt.Op&(fsnotify.Remove|fsnotify.Rename) != 0 {
-				if _, err := os.Lstat(evt.Name); err == nil {
-					debounce[evt.Name] = time.Now()
-					continue
-				}
-				delete(debounce, evt.Name)
-				w.removeFile(ctx, evt.Name)
-				continue
-			}
-			// Create or Write => schedule for debounced processing
-			if evt.Op&(fsnotify.Create|fsnotify.Write) != 0 {
+			// Every event schedules the file for the same debounced
+			// settle: a remove or rename is not acted on at once, because
+			// an atomic-save editor removes or renames the file and writes
+			// it back right after. After the quiet window the file is
+			// removed from the DB only if it is still missing, and
+			// reprocessed (cheap: content hash) if it is back.
+			if evt.Op&(fsnotify.Remove|fsnotify.Rename|fsnotify.Create|fsnotify.Write) != 0 {
 				debounce[evt.Name] = time.Now()
 			}
 		case err, ok := <-w.watcher.Errors:
@@ -235,12 +228,32 @@ func (w *Watcher) run(ctx context.Context) {
 			}
 			slog.Warn("watcher error", "error", err)
 		case now := <-ticker.C:
-			for file, t := range debounce {
-				if now.Sub(t) > 300*time.Millisecond {
-					w.processFile(ctx, file, nil)
-					delete(debounce, file)
-				}
-			}
+			w.flush(ctx, debounce, now)
 		}
 	}
+}
+
+// quietWindow is how long a file must see no event before it is settled.
+const quietWindow = 300 * time.Millisecond
+
+// flush settles the files of debounce whose last event is older than the
+// quiet window, and drops them from it.
+func (w *Watcher) flush(ctx context.Context, debounce map[string]time.Time, now time.Time) {
+	for file, t := range debounce {
+		if now.Sub(t) > quietWindow {
+			w.settle(ctx, file)
+			delete(debounce, file)
+		}
+	}
+}
+
+// settle brings the DB in line with a file after its events: a file that is
+// missing has its document removed; any other file is processed. A stat
+// error other than "not exist" is left to processFile, which reports it.
+func (w *Watcher) settle(ctx context.Context, file string) {
+	if _, err := os.Lstat(file); errors.Is(err, fs.ErrNotExist) {
+		w.removeFile(ctx, file)
+		return
+	}
+	w.processFile(ctx, file, nil)
 }

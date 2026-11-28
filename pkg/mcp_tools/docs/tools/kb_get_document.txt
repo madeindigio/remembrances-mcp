@@ -12,7 +12,9 @@ documents stored as "notes/x" are found too). Returns the full content
 (without front matter), tags, aliases, status, superseded_by, valid_until,
 review_by, outdated/stale flags, document dates, origin, front_matter,
 metadata, created_by/updated_by, resolved links and backlinks. Documents
-stored before v17 return their first chunk, marked legacy.
+stored before v17 return their first chunk, marked legacy. A file of the KB
+directory not indexed yet is read from disk (source: filesystem) only for a
+caller in the service scope the directory belongs to.
 
 ARGUMENTS
 ---------

@@ -22,7 +22,9 @@ func TestKBDocPathsCanonicalAndLegacy(t *testing.T) {
 		{"notes/x.md", "notes/x.md", []string{"notes/x"}},
 		{"./a//b.md", "a/b.md", []string{"./a//b.md", "a/b"}},
 		{"  spaced.md ", "spaced.md", []string{"spaced"}},
-		{"data.txt", "data.txt", nil},
+		{"data.txt", "data.txt.md", []string{"data.txt"}},
+		{"notes/v1.2", "notes/v1.2.md", []string{"notes/v1.2"}},
+		{"notes/x.mdx", "notes/x.mdx", nil},
 	}
 	for _, c := range cases {
 		got, legacy, err := kbDocPaths(c.in)
@@ -174,16 +176,22 @@ func TestKBMarkOutdatedPatch(t *testing.T) {
 	}
 }
 
-func TestKBFrontMatterFieldsRewrite(t *testing.T) {
-	raw := "---\ntitle: Kept\ntags: [old]\nowner: ops\ncreated: 2026-01-02\n---\n# Heading\n\nbody [[x]]\n"
+func TestKBFrontMatterKeysTouchOnlyThePatchedKeys(t *testing.T) {
+	raw := "---\ntitle: Kept\ntags: [old] # old tags\nowner: ops # comment\nstatus: archived\nvalid_until: someday\ncreated: 2026-01-02\n---\n# Heading\n\nbody [[x]]\n"
 	newTags := []string{"new", "a/b"}
-	status := "outdated"
-	doc := &storage.KBDoc{Title: "Kept", Tags: newTags, Status: status}
-	patch := storage.KBMetadataPatch{Tags: &newTags, Status: &status}
-	out := kbmeta.SetFrontMatter(raw, kbFrontMatterFields(raw, doc, patch))
+	patch := storage.KBMetadataPatch{Tags: &newTags}
+	set, remove := kbFrontMatterKeys(raw, patch)
+	out := kbmeta.SetFrontMatterKeys(raw, set, remove)
 	p := kbmeta.Parse(out)
-	if !reflect.DeepEqual(p.Tags, newTags) || p.Status != "outdated" || p.Title != "Kept" || p.Extra["owner"] != "ops" {
+	if !reflect.DeepEqual(p.Tags, newTags) || p.Title != "Kept" || p.Extra["owner"] != "ops" {
 		t.Errorf("rewritten front matter = %+v\n%s", p, out)
+	}
+	// Keys the patch does not touch stay as written, even values Parse
+	// cannot read, with their comments.
+	for _, keep := range []string{"owner: ops # comment", "status: archived", "valid_until: someday", "created: 2026-01-02", "title: Kept"} {
+		if !strings.Contains(out, keep) {
+			t.Errorf("untouched %q lost:\n%s", keep, out)
+		}
 	}
 	if p.CreatedAt == nil || !p.CreatedAt.Equal(time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)) {
 		t.Errorf("created lost: %s", out)
@@ -192,12 +200,43 @@ func TestKBFrontMatterFieldsRewrite(t *testing.T) {
 		t.Errorf("body changed: %q", out)
 	}
 
-	// A title that comes from the heading is not copied into the front matter.
+	// Status, dates and superseded_by set and clear their keys.
+	status, by := "superseded", "new.md"
+	var noDate *time.Time
+	review := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	reviewPtr := &review
+	set, remove = kbFrontMatterKeys(raw, storage.KBMetadataPatch{Status: &status, SupersededBy: &by, ValidUntil: &noDate, ReviewBy: &reviewPtr})
+	out = kbmeta.SetFrontMatterKeys(raw, set, remove)
+	p = kbmeta.Parse(out)
+	if p.Status != "superseded" || p.SupersededBy != "new.md" || p.ValidUntil != nil || p.ReviewBy == nil || !p.ReviewBy.Equal(review) {
+		t.Errorf("status/dates not written: %+v\n%s", p, out)
+	}
+	if strings.Contains(out, "valid_until") || !strings.Contains(out, "owner: ops # comment") {
+		t.Errorf("valid_until not removed or another key touched:\n%s", out)
+	}
+
+	// A title that comes from the heading is not copied into the front
+	// matter, and active (the default) is not written.
 	raw = "# Only Heading\n\ntext\n"
-	doc = &storage.KBDoc{Title: "Only Heading", Tags: newTags}
-	out = kbmeta.SetFrontMatter(raw, kbFrontMatterFields(raw, doc, storage.KBMetadataPatch{Tags: &newTags}))
-	if strings.Contains(out, "title:") || !strings.Contains(out, "tags:") || !strings.HasSuffix(out, raw) {
-		t.Errorf("heading title copied or body changed:\n%s", out)
+	title, active := "Only Heading", kbmeta.StatusActive
+	set, remove = kbFrontMatterKeys(raw, storage.KBMetadataPatch{Title: &title, Status: &active, Tags: &newTags})
+	out = kbmeta.SetFrontMatterKeys(raw, set, remove)
+	if strings.Contains(out, "title:") || strings.Contains(out, "status:") || !strings.Contains(out, "tags:") || !strings.HasSuffix(out, raw) {
+		t.Errorf("heading title or default status copied, or body changed:\n%s", out)
+	}
+}
+
+func TestKBRevertPatchRestoresTheTouchedFields(t *testing.T) {
+	until := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
+	cur := &storage.KBDoc{Title: "T", Tags: []string{"a"}, Status: "active", ValidUntil: &until, ContentHash: "h0"}
+	tags, status, hash := []string{"b"}, "outdated", "h1"
+	r := kbRevertPatch(cur, storage.KBMetadataPatch{Tags: &tags, Status: &status, ContentHash: &hash})
+	if r.Tags == nil || !reflect.DeepEqual(*r.Tags, []string{"a"}) || r.Status == nil || *r.Status != "active" ||
+		r.ContentHash == nil || *r.ContentHash != "h0" {
+		t.Errorf("revert patch = %+v", r)
+	}
+	if r.Title != nil || r.ValidUntil != nil || r.Aliases != nil || r.Reason != nil {
+		t.Errorf("revert patch touches fields the patch did not: %+v", r)
 	}
 }
 

@@ -7,9 +7,14 @@ Change the metadata of a document without re-embedding it.
 
 DESCRIPTION
 -----------
-Only the given fields change. For a file-backed document the file's front
-matter is rewritten too (body and unknown keys kept), so the watcher does not
-revert the change. A status change records who made it, when and why
+Only the given fields change. For a file-backed document the front matter
+keys of the given fields are rewritten in the file too (every other key,
+comments, key order and the body kept) and the new file hash is stored, so
+the watcher neither reverts the change nor re-embeds the file. If the file
+cannot be written the change is rolled back and the call fails. A caller
+outside the service scope the KB directory belongs to updates the database
+only (file_updated: false, with a warning). A reason without a status change
+is refused. A status change records who made it, when and why
 (outdated_by, outdated_at, outdated_reason).
 
 ARGUMENTS

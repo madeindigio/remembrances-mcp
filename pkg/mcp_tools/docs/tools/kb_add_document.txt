@@ -14,9 +14,13 @@ keeps its creation date. A leading YAML front matter block is honoured (title,
 tags, aliases, status, superseded_by, valid_until, review_by, created/date,
 updated); other keys are kept as front_matter. Only the body is embedded.
 
-When a KB directory is configured the content is also written there as given
-(origin: file), unless virtual is true; without a KB directory the document is
-virtual (database only).
+When a KB directory is configured the content is also written there (origin:
+file), unless virtual is true; with the tags argument, the file's front matter
+tags are set to them (other keys kept), so the file and the database agree.
+The document is virtual (database only, with a warning where it applies)
+without a KB directory, for a .markdown or .mdx path (the watcher indexes .md
+only), and for a caller whose write scope is not the service scope the KB
+directory belongs to (single-scope and team mode: every caller is in it).
 
 ARGUMENTS
 ---------
@@ -31,7 +35,8 @@ metadata: object (optional)
     chunk_size and chunk_overlap are set by the tool.
 
 tags: array of strings (optional)
-    Replace the front matter tags. 'a/b' is hierarchical.
+    Replace the front matter tags (in the written file too). 'a/b' is
+    hierarchical.
 
 virtual: boolean (optional, default false)
     Store in the database only, without writing a file.
