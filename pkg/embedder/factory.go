@@ -21,27 +21,63 @@ type Config struct {
 	GGUFModelPath string
 	GGUFThreads   int
 	GGUFGPULayers int
+	// GGUFMaxTokens caps tokens per GGUF call (<=0: GOMEM_GGUF_MAX_TOKENS or
+	// DefaultGGUFMaxTokens).
+	GGUFMaxTokens int
 }
 
-// NewEmbedderFromConfig crea una instancia de Embedder basada en la configuración disponible.
-// Prioridad: GGUF (local) > Ollama > OpenAI
-// Retorna error si no se encuentra ninguna configuración válida.
+// NewEmbedderFromConfig creates an Embedder from the available configuration.
+// Priority: GGUF (local) > Ollama > OpenAI.
+// The result is always wrapped in FullTextEmbedder, so long texts are split
+// and averaged instead of truncated. Use Unwrap to reach the provider.
 func NewEmbedderFromConfig(cfg *Config) (Embedder, error) {
+	inner, budget, err := newProviderEmbedder(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return NewFullTextEmbedder(inner, budget), nil
+}
+
+// Unwrap returns the provider embedder inside a FullTextEmbedder, or e itself.
+func Unwrap(e Embedder) Embedder {
+	if fe, ok := e.(*FullTextEmbedder); ok {
+		return fe.Unwrap()
+	}
+	return e
+}
+
+// newProviderEmbedder builds the provider embedder and the byte budget
+// FullTextEmbedder uses when the provider cannot count tokens.
+func newProviderEmbedder(cfg *Config) (Embedder, int, error) {
 	if cfg == nil {
-		return nil, fmt.Errorf("configuration is required")
+		return nil, 0, fmt.Errorf("configuration is required")
 	}
 
-	// Prioridad 1: GGUF (modelo local - más eficiente)
+	// Priority 1: GGUF (local model). It counts tokens itself; its MaxChars
+	// is the fallback budget for older shim libraries.
 	if cfg.GGUFModelPath != "" {
-		return NewGGUFEmbedder(cfg.GGUFModelPath, cfg.GGUFThreads, cfg.GGUFGPULayers)
+		g, err := NewGGUFEmbedderFromConfig(GGUFConfig{
+			ModelPath: cfg.GGUFModelPath,
+			Threads:   cfg.GGUFThreads,
+			GPULayers: cfg.GGUFGPULayers,
+			MaxTokens: cfg.GGUFMaxTokens,
+		})
+		if err != nil {
+			return nil, 0, err
+		}
+		return g, g.MaxChars(), nil
 	}
 
 	// Prioridad 2: Ollama (si URL está disponible)
 	if cfg.OllamaURL != "" {
 		if cfg.OllamaModel == "" {
-			return nil, fmt.Errorf("ollama URL provided but model is missing")
+			return nil, 0, fmt.Errorf("ollama URL provided but model is missing")
 		}
-		return NewOllamaEmbedder(cfg.OllamaURL, cfg.OllamaModel)
+		o, err := NewOllamaEmbedder(cfg.OllamaURL, cfg.OllamaModel)
+		if err != nil {
+			return nil, 0, err
+		}
+		return o, OllamaCharBudget, nil
 	}
 
 	// Prioridad 3: OpenAI (si API key está disponible)
@@ -50,10 +86,14 @@ func NewEmbedderFromConfig(cfg *Config) (Embedder, error) {
 			// Usar modelo por defecto si no se especifica
 			cfg.OpenAIModel = "text-embedding-3-large"
 		}
-		return NewOpenAIEmbedder(cfg.OpenAIKey, cfg.OpenAIBaseURL, cfg.OpenAIModel)
+		o, err := NewOpenAIEmbedder(cfg.OpenAIKey, cfg.OpenAIBaseURL, cfg.OpenAIModel)
+		if err != nil {
+			return nil, 0, err
+		}
+		return o, OpenAICharBudget, nil
 	}
 
-	return nil, fmt.Errorf("no valid embedder configuration found: either GGUF_MODEL_PATH, OLLAMA_URL, or OPENAI_API_KEY must be provided")
+	return nil, 0, fmt.Errorf("no valid embedder configuration found: either GGUF_MODEL_PATH, OLLAMA_URL, or OPENAI_API_KEY must be provided")
 }
 
 // NewEmbedderFromEnv crea una instancia de Embedder leyendo la configuración desde variables de entorno.
@@ -61,6 +101,7 @@ func NewEmbedderFromConfig(cfg *Config) (Embedder, error) {
 // - GGUF_MODEL_PATH: Ruta al archivo GGUF del modelo
 // - GGUF_THREADS: Número de threads a usar (opcional)
 // - GGUF_GPU_LAYERS: Número de capas GPU (opcional)
+// - GOMEM_GGUF_MAX_TOKENS: max tokens per GGUF call (optional, default 2048)
 // - OLLAMA_URL: URL del servidor Ollama
 // - OLLAMA_EMBEDDING_MODEL: Modelo de embedding de Ollama
 // - OPENAI_API_KEY: Clave API de OpenAI
@@ -71,6 +112,7 @@ func NewEmbedderFromEnv() (Embedder, error) {
 		GGUFModelPath: getEnv("GGUF_MODEL_PATH", ""),
 		GGUFThreads:   getEnvInt("GGUF_THREADS", 0),
 		GGUFGPULayers: getEnvInt("GGUF_GPU_LAYERS", 0),
+		GGUFMaxTokens: getEnvInt("GOMEM_GGUF_MAX_TOKENS", 0),
 		OllamaURL:     getEnv("OLLAMA_URL", ""),
 		OllamaModel:   getEnv("OLLAMA_EMBEDDING_MODEL", ""),
 		OpenAIKey:     getEnv("OPENAI_API_KEY", ""),
@@ -186,6 +228,19 @@ type MainConfig interface {
 	GetOpenAIModel() string
 }
 
+// ggufMaxTokensConfig is implemented by configurations that set the GGUF
+// per-call token cap. Optional so existing MainConfig implementations still work.
+type ggufMaxTokensConfig interface {
+	GetGGUFMaxTokens() int
+}
+
+func ggufMaxTokensFrom(mainCfg MainConfig) int {
+	if c, ok := mainCfg.(ggufMaxTokensConfig); ok {
+		return c.GetGGUFMaxTokens()
+	}
+	return 0
+}
+
 // CodeMainConfig extends MainConfig with code-specific embedding model getters.
 // This interface allows specialized code embedding models (e.g., CodeRankEmbed,
 // Jina-code-embeddings) to be used for code indexing while using a different
@@ -208,6 +263,7 @@ func NewEmbedderFromMainConfig(mainCfg MainConfig) (Embedder, error) {
 		GGUFModelPath: mainCfg.GetGGUFModelPath(),
 		GGUFThreads:   mainCfg.GetGGUFThreads(),
 		GGUFGPULayers: mainCfg.GetGGUFGPULayers(),
+		GGUFMaxTokens: ggufMaxTokensFrom(mainCfg),
 		OllamaURL:     mainCfg.GetOllamaURL(),
 		OllamaModel:   mainCfg.GetOllamaModel(),
 		OpenAIKey:     mainCfg.GetOpenAIKey(),
@@ -243,6 +299,7 @@ func NewCodeEmbedderFromMainConfig(mainCfg CodeMainConfig) (Embedder, error) {
 		GGUFModelPath: mainCfg.GetCodeGGUFModelPath(),
 		GGUFThreads:   mainCfg.GetGGUFThreads(),
 		GGUFGPULayers: mainCfg.GetGGUFGPULayers(),
+		GGUFMaxTokens: ggufMaxTokensFrom(mainCfg),
 		OllamaURL:     mainCfg.GetOllamaURL(),
 		OllamaModel:   mainCfg.GetCodeOllamaModel(),
 		OpenAIKey:     mainCfg.GetOpenAIKey(),

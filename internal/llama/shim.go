@@ -11,6 +11,24 @@ import (
 	"github.com/ebitengine/purego"
 )
 
+// shimErrTooManyTokens mirrors RM_LLAMA_ERR_TOO_MANY_TOKENS in llama_shim.h.
+const shimErrTooManyTokens = -7
+
+// ErrTooManyTokens is returned by Model.Embed when the text tokenizes to more
+// tokens than one ubatch (or the context) holds. Nothing was decoded; the
+// caller should split the text and embed the pieces.
+var ErrTooManyTokens = errors.New("llama: text has more tokens than the context holds")
+
+// ErrTokenCountUnsupported is returned by Model.CountTokens when the loaded
+// shim library predates rm_llama_tokenize_count.
+var ErrTokenCountUnsupported = errors.New("llama: shim library cannot count tokens")
+
+// legacyShimContextTokens is the context size used when Options.MaxTokens is
+// set but the shim cannot report the model's training context. Nearly every
+// embedding model is trained with at least 512 positions, so a larger context
+// would risk running past the position table of short-context models.
+const legacyShimContextTokens = 512
+
 // PoolingType selects how llama.cpp pools token embeddings into a single vector.
 //
 // NOTE: This is an internal option type. Its values are NOT the llama.cpp enum
@@ -47,6 +65,13 @@ type Options struct {
 	ContextSize  uint32
 	BatchSize    uint32
 	UBatchSize   uint32
+
+	// MaxTokens, when non-zero, replaces ContextSize, BatchSize and UBatchSize
+	// with min(model training context, MaxTokens) once the model is loaded, so
+	// one embedding call can take a whole training-context worth of tokens.
+	// With a shim that cannot report the training context the size is
+	// min(512, MaxTokens).
+	MaxTokens uint32
 
 	// Behavior knobs
 	UseMMap   bool
@@ -130,6 +155,23 @@ type api struct {
 	modelNEmb func(model unsafe.Pointer) int32
 
 	embedText func(ctx unsafe.Pointer, model unsafe.Pointer, text string, addSpecial bool, parseSpecial bool, out []float32, outLen int32, nThreads int32, nThreadsBatch int32, normalize int32) int32
+
+	// Optional symbols, added after the first shim release. nil when the
+	// loaded libllama_shim is older; callers must check before use.
+	modelNCtxTrain func(model unsafe.Pointer) int32
+	tokenizeCount  func(model unsafe.Pointer, text string, addSpecial bool, parseSpecial bool) int32
+}
+
+// registerOptional binds fptr to name when the library exports it and
+// reports whether it did. Older shim libraries lack the newer symbols; they
+// must still load.
+func registerOptional(fptr any, handle uintptr, name string) bool {
+	sym, err := purego.Dlsym(handle, name)
+	if err != nil || sym == 0 {
+		return false
+	}
+	purego.RegisterFunc(fptr, sym)
+	return true
 }
 
 var (
@@ -160,6 +202,8 @@ func ensureAPI(ctx context.Context) (*api, error) {
 		purego.RegisterLibFunc(&a.ctxFree, libs.llamaShim, "rm_llama_free")
 		purego.RegisterLibFunc(&a.modelNEmb, libs.llamaShim, "rm_llama_model_n_embd")
 		purego.RegisterLibFunc(&a.embedText, libs.llamaShim, "rm_llama_embed_text")
+		registerOptional(&a.modelNCtxTrain, libs.llamaShim, "rm_llama_model_n_ctx_train")
+		registerOptional(&a.tokenizeCount, libs.llamaShim, "rm_llama_tokenize_count")
 
 		// Must be called once per process.
 		a.backendInit()
@@ -174,6 +218,9 @@ type Model struct {
 	model     unsafe.Pointer
 	ctx       unsafe.Pointer
 	normalize int32
+
+	// Context length the model was trained with; 0 when the shim cannot tell.
+	nCtxTrain int
 
 	// Model parameters (stored for dynamic limit calculations)
 	contextSize uint32
@@ -200,6 +247,22 @@ func LoadModel(ctx context.Context, modelPath string, opts Options) (*Model, err
 		return nil, fmt.Errorf("failed to load model: %s", modelPath)
 	}
 
+	nCtxTrain := 0
+	if a.modelNCtxTrain != nil {
+		nCtxTrain = int(a.modelNCtxTrain(model))
+	}
+	if opts.MaxTokens > 0 {
+		size := opts.MaxTokens
+		limit := uint32(legacyShimContextTokens)
+		if nCtxTrain > 0 {
+			limit = uint32(nCtxTrain)
+		}
+		if limit < size {
+			size = limit
+		}
+		opts.ContextSize, opts.BatchSize, opts.UBatchSize = size, size, size
+	}
+
 	ctxPtr := a.ctxInit(model, opts.ContextSize, opts.BatchSize, opts.UBatchSize, int32(opts.Threads), int32(opts.ThreadsBatch), llamaPoolingValue(opts.Pooling), llamaAttentionValue(opts.Attention), true)
 	if ctxPtr == nil {
 		a.modelFree(model)
@@ -211,6 +274,7 @@ func LoadModel(ctx context.Context, modelPath string, opts Options) (*Model, err
 		model:       model,
 		ctx:         ctxPtr,
 		normalize:   opts.Normalize,
+		nCtxTrain:   nCtxTrain,
 		contextSize: opts.ContextSize,
 		batchSize:   opts.BatchSize,
 		ubatchSize:  opts.UBatchSize,
@@ -249,6 +313,40 @@ func (m *Model) UBatchSize() uint32 {
 	return m.ubatchSize
 }
 
+// NCtxTrain returns the context length the model was trained with, or 0 when
+// the loaded shim cannot report it.
+func (m *Model) NCtxTrain() int {
+	if m == nil {
+		return 0
+	}
+	return m.nCtxTrain
+}
+
+// CanCountTokens reports whether CountTokens is available with the loaded shim.
+// When it is, the shim also refuses over-long texts with ErrTooManyTokens
+// instead of aborting the process.
+func (m *Model) CanCountTokens() bool {
+	return m != nil && m.a != nil && m.a.tokenizeCount != nil
+}
+
+// CountTokens returns how many tokens text produces, special tokens included,
+// exactly as Embed would feed it to the model.
+func (m *Model) CountTokens(text string) (int, error) {
+	if !m.CanCountTokens() {
+		return 0, ErrTokenCountUnsupported
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.model == nil {
+		return 0, fmt.Errorf("model is not initialized")
+	}
+	n := m.a.tokenizeCount(m.model, text, true, true)
+	if n < 0 {
+		return 0, fmt.Errorf("llama tokenization failed (code=%d)", n)
+	}
+	return int(n), nil
+}
+
 func (m *Model) Embed(ctx context.Context, text string, threads int) ([]float32, error) {
 	if m == nil || m.ctx == nil || m.model == nil {
 		return nil, fmt.Errorf("model is not initialized")
@@ -283,6 +381,9 @@ func (m *Model) Embed(ctx context.Context, text string, threads int) ([]float32,
 	// Ensure the slice backing array isn't collected during the call.
 	runtime.KeepAlive(out)
 
+	if rc == shimErrTooManyTokens {
+		return nil, ErrTooManyTokens
+	}
 	if rc != 0 {
 		return nil, fmt.Errorf("llama embedding failed (code=%d)", rc)
 	}

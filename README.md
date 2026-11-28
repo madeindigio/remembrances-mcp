@@ -396,6 +396,7 @@ If no configuration file is found, the server will use environment variables and
 - `--gguf-model-path`: Path to GGUF model file for local embeddings (NEW)
 - `--gguf-threads`: Number of threads for GGUF model (0 = auto-detect) (NEW)
 - `--gguf-gpu-layers`: Number of GPU layers for GGUF model (0 = CPU only) (NEW)
+- `--gguf-max-tokens`: Maximum tokens per GGUF embedding call, capped by the model's training context (default: 2048). Longer texts are split and their vectors averaged, never truncated
 - `--ollama-url`: Ollama server URL (default: http://localhost:11434)
 - `--ollama-model`: Ollama model for embeddings
 - `--openai-key`: OpenAI API key
@@ -428,6 +429,7 @@ All flags can be set via environment variables prefixed with `GOMEM_` and dashes
 - `GOMEM_GGUF_MODEL_PATH`
 - `GOMEM_GGUF_THREADS`
 - `GOMEM_GGUF_GPU_LAYERS`
+- `GOMEM_GGUF_MAX_TOKENS`
 - `GOMEM_OLLAMA_URL`
 - `GOMEM_OLLAMA_MODEL`
 - `GOMEM_OPENAI_KEY`
