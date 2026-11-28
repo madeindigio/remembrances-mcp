@@ -1,7 +1,10 @@
 # ADR: SurrealDB 4 support and the 3.x line
 
-- Status: Proposed (2026-11-27). Accepted when the feat/surrealdb-4 branch passes the
-  full 3.x and 4.x integration matrix and the product owner signs it off.
+- Status: Accepted (2026-11-28). Proposed on 2026-11-27. The product owner decided on
+  2026-11-28 to integrate SurrealDB 4 support into `main`, after v2.5.1 shipped on 3.x.
+  The integrated branch passes the matrix: embedded 4.0.1, remote 3.3.5 and remote 4.0.1,
+  plus a migrate-v4 run from a real v2.5.1 embedded store. Open points are listed at the
+  end.
 - Suite tracking: ALCH-EP-0010. Suite copy: suite ADR 020,
   `docs/development/decisions/020-surrealdb-4-support-and-the-3x-line.md`.
 - Related: Decision 001 (migrate-v3 shells out to the upstream `surreal` binary),
@@ -65,10 +68,11 @@ These facts drive the decision:
    `OUTDATED_STORAGE_3X:` (code -11). Remembrances maps both to a pointer at
    migrate-v4. External databases get a
    documented export and import runbook, and the same command with ws:// endpoints.
-4. **Schema.** Migration v15 rebuilds the FULLTEXT indexes and records the engine
+4. **Schema.** Migration v16 rebuilds the FULLTEXT indexes and records the engine
    major in `schema_version`. It is idempotent.
-5. **Branching.** The work lives on `feat/surrealdb-4`. `main` stays on 3.x until
-   this ADR is accepted and v1 (2026-12-15, on 3.x) has shipped.
+5. **Branching.** The work lived on `feat/surrealdb-4`. v1 shipped on 3.x as v2.5.1
+   (2026-11-28). The branch was then integrated into `main` on top of OSS team mode,
+   which took migration v15, so the engine migration is v16.
 
 ## Consequences
 
@@ -98,3 +102,23 @@ These facts drive the decision:
   unacceptable as the only path for user data.
 - **Dropping 3.x servers entirely.** Nothing is gained, because the v2 SDK covers
   3.3+ for free.
+
+## Open points (2026-11-28)
+
+- **Wrapper statement errors on the 4.x line.** The embedded wrapper's fix that reports
+  a failure in any statement of a multi-statement query (`surrealdb-3x`, v1.2.0) is not
+  yet on its `feat/surrealdb-4` branch, so the prebuilt 4.x library still reports only
+  the first statement's error. Remembrances does not depend on it: the migrations run
+  one statement per call, and team mode reads back every transactional write. The fix
+  should still be ported before the 4.x library is released.
+- **Level-4 tightening.** On a 4.x database at compatibility level 4, redefining a
+  field over existing rows needs MIGRATE EXISTING ROWS with a fallback value. For
+  `record<org>` and `record<mem_scope>` that fallback is the legacy org and the
+  unassigned scope. A store that still holds rows without an org (labels quarantined by
+  v13) keeps its scope columns optional instead of being tightened, so those rows are
+  never handed to the legacy scope.
+- **Release artefacts.** The macOS and Windows builds of the 4.x embedded library are
+  not produced yet; Linux is built and tested.
+- **Image size.** The Docker images carry `surreal` 4.0.1 and `surreal3` 3.3.5 for the
+  migration window only. `surreal3` is to be removed in the first minor release after
+  the 4.x line ships.
