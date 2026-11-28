@@ -97,8 +97,10 @@ var rawQueryAllowlist = map[string]int{
 	// Behind tags: the SurrealQL probe (surrealprobe) checks statements
 	// against an embedded engine of its own, and the v7 migration check
 	// (tools) reads the schema version of a store it opens itself.
-	"cmd/surrealql-probe/main.go|*surrealembedded.DB.Query":         1,
-	"cmd/surrealql-probe/rm239.go|*surrealembedded.DB.Query":        1,
+	"cmd/surrealql-probe/backend.go|*surrealembedded.DB.Query":      1,
+	"cmd/surrealql-probe/main.go|main.backend.Query":                1,
+	"cmd/surrealql-probe/risky.go|main.backend.Query":               2,
+	"cmd/surrealql-probe/rm239.go|main.backend.Query":               1,
 	"cmd/test-migration-v7/main.go|*storage.SurrealDBStorage.Query": 1,
 }
 
