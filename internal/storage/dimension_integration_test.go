@@ -179,7 +179,7 @@ func TestReembedBringsAStoreToANewWidthAndResumes(t *testing.T) {
 	logs.Reset()
 
 	SetEmbeddingDimension(384)
-	plan, err := tn.st.PlanReembed(ctx, 384)
+	plan, err := tn.st.PlanReembed(ctx, 384, 0)
 	if err != nil {
 		t.Fatalf("plan: %v", err)
 	}
@@ -208,7 +208,7 @@ func TestReembedBringsAStoreToANewWidthAndResumes(t *testing.T) {
 	if err := tn.st.InitializeSchema(ctx); !errors.Is(err, ErrEmbeddingDimensionMismatch) {
 		t.Fatalf("startup over an interrupted reembed must be refused, got %v", err)
 	}
-	mid, err := tn.st.PlanReembed(ctx, 384)
+	mid, err := tn.st.PlanReembed(ctx, 384, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +266,7 @@ func TestReembedBringsAStoreToANewWidthAndResumes(t *testing.T) {
 	}
 
 	// Third run: nothing to do.
-	again, err := tn.st.PlanReembed(ctx, 384)
+	again, err := tn.st.PlanReembed(ctx, 384, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

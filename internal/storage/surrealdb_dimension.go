@@ -160,8 +160,8 @@ func distinctIndexWidths(cols []migrations.VectorColumn) []int {
 }
 
 // PlanReembed reports what Reembed would do at dim. It reads only.
-func (s *SurrealDBStorage) PlanReembed(ctx context.Context, dim int) (*migrations.ReembedPlan, error) {
-	return migrations.PlanReembed(ctx, s, dim)
+func (s *SurrealDBStorage) PlanReembed(ctx context.Context, dim, pieceSize int) (*migrations.ReembedPlan, error) {
+	return migrations.PlanReembed(ctx, s, dim, pieceSize)
 }
 
 // Reembed brings every vector table to opts.Dimension (see

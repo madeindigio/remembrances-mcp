@@ -37,7 +37,9 @@ embedding model to re-embed with.
 
 Per vector table it drops the HNSW index, re-embeds every row from the text
 the store keeps (memories, events and knowledge base chunks), then defines
-the index at the new width. Code embeddings are not kept as text: they are
+the index at the new width. Long memories and events also get their search
+pieces (one vector per piece, so a search finds them by their best-matching
+piece); this runs at the same width too, for memories stored before v18. Code embeddings are not kept as text: they are
 cleared and the indexed files are marked changed, so re-index each code
 project (code_index_project) afterwards.
 
@@ -157,14 +159,15 @@ func reembedStore(ctx context.Context, st *storage.SurrealDBStorage, emb, codeEm
 	}
 	storage.SetEmbeddingDimension(dim)
 
-	plan, err := st.PlanReembed(ctx, dim)
+	pieceSize := embedder.PieceSizeOf(emb)
+	plan, err := st.PlanReembed(ctx, dim, pieceSize)
 	if err != nil {
 		reembedFailure(errOut, o.Verbose, "plan-failed", err)
 		return repairExitFailed
 	}
 	printReembedPlan(out, plan)
 	if !plan.Pending() {
-		fmt.Fprintf(out, "Nothing to re-embed: every vector table is at %d.\n", dim)
+		fmt.Fprintf(out, "Nothing to re-embed: every vector table is at %d and every long memory and event has its pieces.\n", dim)
 		return repairExitOK
 	}
 	if o.DryRun {
@@ -188,6 +191,8 @@ func reembedStore(ctx context.Context, st *storage.SurrealDBStorage, emb, codeEm
 		Dimension: dim,
 		BatchSize: o.BatchSize,
 		Embed:     reembedFunc(emb),
+		Pieces:    reembedPiecesFunc(emb),
+		PieceSize: pieceSize,
 	})
 	if err != nil {
 		printReembedReport(out, report)
@@ -232,12 +237,20 @@ func reembedFunc(emb embedder.Embedder) migrations.ReembedFunc {
 	}
 }
 
+// reembedPiecesFunc builds the search pieces the way the write paths do:
+// events with EmbedDocuments, memories with EmbedQuery.
+func reembedPiecesFunc(emb embedder.Embedder) migrations.ReembedPiecesFunc {
+	return func(ctx context.Context, table, text string) ([][]float32, error) {
+		return embedder.EmbedPieces(ctx, emb, text, table != "events")
+	}
+}
+
 func cleared(r *migrations.ReembedReport) bool {
 	if r == nil {
 		return false
 	}
-	for _, n := range r.Cleared {
-		if n > 0 {
+	for table, n := range r.Cleared {
+		if n > 0 && strings.HasPrefix(table, "code_") {
 			return true
 		}
 	}
@@ -261,6 +274,9 @@ func printReembedPlan(w io.Writer, p *migrations.ReembedPlan) {
 	if p.CodeFiles > 0 {
 		fmt.Fprintf(w, "  code files to mark for re-indexing: %d\n", p.CodeFiles)
 	}
+	for _, pp := range p.Pieces {
+		fmt.Fprintf(w, "  %-16s pieces   long rows %d, without pieces %d (piece size %d)\n", pp.Table, pp.Long, pp.Pending, p.PieceSize)
+	}
 }
 
 // printReembedReport prints what was done: table names and counts only.
@@ -275,8 +291,12 @@ func printReembedReport(w io.Writer, r *migrations.ReembedReport) {
 	for _, n := range r.Cleared {
 		cl += n
 	}
-	fmt.Fprintf(w, "Re-embedded %d rows, cleared %d code vectors, marked %d code files for re-indexing, rebuilt %d indexes.\n",
-		re, cl, r.CodeFilesReset, r.TablesRebuilt)
+	pc := 0
+	for _, n := range r.Pieced {
+		pc += n
+	}
+	fmt.Fprintf(w, "Re-embedded %d rows, cleared %d code or derived vectors, marked %d code files for re-indexing, rebuilt %d indexes, built pieces for %d long rows.\n",
+		re, cl, r.CodeFilesReset, r.TablesRebuilt, pc)
 }
 
 // reembedFailure prints a fixed failure code and, only with --verbose, the

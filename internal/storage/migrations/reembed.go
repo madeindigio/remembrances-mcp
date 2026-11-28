@@ -16,6 +16,10 @@ const (
 	// Code symbols and chunks are embedded from text the indexer composes
 	// from the source file, which the store does not keep in that form.
 	ReembedModeClear = "clear"
+	// ReembedModeDerived drops the rows at another width: they are derived
+	// from another table's text (vector_pieces from vector_memories) and are
+	// rebuilt by the pieces pass.
+	ReembedModeDerived = "derived"
 )
 
 // Fixed reembed failure codes. Errors wrap them; the CLI prints the code and
@@ -31,6 +35,10 @@ var (
 // written with EmbedDocuments, the others with EmbedQuery).
 type ReembedFunc func(ctx context.Context, table string, texts []string) ([][]float32, error)
 
+// ReembedPiecesFunc returns the search-piece vectors of a text read from
+// table (vector_memories or events), nil when the text fits one piece.
+type ReembedPiecesFunc func(ctx context.Context, table, text string) ([][]float32, error)
+
 // ReembedOptions configures Reembed.
 type ReembedOptions struct {
 	// Dimension is the target width. Required.
@@ -39,6 +47,25 @@ type ReembedOptions struct {
 	BatchSize int
 	// Embed is required for every table in ReembedModeEmbed.
 	Embed ReembedFunc
+	// Pieces and PieceSize drive the pieces pass (v18,
+	// docs/adr/multi-piece-embeddings.md): every live memory and event
+	// longer than PieceSize characters that has no pieces at Dimension gets
+	// them. Either unset skips the pass.
+	Pieces    ReembedPiecesFunc
+	PieceSize int
+}
+
+// PieceTables are the tables whose long rows carry search pieces: the
+// memories in vector_pieces, the events on the row.
+var PieceTables = []string{"vector_memories", "events"}
+
+// ReembedPiecesPlan is what the pieces pass would do to one table.
+type ReembedPiecesPlan struct {
+	Table string
+	// Long is the number of live rows longer than the piece size, Pending
+	// those without pieces at the target width.
+	Long    int
+	Pending int
 }
 
 // ReembedTablePlan is what reembed would do to one vector table.
@@ -64,12 +91,21 @@ type ReembedPlan struct {
 	// CodeFiles is how many indexed code files would be marked for
 	// re-indexing (their stored hash is cleared).
 	CodeFiles int
+	// PieceSize is the piece size the plan counted with, 0 when the pieces
+	// pass was not planned; Pieces is its per-table view.
+	PieceSize int
+	Pieces    []ReembedPiecesPlan
 }
 
 // Pending reports whether any table needs work.
 func (p *ReembedPlan) Pending() bool {
 	for _, t := range p.Tables {
 		if !t.Done {
+			return true
+		}
+	}
+	for _, t := range p.Pieces {
+		if t.Pending > 0 {
 			return true
 		}
 	}
@@ -85,6 +121,8 @@ type ReembedReport struct {
 	CodeFilesReset int
 	// TablesRebuilt is how many HNSW indexes were defined at the new width.
 	TablesRebuilt int
+	// Pieced is, per table, how many rows got search pieces.
+	Pieced map[string]int
 }
 
 // reembedSource says where a table's text lives and how to compose the text
@@ -113,8 +151,9 @@ var reembedSources = map[string]reembedSource{
 	"events": {mode: ReembedModeEmbed, columns: "content", text: func(r map[string]interface{}) string {
 		return stringOf(r["content"])
 	}},
-	"code_symbols": {mode: ReembedModeClear},
-	"code_chunks":  {mode: ReembedModeClear},
+	"code_symbols":    {mode: ReembedModeClear},
+	"code_chunks":     {mode: ReembedModeClear},
+	VectorPiecesTable: {mode: ReembedModeDerived},
 }
 
 func stringOf(v interface{}) string {
@@ -138,8 +177,8 @@ func pendingWhere(mode string) string {
 }
 
 // PlanReembed reports, per vector table, what Reembed would do at dim. It
-// reads only.
-func PlanReembed(ctx context.Context, exec Executor, dim int) (*ReembedPlan, error) {
+// reads only. pieceSize > 0 also plans the pieces pass at that size.
+func PlanReembed(ctx context.Context, exec Executor, dim, pieceSize int) (*ReembedPlan, error) {
 	if dim < 1 {
 		return nil, fmt.Errorf("reembed: invalid dimension %d", dim)
 	}
@@ -174,6 +213,16 @@ func PlanReembed(ctx context.Context, exec Executor, dim int) (*ReembedPlan, err
 	if codeWork {
 		if plan.CodeFiles, err = countRows(ctx, exec, "code_files", "file_hash != ''", dim); err != nil {
 			return nil, err
+		}
+	}
+	if pieceSize > 0 {
+		plan.PieceSize = pieceSize
+		for _, table := range PieceTables {
+			pp, err := planPieces(ctx, exec, table, dim, pieceSize, plan)
+			if err != nil {
+				return nil, err
+			}
+			plan.Pieces = append(plan.Pieces, pp)
 		}
 	}
 	return plan, nil
@@ -222,11 +271,15 @@ func Reembed(ctx context.Context, exec Executor, opts ReembedOptions) (*ReembedR
 	if batch <= 0 {
 		batch = 32
 	}
-	plan, err := PlanReembed(ctx, exec, dim)
+	pieceSize := opts.PieceSize
+	if opts.Pieces == nil {
+		pieceSize = 0
+	}
+	plan, err := PlanReembed(ctx, exec, dim, 0)
 	if err != nil {
 		return nil, err
 	}
-	report := &ReembedReport{Reembedded: map[string]int{}, Cleared: map[string]int{}}
+	report := &ReembedReport{Reembedded: map[string]int{}, Cleared: map[string]int{}, Pieced: map[string]int{}}
 	level := CompatibilityLevel(ctx, exec)
 	codeWork := false
 	for _, tp := range plan.Tables {
@@ -251,6 +304,13 @@ func Reembed(ctx context.Context, exec Executor, opts ReembedOptions) (*ReembedR
 		}
 
 		switch src.mode {
+		case ReembedModeDerived:
+			// The pieces pass below rebuilds them at the new width.
+			if _, err := exec.Query(ctx, fmt.Sprintf("DELETE %s WHERE %s RETURN NONE;",
+				tp.Table, pendingWhere(ReembedModeEmbed)), map[string]interface{}{"dim": dim}); err != nil {
+				return report, fmt.Errorf("reembed %s: drop derived rows: %w", tp.Table, err)
+			}
+			report.Cleared[tp.Table] = tp.Pending
 		case ReembedModeClear:
 			codeWork = true
 			if _, err := exec.Query(ctx, fmt.Sprintf("UPDATE %s SET %s = NONE WHERE %s RETURN NONE;",
@@ -259,6 +319,14 @@ func Reembed(ctx context.Context, exec Executor, opts ReembedOptions) (*ReembedR
 			}
 			report.Cleared[tp.Table] = tp.Pending
 		default:
+			if tp.Table == "events" {
+				// Piece vectors at the old width would break the event
+				// search; the pieces pass rebuilds them.
+				if _, err := exec.Query(ctx, "UPDATE events SET "+EventPieceField+" = NONE WHERE "+eventPiecesStale+" RETURN NONE;",
+					map[string]interface{}{"dim": dim}); err != nil {
+					return report, fmt.Errorf("reembed %s: drop piece vectors: %w", tp.Table, err)
+				}
+			}
 			n, err := reembedRows(ctx, exec, opts.Embed, tp.Table, src, dim, batch)
 			report.Reembedded[tp.Table] = n
 			if err != nil {
@@ -292,7 +360,217 @@ func Reembed(ctx context.Context, exec Executor, opts ReembedOptions) (*ReembedR
 		report.CodeFilesReset = n
 		slog.Info("reembed: code files marked for re-indexing", "files", n)
 	}
+	if pieceSize > 0 {
+		for _, table := range PieceTables {
+			n, err := buildPieces(ctx, exec, opts.Pieces, table, dim, pieceSize, batch)
+			report.Pieced[table] = n
+			if err != nil {
+				return report, err
+			}
+			slog.Info("reembed: pieces done", "table", table, "rows", n)
+		}
+	}
 	return report, nil
+}
+
+// eventPiecesStale selects events whose piece vectors are not at $dim.
+const eventPiecesStale = EventPieceField + " != NONE AND array::len(" + EventPieceField + "[0] ?? []) != $dim"
+
+// longLive selects the live rows longer than $size characters: the rows that
+// have search pieces. string::len counts characters and the write path cuts
+// pieces by bytes, so a short multi-byte text that has pieces when saved is
+// not picked up here; saving it again rebuilds its pieces.
+const longLive = "valid_to = NONE AND string::len(content) > $size"
+
+// planPieces counts what the pieces pass would do to table. It reuses the
+// plan's view of the piece table: when vector_pieces is not defined (a store
+// below v18) nothing can be built.
+func planPieces(ctx context.Context, exec Executor, table string, dim, size int, plan *ReembedPlan) (ReembedPiecesPlan, error) {
+	pp := ReembedPiecesPlan{Table: table}
+	params := map[string]interface{}{"dim": dim, "size": size}
+	long, err := countLive(ctx, exec, table, longLive, params)
+	if err != nil {
+		return pp, err
+	}
+	pp.Long = long
+	if long == 0 {
+		return pp, nil
+	}
+	switch table {
+	case "events":
+		pp.Pending, err = countLive(ctx, exec, table, longLive+" AND ("+EventPieceField+" = NONE OR array::len("+EventPieceField+"[0] ?? []) != $dim)", params)
+		return pp, err
+	default:
+		err = pendingMemories(ctx, exec, dim, size, 256, func(string, string) error {
+			pp.Pending++
+			return nil
+		})
+		return pp, err
+	}
+}
+
+func countLive(ctx context.Context, exec Executor, table, where string, params map[string]interface{}) (int, error) {
+	rows, err := exec.Query(ctx, fmt.Sprintf("SELECT count() AS n FROM %s WHERE %s GROUP ALL;", table, where), params)
+	if err != nil {
+		if isMissingTableError(err) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	if len(rows) == 0 {
+		return 0, nil
+	}
+	return toInt(rows[0]["n"])
+}
+
+// pendingMemories calls visit, in id order, for every live memory longer
+// than size characters that has no live piece at dim.
+func pendingMemories(ctx context.Context, exec Executor, dim, size, batch int, visit func(id, content string) error) error {
+	after := ""
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		where := longLive
+		params := map[string]interface{}{"size": size, "dim": dim}
+		if after != "" {
+			where += " AND id > type::record($after)"
+			params["after"] = after
+		}
+		rows, err := exec.Query(ctx, fmt.Sprintf(
+			"SELECT <string> id AS id, content FROM vector_memories WHERE %s ORDER BY id LIMIT %d;", where, batch), params)
+		if err != nil {
+			return fmt.Errorf("reembed pieces: read memories: %w", err)
+		}
+		if len(rows) == 0 {
+			return nil
+		}
+		ids := make([]string, len(rows))
+		for i, r := range rows {
+			ids[i] = stringOf(idOf(r))
+		}
+		if ids[len(ids)-1] == after {
+			return fmt.Errorf("reembed pieces: %w", ErrReembedNoProgress)
+		}
+		have, err := exec.Query(ctx, fmt.Sprintf(
+			"SELECT <string> memory AS memory FROM %s WHERE valid_to = NONE AND array::len(embedding) = $dim AND memory IN $ids.map(|$s| type::record($s)) ORDER BY memory;",
+			VectorPiecesTable), map[string]interface{}{"dim": dim, "ids": ids})
+		if err != nil && !isMissingTableError(err) {
+			return fmt.Errorf("reembed pieces: read pieces: %w", err)
+		}
+		done := make(map[string]bool, len(have))
+		for _, h := range have {
+			done[stringOf(h["memory"])] = true
+		}
+		for i, r := range rows {
+			if done[ids[i]] {
+				continue
+			}
+			if err := visit(ids[i], stringOf(r["content"])); err != nil {
+				return err
+			}
+		}
+		after = ids[len(ids)-1]
+	}
+}
+
+// memoryPiecesWrite replaces the pieces of the memory $id with $pieces, in
+// one transaction, with the memory's own tenancy.
+const memoryPiecesWrite = `BEGIN TRANSACTION;
+LET $m = type::record($id);
+DELETE ` + VectorPiecesTable + ` WHERE memory = $m RETURN NONE;
+FOR $p IN $pieces {
+	CREATE ` + VectorPiecesTable + ` CONTENT {
+		org_id: $m.org_id,
+		scope: $m.scope,
+		created_by: $m.created_by,
+		valid_from: time::now(),
+		updated_at: time::now(),
+		version: sequence::nextval('` + ChangeFeedSequence + `'),
+		memory: $m,
+		piece_index: $p.piece_index,
+		piece_count: $piece_count,
+		embedding: $p.embedding
+	} RETURN NONE;
+};
+COMMIT TRANSACTION;`
+
+// buildPieces gives every pending long row of table its search pieces. It is
+// resumable: a row that has pieces at dim is not pending any more.
+func buildPieces(ctx context.Context, exec Executor, pieces ReembedPiecesFunc, table string, dim, size, batch int) (int, error) {
+	done := 0
+	write := func(id, content string) error {
+		vecs, err := pieces(ctx, table, content)
+		if err != nil {
+			return fmt.Errorf("reembed pieces %s: %w: %v", table, ErrReembedEmbedFailed, err)
+		}
+		if len(vecs) == 0 {
+			return nil
+		}
+		rendered := make([][]float64, len(vecs))
+		for i, v := range vecs {
+			if len(v) != dim {
+				return fmt.Errorf("reembed pieces %s: %w: the embedder returned %d values, the target is %d", table, ErrReembedWidth, len(v), dim)
+			}
+			f := make([]float64, dim)
+			for j, x := range v {
+				f[j] = float64(x)
+			}
+			rendered[i] = f
+		}
+		if table == "events" {
+			if _, err := exec.Query(ctx, "UPDATE type::record($id) SET "+EventPieceField+" = $pieces RETURN NONE;",
+				map[string]interface{}{"id": id, "pieces": rendered}); err != nil {
+				return fmt.Errorf("reembed pieces %s: write: %w", table, err)
+			}
+		} else {
+			params := make([]map[string]interface{}, len(rendered))
+			for i, f := range rendered {
+				params[i] = map[string]interface{}{"piece_index": i, "embedding": f}
+			}
+			if _, err := exec.Query(ctx, memoryPiecesWrite, map[string]interface{}{
+				"id": id, "pieces": params, "piece_count": len(params)}); err != nil {
+				return fmt.Errorf("reembed pieces %s: write: %w", table, err)
+			}
+		}
+		done++
+		return nil
+	}
+
+	if table != "events" {
+		return done, pendingMemories(ctx, exec, dim, size, batch, write)
+	}
+	after := ""
+	for {
+		if err := ctx.Err(); err != nil {
+			return done, err
+		}
+		where := longLive + " AND (" + EventPieceField + " = NONE OR array::len(" + EventPieceField + "[0] ?? []) != $dim)"
+		params := map[string]interface{}{"size": size, "dim": dim}
+		if after != "" {
+			where += " AND id > type::record($after)"
+			params["after"] = after
+		}
+		rows, err := exec.Query(ctx, fmt.Sprintf(
+			"SELECT <string> id AS id, content FROM events WHERE %s ORDER BY id LIMIT %d;", where, batch), params)
+		if err != nil {
+			return done, fmt.Errorf("reembed pieces %s: read: %w", table, err)
+		}
+		if len(rows) == 0 {
+			return done, nil
+		}
+		last := ""
+		for _, r := range rows {
+			last = stringOf(idOf(r))
+			if err := write(last, stringOf(r["content"])); err != nil {
+				return done, err
+			}
+		}
+		if last == after {
+			return done, fmt.Errorf("reembed pieces %s: %w", table, ErrReembedNoProgress)
+		}
+		after = last
+	}
 }
 
 func vectorIndexFor(table string) struct{ Table, Index, Field string } {
