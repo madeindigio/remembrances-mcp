@@ -114,14 +114,20 @@ func TestRepairMigrationAndDetectionLogsNeverNameLabelsOrgsOrRecords(t *testing.
 	if err := st.IndexVector(bob, "", "zelda-private-label vector content", vec(3), nil); err != nil {
 		t.Fatalf("IndexVector: %v", err)
 	}
+	// A long one, so the pieces pass (v18) runs over the label too.
+	longLabel := strings.Repeat("zelda-private-label long vector content. ", 20)
+	if err := st.IndexVector(bob, "", longLabel, vec(4), nil); err != nil {
+		t.Fatalf("IndexVector: %v", err)
+	}
 	withDimension(t, 384)
-	if _, err := st.PlanReembed(ctx, 384); err != nil {
+	if _, err := st.PlanReembed(ctx, 384, piecesTestSize); err != nil {
 		t.Fatalf("PlanReembed: %v", err)
 	}
-	if _, err := st.Reembed(ctx, migrations.ReembedOptions{Dimension: 384, Embed: bagEmbed(384)}); err != nil {
+	if _, err := st.Reembed(ctx, migrations.ReembedOptions{Dimension: 384, Embed: bagEmbed(384),
+		Pieces: bagPiecesFunc(piecesTestSize), PieceSize: piecesTestSize}); err != nil {
 		t.Fatalf("Reembed: %v", err)
 	}
-	if !strings.Contains(logs.String(), "reembed: table done") {
+	if !strings.Contains(logs.String(), "reembed: table done") || !strings.Contains(logs.String(), "reembed: pieces done") {
 		t.Error("reembed did not log; the check would be vacuous")
 	}
 	if err := st.CheckEmbeddingDimension(ctx); err != nil {
@@ -138,6 +144,7 @@ func TestRepairMigrationAndDetectionLogsNeverNameLabelsOrgsOrRecords(t *testing.
 	forbidden := []string{
 		"zelda", "bob", "secret-subject-x", "foreignorgx", "foreign-org-name", "legacy_zelda",
 		"kv_memories:", "app_user:", "mem_scope:", "org:", "code_indexing_jobs:",
+		"vector_memories:", "vector_pieces:",
 	}
 	for _, secret := range forbidden {
 		for _, line := range strings.Split(out, "\n") {

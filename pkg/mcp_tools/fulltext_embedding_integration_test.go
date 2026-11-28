@@ -65,11 +65,11 @@ func topVectorResult(t *testing.T, emb embedder.Embedder) string {
 	if idx := strings.Index(long, fullTextTailFact); idx < 405 || len(long) < 3100 {
 		t.Fatalf("fixture: fact at %d, length %d", idx, len(long))
 	}
-	// Distractors share no word with the query. A distractor that shares even
-	// one query word outranks the long memory: one vector for 3.1k bytes
-	// dilutes a single sentence (measured here 0.019 vs 0.143), the same
-	// effect the real model shows. That needs one vector per piece, a
-	// follow-up; this test covers "the tail is embedded at all".
+	// Distractors share no word with the query: this test covers "the tail
+	// is embedded at all". A distractor that shares query words outranks the
+	// long memory's whole-text vector (one vector for 3.1k bytes dilutes a
+	// single sentence, as the real model does); the piece vectors handle
+	// that case (memory_pieces_integration_test.go).
 	memories := []string{
 		"Weekly yoga class moved to Thursday evenings.",
 		"The printer on the second floor needs new toner.",
