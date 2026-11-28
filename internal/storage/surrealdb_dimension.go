@@ -52,8 +52,13 @@ func (e *EmbeddingDimensionError) Error() string {
 		return fmt.Sprintf("%s: the store's vector tables use different widths (%s; configured %d); run `remembrances-mcp reembed` to bring every table to %d",
 			e.Code, stored, e.Configured, e.Configured)
 	default:
-		return fmt.Sprintf("%s: the embedder produces %d-dimension vectors but the store was built at %s; run `remembrances-mcp reembed` to re-embed it at %d, or configure the embedding model the store was built with",
+		msg := fmt.Sprintf("%s: the embedder produces %d-dimension vectors but the store was built at %s; run `remembrances-mcp reembed` to re-embed it at %d",
 			e.Code, e.Configured, stored, e.Configured)
+		if len(e.Stored) == 1 {
+			msg += fmt.Sprintf(", or set GOMEM_EMBEDDING_DIMENSION=%d to keep working at the stored width (vectors are truncated or padded to it, "+
+				"which keeps search quality only for Matryoshka models such as text-embedding-3)", e.Stored[0])
+		}
+		return msg + ", or configure the embedding model the store was built with"
 	}
 }
 

@@ -20,9 +20,10 @@ const (
 // embedder produces. Its content does not matter.
 const dimensionProbeText = "dimension probe"
 
-// dimensionProbeTimeout bounds the probe: a remote embedder may have to load
-// its model first.
-const dimensionProbeTimeout = 2 * time.Minute
+// dimensionProbeTimeout bounds the probe. It is short so an unreachable
+// embedder does not hold startup: the store's own width is used then, and a
+// fresh store without one refuses to start (set GOMEM_EMBEDDING_DIMENSION).
+const dimensionProbeTimeout = 15 * time.Second
 
 // Where the width came from, for the startup log.
 const (

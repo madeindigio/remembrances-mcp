@@ -76,3 +76,19 @@ func TestNormalizeEmbeddingCountsWidthMismatches(t *testing.T) {
 		t.Errorf("counted %d mismatches, want 2", got)
 	}
 }
+
+// TestMismatchRefusalNamesBothWaysOut: the refusal of a store built at one
+// width offers reembed and, for one stored width, keeping that width with
+// GOMEM_EMBEDDING_DIMENSION. It carries numbers and a fixed code only.
+func TestMismatchRefusalNamesBothWaysOut(t *testing.T) {
+	msg := (&EmbeddingDimensionError{Code: CodeEmbeddingDimensionMismatch, Configured: 1536, Stored: []int{768}}).Error()
+	for _, want := range []string{CodeEmbeddingDimensionMismatch, "remembrances-mcp reembed", "GOMEM_EMBEDDING_DIMENSION=768", "1536"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("refusal %q lacks %q", msg, want)
+		}
+	}
+	mixed := (&EmbeddingDimensionError{Code: CodeEmbeddingDimensionMismatch, Configured: 384, Stored: []int{384, 768}}).Error()
+	if strings.Contains(mixed, "GOMEM_EMBEDDING_DIMENSION") {
+		t.Errorf("a store with mixed widths has no single width to keep: %q", mixed)
+	}
+}
