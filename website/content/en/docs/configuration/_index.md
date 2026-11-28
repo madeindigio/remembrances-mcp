@@ -43,6 +43,8 @@ gguf-gpu-layers: 32
 
 # Transport options
 # MCP Streamable HTTP is the recommended network transport for MCP tools.
+# Without authentication, bind a loopback address (127.0.0.1:3000) or enable team-mode:
+# an unauthenticated listener on every interface is refused at startup.
 mcp-http: false
 mcp-http-addr: "3000"
 mcp-http-endpoint: "/mcp"
@@ -87,8 +89,8 @@ export GOMEM_OPENAI_MODEL="text-embedding-3-large"
 # GOMEM_MCP_HTTP: Enable MCP Streamable HTTP transport (default: false)
 export GOMEM_MCP_HTTP=false
 
-# GOMEM_MCP_HTTP_ADDR: MCP Streamable HTTP server address (default: :3000)
-export GOMEM_MCP_HTTP_ADDR=":3000"
+# GOMEM_MCP_HTTP_ADDR: MCP Streamable HTTP server address (default: 3000, every interface)
+export GOMEM_MCP_HTTP_ADDR="127.0.0.1:3000"
 
 # GOMEM_MCP_HTTP_ENDPOINT: MCP Streamable HTTP endpoint path (default: /mcp)
 export GOMEM_MCP_HTTP_ENDPOINT="/mcp"
@@ -96,8 +98,8 @@ export GOMEM_MCP_HTTP_ENDPOINT="/mcp"
 # GOMEM_HTTP: Enable JSON HTTP API for integration with other systems (default: false)
 export GOMEM_HTTP=false
 
-# GOMEM_HTTP_ADDR: HTTP server address (default: :8080)
-export GOMEM_HTTP_ADDR=":8080"
+# GOMEM_HTTP_ADDR: HTTP server address (default: :8080, every interface)
+export GOMEM_HTTP_ADDR="127.0.0.1:8080"
 
 # GOMEM_KNOWLEDGE_BASE: Path to the folder with markdown files for the knowledge base
 export GOMEM_KNOWLEDGE_BASE="./kb"
@@ -110,18 +112,34 @@ export GOMEM_SURREALDB_USER="root"
 
 # GOMEM_SURREALDB_PASS: Password for remote SurrealDB (default: root)
 export GOMEM_SURREALDB_PASS="root"
+
+# GOMEM_TEAM_MODE: Enable team mode, one shared memory for every team token holder (default: false)
+export GOMEM_TEAM_MODE=false
+
+# GOMEM_INSECURE_NO_AUTH: Allow serving without auth on a non-loopback address (default: false)
+export GOMEM_INSECURE_NO_AUTH=false
+
+# GOMEM_TRUSTED_PROXIES: Reverse proxy addresses whose X-Forwarded-For is believed (default: empty)
+export GOMEM_TRUSTED_PROXIES="172.30.42.10/32"
 ```
 
 ## Key Configuration Options
 
 ### Database (embedded or remote, you will need a SurrealDB server if using remote mode)
 
-- `db-path`: Path to embedded SurrealDB (default: `./remembrances.db`)
+Remembrances runs on SurrealDB 4.x: the embedded engine is SurrealDB 4.0.1
+(SurrealKV storage) and a remote server must be 4.x. Datastores written by
+SurrealDB 3.x (v2.5.x and earlier) must be moved with `remembrances-mcp migrate-v4`
+first; see [SurrealDB 4](../surrealdb/).
 
-And to access a remote SurrealDB instance:
-- `surrealdb-url`: URL for remote SurrealDB instance
+- `db-path`: Path to embedded SurrealDB (default: `./remembrances.db`). A plain path, `surrealkv://` and `file://` open SurrealKV
+- `surrealdb-namespace` / `surrealdb-database`: Namespace and database (default: `test` / `test`)
+
+And to access a remote SurrealDB 4.x instance (when set, it is used instead of `db-path`):
+- `surrealdb-url`: URL for remote SurrealDB instance (e.g. `ws://localhost:8000`)
 - `surrealdb-user`: Username (default: `root`)
 - `surrealdb-pass`: Password (default: `root`)
+- `surrealdb-start-cmd`: Command to start a SurrealDB server when the first connection fails (default: empty)
 
 ### GGUF Embeddings
 
@@ -132,8 +150,43 @@ And to access a remote SurrealDB instance:
 ### Transport
 
 - `mcp-http`: Enable MCP Streamable HTTP transport
-- `mcp-http-addr`: MCP Streamable HTTP server address (default: `:3000`)
+- `mcp-http-addr`: MCP Streamable HTTP server address (default: `3000`, i.e. every interface)
 - `mcp-http-endpoint`: MCP endpoint path (default: `/mcp`)
+- `http`: Enable the HTTP JSON API (default: `false`)
+- `http-addr`: HTTP JSON API address (default: `:8080`, i.e. every interface)
+
+{{% alert title="Unauthenticated network listeners are refused" color="warning" %}}
+An `mcp-http-addr` or `http-addr` that listens on every interface or on a
+public address (`3000`, `:3000` and the `:8080` default included) is a startup
+error when no auth provider is loaded. Bind a loopback address
+(`127.0.0.1:3000`), enable `team-mode`, load an auth provider module, or set
+`insecure-no-auth` to accept the risk. stdio mode is unaffected.
+{{% /alert %}}
+
+### Team mode and access control
+
+See [Team Mode](../team-mode/) for the full guide.
+
+| Option | Env var | Default | Meaning |
+|---|---|---|---|
+| `team-mode` | `GOMEM_TEAM_MODE` | `false` | One shared memory for every holder of a team token; needs `mcp-http` or `http` |
+| `insecure-no-auth` | `GOMEM_INSECURE_NO_AUTH` | `false` | Allow serving without authentication on a non-loopback address |
+| `admin-socket` | `GOMEM_ADMIN_SOCKET` | `admin.sock` next to the datastore | Unix socket the team CLI uses to reach the running server |
+| `team-invites` | `GOMEM_TEAM_INVITES` | `members` | Who may create invites: `members` (any team token) or `admin-cli` (CLI only) |
+| `team-redeem-rate` | `GOMEM_TEAM_REDEEM_RATE` | `5` | `POST /team/redeem` attempts per client IP per minute |
+| `trusted-proxies` | `GOMEM_TRUSTED_PROXIES` | empty | Reverse proxy addresses or CIDRs whose `X-Forwarded-For` is believed (comma separated in the env); list only the proxy's own addresses |
+| `require-principal` | `GOMEM_REQUIRE_PRINCIPAL` | `false` | Refuse storage calls without a principal instead of falling back to the legacy identity (also refuses the stdio local user) |
+| `code-tools-roots` | `GOMEM_CODE_TOOLS_ROOTS` | empty | Comma-separated absolute directories a tenant's code projects may live under; empty disables code indexing, watch and edit tools for tenants |
+
+```yaml
+# Shared team memory behind a TLS proxy
+team-mode: true
+mcp-http: true
+mcp-http-addr: ":3000"
+http: true
+http-addr: ":8080"
+trusted-proxies: ["172.30.42.10/32"]
+```
 
 ## Example Configurations
 
@@ -158,7 +211,7 @@ db-path: "./remembrances.db"
 
 ```yaml
 http: true
-http-addr: ":8080"
+http-addr: "127.0.0.1:8080"   # or ":8080" with team-mode: true
 ```
 
 ### Code-Specific Embedding Models
@@ -201,7 +254,3 @@ You have all the above configuration available through command line flags. Check
 ```bash
 remembrances-mcp --help
 ```
-```
-<file_path>
-remembrances-mcp/website/content/en/docs/configuration/_index.md
-</file_path>

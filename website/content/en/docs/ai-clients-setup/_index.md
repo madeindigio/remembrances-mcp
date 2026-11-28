@@ -1,7 +1,7 @@
 ---
 title: "AI Clients Setup"
 linkTitle: "AI Clients Setup"
-weight: 3
+weight: 5
 description: >
   Configuration in AI clients
 ---

@@ -189,6 +189,9 @@ and, on the first start under 4.x, rebuilds the full-text index. SurrealDB 4
 changed BM25 scoring. Event search relevance is now in [0, 1] and ranks the same
 fixtures in the same order on 3.x and 4.x.
 
+Step-by-step guide, Docker commands and troubleshooting:
+[SurrealDB 4 on the website](https://madeindigio.github.io/remembrances-mcp/en/docs/surrealdb/).
+
 ## 🚀 GGUF Embeddings (NEW)
 
 Remembrances-MCP now supports loading local GGUF embedding models directly! This provides:
@@ -590,10 +593,12 @@ Serving without authentication on a non-loopback address (`:3000`,
 
 See [docs/TEAM_MODE.md](docs/TEAM_MODE.md) for invites, adopting an existing
 single-user memory, the threat model and every option.
+The user guide, with the Docker + Caddy deployment and MCP client setup, is
+[Team Mode on the website](https://madeindigio.github.io/remembrances-mcp/en/docs/team-mode/).
 
 ## Requirements
 
-- Go 1.20+
+- Go 1.24+
 - SurrealDB (embedded or external)
 - Ollama (optional, for local embeddings)
 - OpenAI API key (optional, for cloud embeddings)
