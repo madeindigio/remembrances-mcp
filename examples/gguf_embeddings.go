@@ -36,11 +36,14 @@ func main() {
 	fmt.Printf("Configuration: threads=%d, gpu_layers=%d\n", *threads, *gpuLayers)
 
 	start := time.Now()
-	emb, err := embedder.NewGGUFEmbedder(*modelPath, *threads, *gpuLayers)
+	gguf, err := embedder.NewGGUFEmbedder(*modelPath, *threads, *gpuLayers)
 	if err != nil {
 		log.Fatalf("Failed to create embedder: %v", err)
 	}
-	defer emb.Close()
+	defer gguf.Close()
+	// As the server does: texts the model cannot take in one call are split
+	// and averaged, never cut.
+	emb := embedder.NewFullTextEmbedder(gguf, gguf.MaxChars())
 
 	loadTime := time.Since(start)
 	fmt.Printf("Model loaded in %v\n", loadTime)
@@ -73,7 +76,7 @@ func main() {
 	testBatch(ctx, emb)
 }
 
-func runBenchmark(ctx context.Context, emb *embedder.GGUFEmbedder) {
+func runBenchmark(ctx context.Context, emb embedder.Embedder) {
 	fmt.Println("Running benchmark...")
 
 	texts := []string{
@@ -121,7 +124,7 @@ func runBenchmark(ctx context.Context, emb *embedder.GGUFEmbedder) {
 	fmt.Printf("Embeddings per second: %.2f\n", float64(totalEmbeddings)/elapsed.Seconds())
 }
 
-func testBatch(ctx context.Context, emb *embedder.GGUFEmbedder) {
+func testBatch(ctx context.Context, emb embedder.Embedder) {
 	texts := []string{
 		"First example text",
 		"Second example text",
