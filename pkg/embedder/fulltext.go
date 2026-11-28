@@ -38,14 +38,17 @@ const (
 	tokenFillRatio = 0.85
 
 	// DefaultPieceSize is the byte length of the search pieces EmbedPieces
-	// cuts a long memory into (docs/adr/multi-piece-embeddings.md). It is the
-	// knowledge-base chunk default: small enough that one fact dominates its
-	// piece's vector, far below every model's context limit.
-	DefaultPieceSize = DefaultMaxChunkSize
+	// cuts a long memory into (docs/adr/multi-piece-embeddings.md). It
+	// matches the --chunk-size default the server configures pieces with:
+	// small enough that one fact dominates its piece's vector (measured with
+	// nomic-embed-text-v1.5: a buried fact scores 0.716 in its 800-byte
+	// piece, 0.651 at 400 with overlap, 0.382 in the whole 3.1k text), far
+	// below every model's context limit.
+	DefaultPieceSize = 800
 
 	// DefaultPieceOverlap is the overlap between consecutive pieces, so a
 	// sentence cut at a piece boundary is whole in one of the two pieces.
-	DefaultPieceOverlap = DefaultChunkOverlap
+	DefaultPieceOverlap = 100
 )
 
 // TokenCounter is implemented by embedders that can count tokens exactly

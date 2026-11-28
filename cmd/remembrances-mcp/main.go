@@ -445,6 +445,9 @@ func Main() {
 		slog.Error("failed to create embedder", "error", err)
 		os.Exit(1)
 	}
+	// Long memories and events get one vector per search piece of
+	// --chunk-size bytes (docs/adr/multi-piece-embeddings.md).
+	embedder.ConfigurePieces(embedderInstance, cfg.GetChunkSize(), cfg.GetChunkOverlap())
 
 	// Initialize code-specific embedder for code indexing
 	// If a code-specific model is configured, use it; otherwise, use the default embedder

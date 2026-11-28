@@ -122,6 +122,8 @@ func runReembedCommand(ctx context.Context, args []string) int {
 		reembedFailure(os.Stderr, *verbose, "embedder-failed", err)
 		return repairExitFailed
 	}
+	// The pieces are cut as the server cuts them.
+	embedder.ConfigurePieces(emb, cfg.GetChunkSize(), cfg.GetChunkOverlap())
 	codeEmb, err := embedder.NewCodeEmbedderFromMainConfig(cfg)
 	if err != nil {
 		reembedFailure(os.Stderr, *verbose, "embedder-failed", err)
