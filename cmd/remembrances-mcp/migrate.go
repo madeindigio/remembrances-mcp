@@ -12,7 +12,7 @@ import (
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migratev3"
 )
 
-// runSubcommand dispatches the migration subcommands before the main
+// runSubcommand dispatches the migration and team subcommands before the main
 // configuration is loaded, because they take their own flag sets and must work
 // against a datastore the server itself refuses to open.
 //
@@ -29,6 +29,8 @@ func runSubcommand(ctx context.Context) (handled bool, exitCode int) {
 		return true, runMigrate(ctx, os.Args[2:])
 	case "repair-v13":
 		return true, runRepairV13(ctx, os.Args[2:], os.Stdin, os.Stdout, os.Stderr)
+	case "team":
+		return true, runTeam(ctx, os.Args[2:])
 	default:
 		return false, 0
 	}

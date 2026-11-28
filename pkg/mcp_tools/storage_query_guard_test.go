@@ -80,6 +80,13 @@ var rawQueryAllowlist = map[string]int{
 	"modules/commercial/db-sync-server/merged_storage.go|storage.FullStorage.Query": 1,
 	"modules/commercial/db-sync-server/synced_storage.go|storage.FullStorage.Query": 1,
 
+	// The team mode service reads and writes its own core tables (team,
+	// team_token, team_invite) by record id, with no tenant data in them.
+	// Its one read of memory tables is --adopt-legacy, which filters on the
+	// legacy org explicitly and is reachable only from the team CLI and the
+	// peer-uid-checked admin socket, never from a tool or a route.
+	"internal/team/service.go|team.Querier.Query": 20,
+
 	// Developer diagnostics: separate binaries that open an engine of their
 	// own and query it directly. They hold no principal, serve no request
 	// and are not reachable from any tool or route.

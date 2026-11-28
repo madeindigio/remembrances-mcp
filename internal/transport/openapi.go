@@ -31,6 +31,10 @@ import (
 // cannot disagree about it.
 const DefaultMCPEndpoint = "/mcp"
 
+// HealthPath is the unauthenticated liveness probe served on both the HTTP
+// API listener and the MCP Streamable HTTP listener.
+const HealthPath = "/health"
+
 // APIVersion is the version of the HTTP surface this document describes. It is
 // deliberately independent of the binary version, which release builds inject
 // with -ldflags: the document describes a contract, and the contract does not

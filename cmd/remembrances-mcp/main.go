@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"github.com/madeindigio/remembrances-mcp/v2/internal/kb"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/requestinfo"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
+	"github.com/madeindigio/remembrances-mcp/v2/internal/team"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/transport"
 	_ "github.com/madeindigio/remembrances-mcp/v2/modules/standard"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/embedder"
@@ -46,10 +48,18 @@ func normalizeBindAddr(addr string, defaultAddr string) string {
 	return addr
 }
 
-func generateInstructions(storageInstance storage.FullStorage) string {
+func generateInstructions(storageInstance storage.FullStorage, teamMode bool) string {
 	// Startup work with no request behind it: it lists the indexed projects to
 	// put them in the server instructions, and with require_principal on that
 	// read needs an identity like any other.
+	//
+	// In team mode the instructions are built once, possibly before the team
+	// exists, when the service identity is still the legacy local user: the
+	// list would show that user's projects to every member. Members list the
+	// team's projects with code_list_projects instead.
+	if teamMode {
+		return instructionsText("Run code_list_projects to see the team's indexed projects.")
+	}
 	ctx := storage.ServiceContext(context.Background())
 	projects, err := storageInstance.ListCodeProjects(ctx)
 	projectList := "None currently indexed."
@@ -60,6 +70,12 @@ func generateInstructions(storageInstance storage.FullStorage) string {
 		}
 		projectList = strings.Join(list, ", ")
 	}
+	return instructionsText(projectList)
+}
+
+// instructionsText renders the MCP server instructions around the list of
+// indexed projects.
+func instructionsText(projectList string) string {
 
 	return fmt.Sprintf(`Welcome to Remembrances-MCP Server!
 
@@ -188,6 +204,15 @@ func Main() {
 	var t mcptransport.ServerTransport
 	var httpTransport *transport.HTTPTransport
 	var mcpHTTPServer *transport.MCPHTTPServer
+	// The normalised bind addresses, kept for the startup guards.
+	var mcpHTTPAddr, httpAddr string
+	if cfg.HTTP {
+		httpAddr = cfg.HTTPAddr
+		if env := os.Getenv("GOMEM_HTTP_ADDR"); env != "" {
+			httpAddr = env
+		}
+		httpAddr = normalizeBindAddr(httpAddr, "8080")
+	}
 
 	// Setup MCP Streamable HTTP transport if enabled
 	if cfg.MCPStreamableHTTP || cfg.SSE {
@@ -221,6 +246,7 @@ func Main() {
 		}
 
 		addr = normalizeBindAddr(addr, "3000")
+		mcpHTTPAddr = addr
 		slog.Info("MCP Streamable HTTP transport enabled", "address", addr, "endpoint", endpoint)
 		// The endpoint is served by transport.MCPHTTPServer rather than by
 		// go-mcp's own http.Server, so the authentication layer, the principal
@@ -237,6 +263,19 @@ func Main() {
 	} else {
 		slog.Info("Starting MCP over stdio (default)")
 		t = mcptransport.NewStdioServerTransport()
+	}
+
+	// Team mode's transport guard needs nothing but the configuration, so it
+	// fails here, before the datastore is opened. The full set of guards runs
+	// again once the modules, and their auth providers, are known.
+	if cfg.TeamMode {
+		if err := team.CheckStartup(team.StartupConfig{
+			TeamMode: true, MCPHTTP: mcpHTTPServer != nil, MCPHTTPAddr: mcpHTTPAddr,
+			HTTP: cfg.HTTP, HTTPAddr: httpAddr,
+		}); err != nil {
+			slog.Error("refusing to start", "error", err)
+			os.Exit(1)
+		}
 	}
 
 	// Tenancy (RM-2, RM-10). Two decisions are made here and nowhere else.
@@ -398,8 +437,67 @@ func Main() {
 		fmt.Fprintln(os.Stderr, notice)
 	}
 
+	// Team mode (Stream B). The service works on the storage as created,
+	// before any module wraps it: the team tables are core tables and must not
+	// travel through a module's storage wrapper.
+	var teamAuth *team.AuthProvider
+	var teamService *team.Service
+	var adminServer *team.AdminServer
+	if cfg.TeamMode {
+		teamService = team.NewService(storageInstance)
+		teamAuth = team.NewAuthProvider(teamService, slog.Default())
+		// The core's background work (the knowledge-base watcher, code
+		// indexing started at boot) runs in the team scope, so what it writes
+		// is visible to the members. Until a team exists it keeps the default.
+		storage.SetServicePrincipalProvider(func() *principal.Principal {
+			bg := context.Background()
+			if !teamService.HasTeam(bg) {
+				return nil
+			}
+			t, err := teamService.Team(bg)
+			if err != nil {
+				return nil
+			}
+			return t.ServicePrincipal()
+		})
+		if teamService.HasTeam(ctx) {
+			t, _ := teamService.Team(ctx)
+			slog.Info("Team mode enabled", "team", t.Slug)
+		} else {
+			slog.Warn("Team mode enabled but no team exists yet: MCP and the HTTP API answer 503 until one is created",
+				"hint", "run `remembrances-mcp team init`")
+		}
+
+		// The admin socket the team CLI talks to (B5). Another server already
+		// answering on it means two servers on one datastore, which is refused;
+		// any other failure leaves the server up without the socket, and the
+		// CLI then reports that it cannot open the datastore.
+		if team.AdminSupported {
+			path, err := team.AdminSocketPath(cfg.AdminSocket, cfg.DbPath)
+			if err == nil {
+				adminServer, err = team.ListenAdmin(path, teamService, slog.Default())
+			}
+			switch {
+			case err == nil:
+				slog.Info("Team admin socket listening", "path", adminServer.Path())
+				go func() {
+					if err := adminServer.Serve(); err != nil {
+						slog.Error("team admin socket stopped", "error", err)
+					}
+				}()
+			case errors.Is(err, team.ErrAdminRunning):
+				slog.Error("refusing to start", "error", err)
+				os.Exit(1)
+			default:
+				slog.Warn("team admin socket disabled", "error", err)
+			}
+		} else {
+			slog.Info("Team admin socket is not available on this platform; the team CLI works offline only")
+		}
+	}
+
 	// Generate dynamic instructions
-	instructions := withStartupNotices(generateInstructions(storageInstance))
+	instructions := withStartupNotices(generateInstructions(storageInstance, cfg.TeamMode))
 
 	// Instantiate MCP server with basic metadata
 	srv, err := mcpserver.NewServer(
@@ -413,6 +511,26 @@ func Main() {
 	if err != nil {
 		slog.Error("failed to create MCP server", "error", err)
 		os.Exit(1)
+	}
+
+	// Team mode's invite tools (B6), on the MCP server only in team mode.
+	var memberInvites team.MemberInvites
+	if teamService != nil {
+		policy, err := team.ParseInvitePolicy(cfg.TeamInvites)
+		if err != nil {
+			slog.Error("invalid configuration", "error", err)
+			os.Exit(1)
+		}
+		memberInvites = team.MemberInvites{Service: teamService, Policy: policy}
+		tools, err := memberInvites.Tools()
+		if err != nil {
+			slog.Error("failed to build the team tools", "error", err)
+			os.Exit(1)
+		}
+		for _, def := range tools {
+			srv.RegisterTool(def.Tool, def.Handler)
+		}
+		slog.Info("Team invite tools registered", "team_invites", policy)
 	}
 
 	// Initialize embedder using the main config interface
@@ -473,11 +591,39 @@ func Main() {
 		os.Exit(1)
 	}
 
+	// The HTTP auth providers, decided once for both listeners. In team mode
+	// the team provider is the only one, and a module that brings its own
+	// (Alchemai Mem) is a startup error rather than a second identity source.
+	authProviders := modManager.GetHTTPAuthProviders()
+	providerIDs := make([]string, 0, len(authProviders))
+	for _, p := range authProviders {
+		providerIDs = append(providerIDs, string(p.ModuleInfo().ID))
+	}
+	if err := team.CheckStartup(team.StartupConfig{
+		TeamMode:       cfg.TeamMode,
+		InsecureNoAuth: cfg.InsecureNoAuth,
+		MCPHTTP:        mcpHTTPServer != nil,
+		MCPHTTPAddr:    mcpHTTPAddr,
+		HTTP:           cfg.HTTP,
+		HTTPAddr:       httpAddr,
+		AuthProviders:  providerIDs,
+	}); err != nil {
+		slog.Error("refusing to start", "error", err)
+		os.Exit(1)
+	}
+	if cfg.InsecureNoAuth && !cfg.TeamMode && len(authProviders) == 0 {
+		slog.Warn("--insecure-no-auth is set: the memory is served without authentication",
+			"mcp_http_addr", mcpHTTPAddr, "http_addr", httpAddr)
+	}
+	if teamAuth != nil {
+		authProviders = []modules.HTTPAuthProvider{teamAuth}
+	}
+
 	// Any HTTP authentication provider (team mode, Alchemai Mem, a module)
 	// makes every HTTP caller a tenant for the code tools, wherever the
 	// connection appears to come from. Marked before the modules start,
 	// so the boot-time restore of a code watch sees it.
-	if len(modManager.GetHTTPAuthProviders()) > 0 {
+	if len(authProviders) > 0 {
 		requestinfo.MarkHTTPAuthActive()
 	}
 
@@ -518,24 +664,35 @@ func Main() {
 	// construction. With no providers the layer is the identity and the
 	// endpoint behaves exactly as before.
 	if mcpHTTPServer != nil {
-		mcpAuthProviders := modManager.GetHTTPAuthProviders()
-		mcpHTTPServer.SetAuthProviders(mcpAuthProviders)
+		mcpHTTPServer.SetAuthProviders(authProviders)
 		slog.Info("MCP Streamable HTTP authentication configured",
-			"auth_providers", len(mcpAuthProviders))
+			"auth_providers", len(authProviders), "team_mode", cfg.TeamMode)
 	}
 
 	// If HTTP transport is enabled, set it up now that the server is configured
 	if cfg.HTTP {
-		addr := cfg.HTTPAddr
-		if env := os.Getenv("GOMEM_HTTP_ADDR"); env != "" {
-			addr = env
-		}
-		addr = normalizeBindAddr(addr, "8080")
-
-		httpTransport, err = transport.CreateHTTPServerTransport(addr, srv)
+		httpTransport, err = transport.CreateHTTPServerTransport(httpAddr, srv)
 		if err != nil {
 			slog.Error("failed to create HTTP transport", "error", err)
 			os.Exit(1)
+		}
+
+		// Team mode's HTTP routes (B6). POST /team/invites sits behind the
+		// team auth layer like every other route. POST /team/redeem is the
+		// one deliberate exception: a newcomer has no token yet, so it is
+		// registered with no auth provider, rate limited per client IP.
+		if teamService != nil {
+			proxies, err := team.ParseTrustedProxies(cfg.TrustedProxies)
+			if err != nil {
+				slog.Error("invalid configuration", "error", err)
+				os.Exit(1)
+			}
+			httpTransport.RegisterModuleRoutes(
+				[]modules.HTTPEndpointProvider{team.InviteRoutes{Invites: memberInvites}}, authProviders...)
+			httpTransport.RegisterModuleRoutes(
+				[]modules.HTTPEndpointProvider{team.RedeemRoutes{Service: teamService, Limiter: team.NewRateLimiter(cfg.TeamRedeemRate), Proxies: proxies}})
+			slog.Info("Team HTTP routes registered", "redeem_rate_per_minute", cfg.TeamRedeemRate,
+				"trusted_proxies", proxies.Len())
 		}
 
 		// Register HTTP routes from modules
@@ -545,7 +702,6 @@ func Main() {
 			// every module route in the authentication layer built from them,
 			// and calling it without them registers the same routes with no
 			// authentication at all.
-			authProviders := modManager.GetHTTPAuthProviders()
 			httpTransport.RegisterModuleRoutes(httpProviders, authProviders...)
 			slog.Info("Registered HTTP endpoint providers",
 				"count", len(httpProviders), "auth_providers", len(authProviders))
@@ -570,6 +726,10 @@ func Main() {
 		// so it is stopped here; srv.Shutdown below unwinds the transport.
 		if mcpHTTPServer != nil {
 			_ = mcpHTTPServer.Shutdown(shutdownCtx)
+		}
+
+		if adminServer != nil {
+			_ = adminServer.Close()
 		}
 
 		// Stop knowledge base watcher

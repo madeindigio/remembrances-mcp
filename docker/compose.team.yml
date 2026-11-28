@@ -1,0 +1,67 @@
+# Remembrances team mode behind Caddy, which terminates TLS.
+#
+#   TEAM_DOMAIN=memory.example.com docker compose -f docker/compose.team.yml up -d
+#   docker compose -f docker/compose.team.yml exec remembrances remembrances-mcp team init --name "Acme"
+#
+# The team token is printed once by `team init`; nothing secret lives in this
+# file. MCP clients use https://$TEAM_DOMAIN/mcp with "Authorization: Bearer
+# rmt_...", and newcomers redeem invite codes at https://$TEAM_DOMAIN/team/redeem.
+# See docs/TEAM_MODE.md.
+
+services:
+  remembrances:
+    image: ghcr.io/madeindigio/remembrances-mcp:cpu
+    restart: unless-stopped
+    # The image defaults to team mode with MCP on :3000 and the HTTP API on
+    # :8080. Neither port is published: only Caddy reaches them.
+    expose:
+      - "3000"
+      - "8080"
+    environment:
+      # Caddy is the only proxy, at its fixed address below, so its
+      # X-Forwarded-For is believed and each client gets its own redeem
+      # rate-limit bucket. Trust that one address, not the subnet: the
+      # subnet also holds the Docker gateway, which every client arriving
+      # through docker-proxy appears as. Keep this in step with Caddy's
+      # ipv4_address.
+      GOMEM_TRUSTED_PROXIES: "172.30.42.10/32"
+    networks:
+      - team
+    volumes:
+      - remembrances-data:/data
+      - remembrances-kb:/knowledge-base
+      # Mount your own model instead of the bundled one, if needed:
+      # - ./models:/models:ro
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - remembrances
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      TEAM_DOMAIN: ${TEAM_DOMAIN:?set TEAM_DOMAIN to the public host name}
+    networks:
+      team:
+        ipv4_address: 172.30.42.10
+    volumes:
+      - ./Caddyfile.team:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+networks:
+  # A fixed subnet, so trusted-proxies can name it. Only Caddy and the server
+  # are on it.
+  team:
+    ipam:
+      config:
+        - subnet: 172.30.42.0/24
+
+volumes:
+  remembrances-data:
+  remembrances-kb:
+  caddy-data:
+  caddy-config:

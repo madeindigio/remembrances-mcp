@@ -1,0 +1,25 @@
+# Caddy in front of a team mode server: automatic HTTPS for $TEAM_DOMAIN.
+# MCP goes to :3000; the team routes and the health probe go to the HTTP API
+# on :8080.
+#
+# reverse_proxy sets X-Forwarded-For to the address it received the request
+# from and, with no trusted_proxies of its own, discards what the client sent.
+# That is what makes it safe for the server to trust this proxy
+# (GOMEM_TRUSTED_PROXIES in compose.team.yml). Do not add trusted_proxies
+# here unless another proxy you run sits in front of Caddy.
+{$TEAM_DOMAIN} {
+	encode zstd gzip
+
+	handle /team/* {
+		reverse_proxy remembrances:8080
+	}
+	handle /health {
+		reverse_proxy remembrances:8080
+	}
+	handle {
+		# MCP Streamable HTTP streams server-sent events: do not buffer.
+		reverse_proxy remembrances:3000 {
+			flush_interval -1
+		}
+	}
+}
