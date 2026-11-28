@@ -159,9 +159,10 @@ The source is never opened or modified, and the target must not exist.
 sources alike, but only after the verified backup. The upgrade is one-way, and the
 backup is your only rollback.
 
-**Remote servers (`--surrealdb-url`).** The server can be SurrealDB 3.3 or 4.x.
-Servers older than 3.3 must be upgraded first. To move the data of a 3.x server
-onto a 4.x server, follow this runbook:
+**Remote servers (`--surrealdb-url`).** The server must run SurrealDB 4.x. A 3.x
+server is refused at startup, with a pointer to this runbook, and nothing is written
+to it. If the store needs `repair-v13`, run it with v2.5.1 against the 3.x server
+before moving. To move the data of a 3.x server onto a 4.x server:
 
 1. Take a server-side backup first: `surreal export` of every namespace and
    database, or a snapshot of the server's storage. `migrate-v4` does not back up

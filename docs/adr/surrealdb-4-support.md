@@ -2,9 +2,10 @@
 
 - Status: Accepted (2026-11-28). Proposed on 2026-11-27. The product owner decided on
   2026-11-28 to integrate SurrealDB 4 support into `main`, after v2.5.1 shipped on 3.x.
-  The integrated branch passes the matrix: embedded 4.0.1, remote 3.3.5 and remote 4.0.1,
-  plus a migrate-v4 run from a real v2.5.1 embedded store. Open points are listed at the
-  end.
+  The integrated branch passes the matrix: embedded 4.0.1 and remote 4.0.1, plus a
+  migrate-v4 run from a real v2.5.1 embedded store. The same day the product owner
+  amended decision 1: remote servers move to 4.x too, and 3.x servers are refused. Open
+  points are listed at the end.
 - Suite tracking: ALCH-EP-0010. Suite copy: suite ADR 020,
   `docs/development/decisions/020-surrealdb-4-support-and-the-3x-line.md`.
 - Related: Decision 001 (migrate-v3 shells out to the upstream `surreal` binary),
@@ -48,9 +49,12 @@ These facts drive the decision:
 
 ## Decision
 
-1. **External path.** Move to `surrealdb.go/v2`. One SDK covers servers 3.3.x and
-   4.x, so 3.3+ servers remain supported at no extra cost. Servers older than 3.3
-   must be upgraded first.
+1. **External path.** Move to `surrealdb.go/v2` and require a SurrealDB 4.x server.
+   Amended on 2026-11-28 by the product owner: as first written, this decision kept
+   3.3.x servers supported, because the v2 SDK covers 3.3.0 up to 5.0 at no extra
+   cost. Now `Connect` refuses a remote server older than 4.0
+   (`storage.ErrOutdatedRemote`) and points at `migrate-v4` with `ws://` endpoints,
+   so one engine major is in production on both paths.
 2. **Embedded path.** Supports 4.x only, with the crate at 4.0.1 and the SurrealKV
    engine. There is no build tag for embedded 3.x.
 3. **Migration.** `remembrances-mcp migrate-v4` is the supported exit from an
@@ -86,8 +90,10 @@ These facts drive the decision:
 
 - Embedded users must run migrate-v4 once. Startup detects a 3.x or RocksDB store
   and refuses it with an error that points at the command.
-- CI runs the integration suite against embedded 4.x and against remote servers
-  3.3.x and 4.x.
+- Remote users on a 3.x server move it to 4.x with migrate-v4 (or export and
+  import) before upgrading Remembrances; the server refuses a 3.x server.
+- CI runs the integration suite against embedded 4.x and a remote 4.x server, and
+  checks that a remote 3.3 server is refused.
 - The tenancy predicates in `internal/storage/tenancy.go` are re-probed on 4.x. Any
   difference in how they parse or execute is treated as a data-isolation bug and
   blocks acceptance.
@@ -100,8 +106,9 @@ These facts drive the decision:
   the release artefacts, for a line upstream no longer develops.
 - **In-place upgrade as the default.** It is one-way and experimental, which is
   unacceptable as the only path for user data.
-- **Dropping 3.x servers entirely.** Nothing is gained, because the v2 SDK covers
-  3.3+ for free.
+- **Keeping remote 3.3.x servers supported.** The first version of this ADR did, at no
+  extra SDK cost. The product owner chose one engine major on both paths instead
+  (2026-11-28), which keeps the matrix and the dialect rule to 4.x.
 
 ## Open points (2026-11-28)
 

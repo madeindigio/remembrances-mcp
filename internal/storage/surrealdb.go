@@ -151,6 +151,11 @@ func (s *SurrealDBStorage) Connect(ctx context.Context) error {
 		}
 
 		s.useEmbedded = false
+		if err := s.checkRemoteMajor(ctx); err != nil {
+			_ = s.db.Close(ctx)
+			s.db = nil
+			return err
+		}
 		slog.Info("Successfully connected to remote SurrealDB")
 	} else {
 		return fmt.Errorf("either DBPath or URL must be configured")
@@ -184,6 +189,35 @@ func (s *SurrealDBStorage) Close() error {
 	}
 
 	return errors.Join(errs...)
+}
+
+// MinRemoteMajor is the oldest SurrealDB major a remote server may run.
+// Remembrances runs on SurrealDB 4 for the embedded engine and for remote
+// servers alike; a 3.x server is moved with migrate-v4 first.
+const MinRemoteMajor = 4
+
+// ErrOutdatedRemote is returned by Connect for a remote server older than
+// MinRemoteMajor.
+var ErrOutdatedRemote = errors.New("the remote SurrealDB server runs 3.x; Remembrances needs SurrealDB 4")
+
+// checkRemoteMajor refuses a remote server older than MinRemoteMajor. A
+// version it cannot read is logged and allowed: the SDK itself refuses
+// servers it cannot talk to.
+func (s *SurrealDBStorage) checkRemoteMajor(ctx context.Context) error {
+	v, err := s.db.Version(ctx)
+	if err != nil {
+		slog.Warn("Could not read the remote SurrealDB version", "error", err)
+		return nil
+	}
+	major := migrations.EngineMajor(v.Version)
+	if major == 0 || major >= MinRemoteMajor {
+		return nil
+	}
+	return fmt.Errorf("%w (server version %s). Move its data to a SurrealDB 4 server first: "+
+		"`remembrances-mcp migrate-v4 --source ws://<3.x host>:8000 --target ws://<4.x host>:8000 --i-have-a-backup` "+
+		"(passwords in REMEMBRANCES_MIGRATE_SOURCE_PASS and REMEMBRANCES_MIGRATE_TARGET_PASS), "+
+		"or export on 3.x and import on 4.x; see \"Upgrading to SurrealDB 4\" in the README. "+
+		"Run any pending repair-v13 with v2.5.1 before moving", ErrOutdatedRemote, v.Version)
 }
 
 // ConnectRemoteSurrealDB creates a SurrealDB connection that preserves URL path prefixes.

@@ -1,10 +1,11 @@
 name: storage matrix
 
 # RM-7 requires the integration suite to run against every SurrealDB path:
-# the embedded engine linked through the Digio FFI wrapper, and remote
-# servers at the oldest (3.3) and newest (4.0) majors surrealdb.go/v2 supports. The point of the one-dialect rule is that the
-# two jobs execute identical SurrealQL, so a divergence is a build failure rather
-# than a runtime surprise.
+# the embedded engine linked through the Digio FFI wrapper (SurrealDB 4) and
+# a remote SurrealDB 4 server. The point of the one-dialect rule is that the
+# jobs execute identical SurrealQL, so a divergence is a build failure rather
+# than a runtime surprise. Remote 3.x servers are not supported: one job only
+# checks that a 3.x server is refused with a pointer at migrate-v4.
 
 on:
   push:
@@ -42,7 +43,7 @@ jobs:
       - run: go test -race ./internal/storage/...
 
   embedded:
-    name: integration (embedded 3.x)
+    name: integration (embedded 4.x)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -52,7 +53,7 @@ jobs:
           cache: true
       - name: Check the prebuilt embedded library is present
         # internal/surrealembedded loads the library with purego and dlopen, so
-        # `go build` needs nothing, but the tests need the 3.x shared object at
+        # `go build` needs nothing, but the tests need the 4.x shared object at
         # runtime. It ships under internal/embedded/libs/<os>/<arch>/cpu/.
         # If it ever becomes a release artefact rather than a checked-in file
         # (a 285 MB staticlib cannot live in git), fetch it here instead.
@@ -61,7 +62,7 @@ jobs:
           test -f "$lib" || { echo "missing $lib"; exit 1; }
           echo "found $lib"
       - name: SurrealQL dialect probe
-        # Executes every statement the migrations emit against the real 3.x
+        # Executes every statement the migrations emit against the real 4.x
         # parser and executor before the suite runs, so a dialect regression is
         # reported as itself rather than as a failing test somewhere downstream.
         run: go run -tags surrealprobe ./cmd/surrealql-probe
@@ -73,7 +74,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        surrealdb: ['v3.3', 'v4.0']
+        surrealdb: ['v4.0']
     services:
       surrealdb:
         image: surrealdb/surrealdb:${{ matrix.surrealdb }}
@@ -100,3 +101,26 @@ jobs:
           SURREALDB_USER: root
           SURREALDB_PASS: root
         run: go test -tags integration ./internal/storage/...
+
+  remote-3x-refused:
+    name: remote surrealdb v3.3 is refused
+    runs-on: ubuntu-latest
+    services:
+      surrealdb:
+        image: surrealdb/surrealdb:v3.3
+        ports:
+          - 8000:8000
+        options: >-
+          --health-cmd "/surreal is-ready"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: true
+      - env:
+          SURREALDB3_URL: ws://localhost:8000
+        run: go test -tags integration -run TestConnectRefusesARemote3xServer ./internal/storage/

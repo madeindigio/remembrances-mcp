@@ -4,9 +4,13 @@
 
 ### Breaking changes
 
-* **storage:** SurrealDB 4 support; remote servers older than 3.3 are no longer supported
-  - the remote path uses `surrealdb.go/v2` (v2.0.1), which talks to SurrealDB
-    3.3.0 up to, but not including, 5.0. `surrealdb.go` v1 could not talk to 4.0
+* **storage:** SurrealDB 4 for the embedded engine and remote servers; SurrealDB 3.x is no longer supported
+  - the remote path uses `surrealdb.go/v2` (v2.0.1). `surrealdb.go` v1 could not
+    talk to 4.0
+  - a remote server older than 4.0 is refused at startup, with a pointer at
+    `migrate-v4` (which takes `ws://` / `http://` source and target endpoints)
+    and the export/import runbook in the README. Run any pending `repair-v13`
+    with v2.5.1 before moving a 3.x server
   - embedded datastores written by SurrealDB 3.x (RocksDB with a plain path, or
     3.x SurrealKV) must be moved with the new `remembrances-mcp migrate-v4`
     before a SurrealDB 4 engine opens them. The startup refuses them without

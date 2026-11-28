@@ -90,7 +90,7 @@ Options and related changes:
 - README upgrade section.
 - `docs/SURREALDB_EMBEDDED.md`.
 - CHANGELOG breaking-change entry.
-- CI matrix: embedded 4, remote 3.3, remote 4.
+- CI matrix: embedded 4, remote 4, and a check that remote 3.3 is refused (amended 2026-11-28: remote 3.x is no longer supported).
 
 ## Stream B: OSS team mode
 
