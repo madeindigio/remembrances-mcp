@@ -1,8 +1,6 @@
 package mcp_tools
 
 import (
-	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,7 +11,6 @@ import (
 
 	"github.com/ThinkInAIXYZ/go-mcp/protocol"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/pathguard"
-	"github.com/madeindigio/remembrances-mcp/v2/pkg/embedder"
 )
 
 // Knowledge Base tool definitions
@@ -61,10 +58,7 @@ func (tm *ToolManager) saveMarkdownFile(filePath, content string) error {
 		return nil
 	}
 
-	// Ensure the file has .md extension
-	if !strings.HasSuffix(filePath, ".md") {
-		filePath = filePath + ".md"
-	}
+	filePath = kbMarkdownName(filePath)
 
 	// Resolve inside the knowledge base, through no symlink.
 	fullPath, err := pathguard.WritePath(tm.knowledgeBasePath, filePath)
@@ -93,10 +87,7 @@ func (tm *ToolManager) removeMarkdownFile(filePath string) error {
 		return nil
 	}
 
-	// Ensure the file has .md extension
-	if !strings.HasSuffix(filePath, ".md") {
-		filePath = filePath + ".md"
-	}
+	filePath = kbMarkdownName(filePath)
 
 	// Resolve inside the knowledge base, through no symlink.
 	fullPath, err := pathguard.WritePath(tm.knowledgeBasePath, filePath)
@@ -104,15 +95,10 @@ func (tm *ToolManager) removeMarkdownFile(filePath string) error {
 		return fmt.Errorf("invalid document path: %w", err)
 	}
 
-	// Log the attempted removal
-	slog.Info("Attempting to remove markdown file", "file_path", filePath, "full_path", fullPath)
-
 	// Remove the file if it exists
 	if err := os.Remove(fullPath); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("failed to remove file %s: %w", fullPath, err)
 	}
-
-	slog.Info("Successfully removed markdown file", "file_path", filePath, "full_path", fullPath)
 	return nil
 }
 
@@ -123,10 +109,7 @@ func (tm *ToolManager) readMarkdownFile(filePath string) (string, error) {
 		return "", nil
 	}
 
-	// Ensure the file has .md extension
-	if !strings.HasSuffix(filePath, ".md") {
-		filePath = filePath + ".md"
-	}
+	filePath = kbMarkdownName(filePath)
 
 	// Resolve inside the knowledge base; a symlink is followed only to a
 	// target inside it.
@@ -150,238 +133,40 @@ func (tm *ToolManager) readMarkdownFile(filePath string) (string, error) {
 	return string(content), nil
 }
 
-func (tm *ToolManager) addDocumentHandler(ctx context.Context, request *protocol.CallToolRequest) (*protocol.CallToolResult, error) {
-	var input AddDocumentInput
-	if err := json.Unmarshal(request.RawArguments, &input); err != nil {
-		return nil, fmt.Errorf(errParseArgs, err)
-	}
-
-	// Chunk content and embed chunks to avoid llama/ggml batch assertions on long inputs.
-	// This is consistent with the knowledge base watcher behavior.
-	content := input.Content
-	if len(strings.TrimSpace(content)) == 0 {
-		return nil, fmt.Errorf("document content is empty")
-	}
-
-	// Guardrail: very large payloads can exhaust memory/time.
-	const maxToolDocBytes = 500 * 1024 // Keep consistent with kb watcher
-	if len(content) > maxToolDocBytes {
-		return nil, fmt.Errorf("document too large: %d bytes (max %d)", len(content), maxToolDocBytes)
-	}
-
-	chunkSize := tm.kbChunkSize
-	chunkOverlap := tm.kbChunkOverlap
-	if chunkSize <= 0 {
-		chunkSize = 800
-	}
-	if chunkOverlap < 0 {
-		chunkOverlap = 200
-	}
-
-	chunks, embeddings, err := embedder.EmbedTextChunksWithOverlap(ctx, tm.embedder, content, chunkSize, chunkOverlap)
-	if err != nil {
-		return nil, fmt.Errorf(errGenEmbedding, err)
-	}
-
-	metadata := input.Metadata.AsMap()
-	if metadata == nil {
-		metadata = map[string]interface{}{}
-	}
-	// Add/override provenance fields.
-	metadata["source"] = "tool"
-	metadata["tool"] = "kb_add_document"
-	metadata["total_size"] = len(content)
-	metadata["chunk_size"] = chunkSize
-	metadata["chunk_overlap"] = chunkOverlap
-
-	if err := tm.storage.SaveDocumentChunks(ctx, input.FilePath, chunks, embeddings, metadata); err != nil {
-		return nil, fmt.Errorf("failed to add document to database: %w", err)
-	}
-
-	// Save to filesystem as markdown file (if knowledge base path is configured)
-	if err := tm.saveMarkdownFile(input.FilePath, input.Content); err != nil {
-		slog.Warn("failed to save document to filesystem", "file_path", input.FilePath, "error", err)
-		// Don't fail the operation if filesystem save fails, but log it
-	}
-
-	var message string
-	if tm.knowledgeBasePath != "" {
-		message = fmt.Sprintf("Successfully added document '%s' to knowledge base (database and filesystem)", input.FilePath)
-	} else {
-		message = fmt.Sprintf("Successfully added document '%s' to knowledge base (database only)", input.FilePath)
-	}
-
-	return protocol.NewCallToolResult([]protocol.Content{
-		&protocol.TextContent{
-			Type: "text",
-			Text: message,
-		},
-	}, false), nil
+func (tm *ToolManager) updateDocumentMetadataTool() *protocol.Tool {
+	return kbNewTool("kb_update_document_metadata", `Change the tags, aliases, title, status or dates of a knowledge-base document without re-embedding it. Use how_to_use("kb_update_document_metadata") for details.`, UpdateDocumentMetadataInput{})
 }
 
-func (tm *ToolManager) searchDocumentsHandler(ctx context.Context, request *protocol.CallToolRequest) (*protocol.CallToolResult, error) {
-	var input SearchDocumentsInput
-	if err := json.Unmarshal(request.RawArguments, &input); err != nil {
-		return nil, fmt.Errorf(errParseArgs, err)
-	}
-
-	if input.Limit == 0 {
-		input.Limit = 10
-	}
-
-	// Generate embedding for the query
-	queryEmbedding, err := tm.embedder.EmbedQuery(ctx, input.Query)
-	if err != nil {
-		return nil, fmt.Errorf(errGenQueryEmbedding, err)
-	}
-
-	results, err := tm.storage.SearchDocuments(ctx, queryEmbedding, input.Limit)
-	if err != nil {
-		return nil, fmt.Errorf("failed to search documents: %w", err)
-	}
-
-	sanitizeDocumentSearchResults(results)
-
-	if len(results) == 0 {
-		suggestions := tm.FindDocumentAlternatives(ctx, input.Query)
-		payload := CreateEmptyResultTOON(fmt.Sprintf("No documents found for query '%s'", input.Query), suggestions)
-		return protocol.NewCallToolResult([]protocol.Content{
-			&protocol.TextContent{Type: "text", Text: payload},
-		}, false), nil
-	}
-
-	response := map[string]interface{}{
-		"query":   input.Query,
-		"limit":   input.Limit,
-		"count":   len(results),
-		"results": results,
-	}
-
-	return protocol.NewCallToolResult([]protocol.Content{
-		&protocol.TextContent{Type: "text", Text: MarshalTOON(response)},
-	}, false), nil
+func (tm *ToolManager) markOutdatedTool() *protocol.Tool {
+	return kbNewTool("kb_mark_outdated", `Mark a knowledge-base document as outdated, or superseded by a newer one. Use how_to_use("kb_mark_outdated") for details.`, MarkOutdatedInput{})
 }
 
-func (tm *ToolManager) getDocumentHandler(ctx context.Context, request *protocol.CallToolRequest) (*protocol.CallToolResult, error) {
-	var input GetDocumentInput
-	if err := json.Unmarshal(request.RawArguments, &input); err != nil {
-		return nil, fmt.Errorf(errParseArgs, err)
-	}
-
-	// First try to get from database
-	document, err := tm.storage.GetDocument(ctx, input.FilePath)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get document: %w", err)
-	}
-
-	if document != nil {
-		// Found in database, return it
-		// Don't include embedding in response (too large)
-		doc := *document
-		doc.Embedding = nil
-
-		response := map[string]interface{}{
-			"source":   "database",
-			"path":     input.FilePath,
-			"document": doc,
-		}
-
-		return protocol.NewCallToolResult([]protocol.Content{
-			&protocol.TextContent{Type: "text", Text: MarshalTOON(response)},
-		}, false), nil
-	}
-
-	// Not found in database, try to read from filesystem
-	if tm.knowledgeBasePath != "" {
-		content, err := tm.readMarkdownFile(input.FilePath)
-		if err != nil {
-			slog.Warn("failed to read document from filesystem", "file_path", input.FilePath, "error", err)
-		} else if content != "" {
-			// Found in filesystem, return it as a simple content response
-			response := map[string]interface{}{
-				"source":  "filesystem",
-				"path":    input.FilePath,
-				"content": content,
-			}
-			return protocol.NewCallToolResult([]protocol.Content{
-				&protocol.TextContent{Type: "text", Text: MarshalTOON(response)},
-			}, false), nil
-		}
-	}
-
-	// Not found in either location
-	suggestions := tm.FindDocumentAlternatives(ctx, input.FilePath)
-	payload := CreateEmptyResultTOON(fmt.Sprintf("No document found at path '%s' in database or filesystem", input.FilePath), suggestions)
-	return protocol.NewCallToolResult([]protocol.Content{
-		&protocol.TextContent{Type: "text", Text: payload},
-	}, false), nil
+func (tm *ToolManager) relatedDocumentsTool() *protocol.Tool {
+	return kbNewTool("kb_related_documents", `List the documents related to a knowledge-base document (links, backlinks, shared tags), or the wanted link targets. Use how_to_use("kb_related_documents") for details.`, RelatedDocumentsInput{})
 }
 
-func (tm *ToolManager) deleteDocumentHandler(ctx context.Context, request *protocol.CallToolRequest) (*protocol.CallToolResult, error) {
-	var input DeleteDocumentInput
-	if err := json.Unmarshal(request.RawArguments, &input); err != nil {
-		return nil, fmt.Errorf(errParseArgs, err)
-	}
+func (tm *ToolManager) listDocumentsTool() *protocol.Tool {
+	return kbNewTool("kb_list_documents", `List knowledge-base documents by tags, path and dates, newest first. Use how_to_use("kb_list_documents") for details.`, ListDocumentsInput{})
+}
 
-	// Check existence before attempting deletion to provide helpful suggestions
-	dbDocument, err := tm.storage.GetDocument(ctx, input.FilePath)
+func kbNewTool(name, description string, input interface{}) *protocol.Tool {
+	tool, err := protocol.NewTool(name, description, input)
 	if err != nil {
-		return nil, fmt.Errorf("failed to check document before delete: %w", err)
+		slog.Error("failed to create tool", "name", name, "err", err)
+		return nil
 	}
+	return tool
+}
 
-	fsExists := false
-	if tm.knowledgeBasePath != "" {
-		path := input.FilePath
-		if !strings.HasSuffix(path, ".md") {
-			path = path + ".md"
-		}
-		if _, statErr := pathguard.ReadPath(tm.knowledgeBasePath, path); statErr == nil {
-			fsExists = true
-		} else if !errors.Is(statErr, fs.ErrNotExist) {
-			slog.Warn("failed to stat document before delete", "file_path", input.FilePath, "error", statErr)
-		}
+// kbMarkdownName appends ".md" to a path without a markdown extension.
+func kbMarkdownName(p string) string {
+	if kbIsMarkdown(p) {
+		return p
 	}
+	return p + ".md"
+}
 
-	if dbDocument == nil && !fsExists {
-		suggestions := tm.FindDocumentAlternatives(ctx, input.FilePath)
-		payload := CreateEmptyResultTOON(
-			fmt.Sprintf("No document found at path '%s' in database or filesystem", input.FilePath),
-			suggestions,
-		)
-		return protocol.NewCallToolResult([]protocol.Content{
-			&protocol.TextContent{Type: "text", Text: payload},
-		}, false), nil
-	}
-	slog.Info("Processing delete document request", "file_path", input.FilePath)
-
-	// Delete from database
-	err = tm.storage.DeleteDocument(ctx, input.FilePath)
-	if err != nil {
-		slog.Error("Failed to delete document from database", "file_path", input.FilePath, "error", err)
-		return nil, fmt.Errorf("failed to delete document from database: %w", err)
-	}
-
-	slog.Info("Successfully deleted document from database", "file_path", input.FilePath)
-
-	// Remove from filesystem (if knowledge base path is configured)
-	if err := tm.removeMarkdownFile(input.FilePath); err != nil {
-		slog.Warn("failed to remove document from filesystem", "file_path", input.FilePath, "error", err)
-		// Don't fail the operation if filesystem removal fails, but log it
-	}
-
-	var message string
-	if tm.knowledgeBasePath != "" {
-		message = fmt.Sprintf("Successfully deleted document '%s' from knowledge base (database and filesystem)", input.FilePath)
-	} else {
-		message = fmt.Sprintf("Successfully deleted document '%s' from knowledge base (database only)", input.FilePath)
-	}
-
-	slog.Info("Completed delete document request", "file_path", input.FilePath, "message", message)
-
-	return protocol.NewCallToolResult([]protocol.Content{
-		&protocol.TextContent{
-			Type: "text",
-			Text: message,
-		},
-	}, false), nil
+// kbIsMarkdown reports whether p names a file the KB watcher indexes.
+func kbIsMarkdown(p string) bool {
+	return strings.HasSuffix(strings.ToLower(p), ".md")
 }

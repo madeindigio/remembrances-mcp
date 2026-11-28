@@ -1,0 +1,32 @@
+TOOL: kb_related_documents
+==========================
+
+PURPOSE
+-------
+Explore the wiki-link graph of the knowledge base.
+
+DESCRIPTION
+-----------
+With file_path: the neighbours of the document, scored 1.0 per outgoing link,
+0.9 per backlink and 0.3 for shared tags, with the reasons; plus its resolved
+links (ambiguous targets list their candidates) and its backlinks.
+Without file_path: the wanted documents, link targets no visible document
+answers to, with counts and sources, most wanted first.
+Only documents of the caller's scopes are considered.
+
+ARGUMENTS
+---------
+file_path: string (optional)
+limit: integer (optional, default 10 related / 20 wanted, max 100)
+
+EXAMPLE
+-------
+{
+    "file_path": "guides/auth.md",
+    "limit": 5
+}
+
+RELATED TOOLS
+-------------
+- kb_get_document: Links and backlinks of one document
+- kb_add_document: Create a wanted document

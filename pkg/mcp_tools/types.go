@@ -113,22 +113,67 @@ type GetEntityInput struct {
 }
 
 type AddDocumentInput struct {
-	FilePath string         `json:"file_path"`
-	Content  string         `json:"content"`
-	Metadata FlexibleObject `json:"metadata,omitempty"`
+	FilePath string         `json:"file_path" description:"Document path relative to the KB root; '.md' is appended when it has no extension"`
+	Content  string         `json:"content" description:"Full markdown text; a leading YAML front matter block is honoured"`
+	Metadata FlexibleObject `json:"metadata,omitempty" description:"Optional caller metadata stored with the document"`
+	Tags     []string       `json:"tags,omitempty" description:"Tags; when given they replace the front matter tags ('a/b' is hierarchical)"`
+	Virtual  bool           `json:"virtual,omitempty" description:"Store the document without writing a file under the KB directory"`
 }
 
 type SearchDocumentsInput struct {
-	Query string `json:"query"`
-	Limit int    `json:"limit,omitempty"`
+	Query               string   `json:"query" description:"Natural language query"`
+	Limit               int      `json:"limit,omitempty" description:"Maximum results (default 10, max 100)"`
+	Tags                []string `json:"tags,omitempty" description:"Only documents with these tags (a parent tag matches its children)"`
+	TagsMode            string   `json:"tags_mode,omitempty" description:"any (default) or all"`
+	PathPrefix          string   `json:"path_prefix,omitempty" description:"Only documents whose path starts with this prefix"`
+	Since               string   `json:"since,omitempty" description:"Only documents updated at or after this date (RFC3339 or YYYY-MM-DD)"`
+	Until               string   `json:"until,omitempty" description:"Only documents updated at or before this date (RFC3339, or YYYY-MM-DD for the whole day)"`
+	Sort                string   `json:"sort,omitempty" description:"relevance (default), updated or created"`
+	RecencyHalfLifeDays float64  `json:"recency_half_life_days,omitempty" description:"Relevance only: halve the score every N days of document age"`
+	IncludeOutdated     bool     `json:"include_outdated,omitempty" description:"Also return outdated and superseded documents, flagged"`
+	GroupByDocument     *bool    `json:"group_by_document,omitempty" description:"Best chunk per document (default true); false returns chunks"`
 }
 
 type GetDocumentInput struct {
-	FilePath string `json:"file_path"`
+	FilePath string `json:"file_path" description:"Document path"`
 }
 
 type DeleteDocumentInput struct {
-	FilePath string `json:"file_path"`
+	FilePath string `json:"file_path" description:"Document path"`
+}
+
+type UpdateDocumentMetadataInput struct {
+	FilePath     string    `json:"file_path" description:"Document path"`
+	Tags         *[]string `json:"tags,omitempty" description:"Replace the tags (empty list clears them)"`
+	Aliases      *[]string `json:"aliases,omitempty" description:"Replace the aliases (names wiki links can use)"`
+	Title        *string   `json:"title,omitempty" description:"Replace the title (empty string clears it)"`
+	Status       *string   `json:"status,omitempty" description:"active, draft, outdated or superseded"`
+	SupersededBy *string   `json:"superseded_by,omitempty" description:"Path or slug of the newer document (empty string clears it)"`
+	ValidUntil   *string   `json:"valid_until,omitempty" description:"Date after which the document counts as outdated (RFC3339 or YYYY-MM-DD; empty string clears it)"`
+	ReviewBy     *string   `json:"review_by,omitempty" description:"Date after which results are flagged stale (RFC3339 or YYYY-MM-DD; empty string clears it)"`
+	Reason       *string   `json:"reason,omitempty" description:"Why the status changed (recorded with the status change)"`
+}
+
+type MarkOutdatedInput struct {
+	FilePath     string `json:"file_path" description:"Document path"`
+	SupersededBy string `json:"superseded_by,omitempty" description:"Path or slug of the newer document; sets status superseded instead of outdated"`
+	Reason       string `json:"reason,omitempty" description:"Why the document is outdated"`
+}
+
+type RelatedDocumentsInput struct {
+	FilePath string `json:"file_path,omitempty" description:"Document path; omit it to list wanted (unresolved) link targets"`
+	Limit    int    `json:"limit,omitempty" description:"Maximum results (default 10)"`
+}
+
+type ListDocumentsInput struct {
+	Tags            []string `json:"tags,omitempty" description:"Only documents with these tags (a parent tag matches its children)"`
+	TagsMode        string   `json:"tags_mode,omitempty" description:"any (default) or all"`
+	PathPrefix      string   `json:"path_prefix,omitempty" description:"Only documents whose path starts with this prefix"`
+	Since           string   `json:"since,omitempty" description:"Only documents updated at or after this date (RFC3339 or YYYY-MM-DD)"`
+	Until           string   `json:"until,omitempty" description:"Only documents updated at or before this date (RFC3339, or YYYY-MM-DD for the whole day)"`
+	Sort            string   `json:"sort,omitempty" description:"updated (default), created or path"`
+	IncludeOutdated bool     `json:"include_outdated,omitempty" description:"Also list outdated and superseded documents, flagged"`
+	Limit           int      `json:"limit,omitempty" description:"Maximum results (default 50, max 500)"`
 }
 
 type HybridSearchInput struct {

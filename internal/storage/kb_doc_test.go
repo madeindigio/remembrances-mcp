@@ -7,17 +7,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/madeindigio/remembrances-mcp/v2/internal/kbmeta"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/principal"
 )
 
 func TestKBTagIndexAddsAncestors(t *testing.T) {
-	got := kbTagIndex([]string{"a/b/c", "x", "a/b", "a/d"})
+	got := kbmeta.TagIndex([]string{"a/b/c", "x", "a/b", "a/d"})
 	want := []string{"a", "a/b", "a/b/c", "x", "a/d"}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("kbTagIndex = %v, want %v", got, want)
+		t.Errorf("kbmeta.TagIndex = %v, want %v", got, want)
 	}
-	if kbTagIndex(nil) != nil {
-		t.Error("kbTagIndex(nil) should be nil")
+	if kbmeta.TagIndex(nil) != nil {
+		t.Error("kbmeta.TagIndex(nil) should be nil")
 	}
 }
 
@@ -27,15 +28,17 @@ func TestKBSlugFollowsTheADRRule(t *testing.T) {
 		"/a//b_c--d.markdown": "a/b-c-d",
 		"  Install  Guide ":   "install-guide",
 		"x.mdx":               "x",
-		"dir\\file.md":        "dir/file",
 		"a/./b.md":            "a/b",
 	} {
-		if got := kbSlug(in); got != want {
-			t.Errorf("kbSlug(%q) = %q, want %q", in, got, want)
+		if got := kbmeta.NormalizeSlug(in); got != want {
+			t.Errorf("NormalizeSlug(%q) = %q, want %q", in, got, want)
 		}
 	}
 	if got := kbFallbackSlugs("guides/Setup.md", []string{"Install Guide", "setup"}); !reflect.DeepEqual(got, []string{"guides/setup", "setup", "install-guide"}) {
 		t.Errorf("kbFallbackSlugs = %v", got)
+	}
+	if got := kbFallbackSlugs("dir\\file.md", nil); !reflect.DeepEqual(got, []string{"dir/file", "file"}) {
+		t.Errorf("kbFallbackSlugs(dir\\file.md) = %v", got)
 	}
 	if got := kbFallbackSlugs("top.md", nil); !reflect.DeepEqual(got, []string{"top"}) {
 		t.Errorf("kbFallbackSlugs(top.md) = %v", got)

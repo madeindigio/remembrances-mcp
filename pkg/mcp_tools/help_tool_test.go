@@ -52,6 +52,12 @@ func TestReadDocFileKBGroup(t *testing.T) {
 	if !strings.Contains(content, "KNOWLEDGE BASE TOOLS GROUP") {
 		t.Error("kb group should contain group title")
 	}
+	for _, name := range []string{"kb_add_document", "kb_search_documents", "kb_get_document", "kb_delete_document",
+		"kb_list_documents", "kb_update_document_metadata", "kb_mark_outdated", "kb_related_documents"} {
+		if !strings.Contains(content, name) {
+			t.Errorf("kb group should mention %s", name)
+		}
+	}
 }
 
 // TestReadDocFileCodeGroup tests reading code group documentation
@@ -125,6 +131,10 @@ func TestDocFilesEmbedded(t *testing.T) {
 		"docs/tools/kb_get_document.txt",
 		"docs/tools/kb_search_documents.txt",
 		"docs/tools/kb_delete_document.txt",
+		"docs/tools/kb_update_document_metadata.txt",
+		"docs/tools/kb_mark_outdated.txt",
+		"docs/tools/kb_related_documents.txt",
+		"docs/tools/kb_list_documents.txt",
 		"docs/tools/to_remember.txt",
 		"docs/tools/last_to_remember.txt",
 		"docs/tools/get_stats.txt",

@@ -1,20 +1,19 @@
 TOOL: kb_delete_document
 ========================
 
+PURPOSE
+-------
 Delete a document from the knowledge base by file path.
 
 DESCRIPTION
 -----------
-Removes the stored document and its embedding.
-
-WHEN TO CALL
-------------
-Use to remove outdated or sensitive documents.
+Removes the document and its chunks (also those stored under the older key
+without '.md'). The file under the KB directory is removed when the document
+is file-backed; virtual documents have no file.
 
 ARGUMENTS
 ---------
 file_path: string (required)
-    The file path of the document to delete.
 
 EXAMPLE
 -------
@@ -24,5 +23,5 @@ EXAMPLE
 
 RELATED TOOLS
 -------------
-- kb_get_document: Verify document exists first
-- kb_add_document: Add new documents
+- kb_mark_outdated: Keep the document but hide it from default searches
+- kb_get_document: Verify the document first

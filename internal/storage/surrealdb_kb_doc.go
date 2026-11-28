@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/madeindigio/remembrances-mcp/v2/internal/kbmeta"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
 )
 
@@ -123,7 +124,7 @@ func (s *SurrealDBStorage) SaveKBDocument(ctx context.Context, w KBDocWrite) (*K
 	}
 	tagIndex := w.TagIndex
 	if tagIndex == nil {
-		tagIndex = kbTagIndex(doc.Tags)
+		tagIndex = kbmeta.TagIndex(doc.Tags)
 	}
 	metadata := doc.Metadata
 	if metadata == nil {
@@ -335,7 +336,7 @@ func (s *SurrealDBStorage) UpdateKBDocumentMetadata(ctx context.Context, filePat
 	if patch.Tags != nil {
 		tags := kbNonNil(*patch.Tags)
 		own["tags"] = tags
-		own["tag_index"] = kbNonNil(kbTagIndex(tags))
+		own["tag_index"] = kbNonNil(kbmeta.TagIndex(tags))
 		set("tags", "$tags", false)
 		set("tag_index", "$tag_index", true)
 	}
@@ -1139,65 +1140,6 @@ func kbNonNil(in []string) []string {
 	return in
 }
 
-// kbTagIndex returns the tags plus every ancestor of a hierarchical tag
-// ("a/b/c" adds "a" and "a/b"), deduplicated, in order. It mirrors
-// kbmeta.TagIndex for writes whose caller did not pass a tag index.
-func kbTagIndex(tags []string) []string {
-	var out []string
-	seen := map[string]bool{}
-	add := func(t string) {
-		if t != "" && !seen[t] {
-			seen[t] = true
-			out = append(out, t)
-		}
-	}
-	for _, t := range tags {
-		for i := 0; i < len(t); i++ {
-			if t[i] == '/' {
-				add(t[:i])
-			}
-		}
-		add(t)
-	}
-	return out
-}
-
-// kbSlug is the minimal path slug used when a caller passes no slugs:
-// lowercase, trimmed, no leading or trailing "/", no .md/.markdown/.mdx
-// suffix, runs of whitespace, "_" and "-" collapsed to one "-". It follows
-// the ADR rule so that it agrees with kbmeta.NormalizeSlug on ordinary
-// paths; callers are expected to pass kbmeta's values.
-func kbSlug(s string) string {
-	s = strings.ToLower(strings.TrimSpace(strings.ReplaceAll(s, "\\", "/")))
-	s = strings.Trim(s, "/")
-	for _, ext := range []string{".markdown", ".mdx", ".md"} {
-		if strings.HasSuffix(s, ext) {
-			s = strings.TrimSuffix(s, ext)
-			break
-		}
-	}
-	var segs []string
-	for _, seg := range strings.Split(s, "/") {
-		var b strings.Builder
-		sep := false
-		for _, r := range seg {
-			if r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '_' || r == '-' {
-				sep = true
-				continue
-			}
-			if sep && b.Len() > 0 {
-				b.WriteByte('-')
-			}
-			sep = false
-			b.WriteRune(r)
-		}
-		if v := b.String(); v != "" && v != "." {
-			segs = append(segs, v)
-		}
-	}
-	return strings.Join(segs, "/")
-}
-
 // kbBase is the last segment of a slug.
 func kbBase(slug string) string {
 	if i := strings.LastIndex(slug, "/"); i >= 0 {
@@ -1206,14 +1148,10 @@ func kbBase(slug string) string {
 	return slug
 }
 
-// kbFallbackSlugs is path slug, basename slug, alias slugs, deduplicated.
+// kbFallbackSlugs is path slug, basename slug, alias slugs, deduplicated
+// (kbmeta.Slugs), used when a caller passes no slugs.
 func kbFallbackSlugs(filePath string, aliases []string) []string {
-	p := kbSlug(filePath)
-	all := []string{p, kbBase(p)}
-	for _, a := range aliases {
-		all = append(all, kbSlug(a))
-	}
-	return kbDedupe(all)
+	return kbmeta.Slugs(filePath, aliases)
 }
 
 // kbRecomputeSlugs keeps the path and basename slugs of cur and replaces the
@@ -1221,11 +1159,11 @@ func kbFallbackSlugs(filePath string, aliases []string) []string {
 func kbRecomputeSlugs(cur *KBDoc, aliases []string) []string {
 	slug := cur.Slug
 	if slug == "" {
-		slug = kbSlug(cur.FilePath)
+		slug = kbmeta.NormalizeSlug(cur.FilePath)
 	}
 	all := []string{slug, kbBase(slug)}
 	for _, a := range aliases {
-		all = append(all, kbSlug(a))
+		all = append(all, kbmeta.NormalizeSlug(a))
 	}
 	return kbDedupe(all)
 }

@@ -4,42 +4,84 @@ KNOWLEDGE BASE TOOLS GROUP
 KNOWLEDGE BASE TOOLS DOCUMENTATION
 ----------------------------------
 
-The Knowledge Base (KB) provides document storage with semantic search capabilities.
+The Knowledge Base (KB) stores markdown documents with semantic search, tags,
+wiki links, dates and obsolescence. Every document has one canonical path
+(relative to the KB root, '.md' appended when it has no extension), a status
+and optional YAML front matter.
 
 AVAILABLE TOOLS
 ---------------
 
 kb_add_document
-  Add a document with automatic embedding for semantic search.
-  
+  Add or replace a document (front matter honoured, tags, virtual documents).
+
 kb_search_documents
-  Search documents by semantic similarity to a query.
-  
+  Semantic search with tag, path and date filters, date sorts and recency decay.
+  One result per document by default; outdated documents hidden by default.
+
 kb_get_document
-  Retrieve a specific document by its file path.
-  
+  The whole document with its metadata, resolved links and backlinks.
+
+kb_list_documents
+  List documents by tags, path and dates, without content (newest first).
+
+kb_update_document_metadata
+  Change tags, aliases, title, status, superseded_by, valid_until or review_by
+  without re-embedding.
+
+kb_mark_outdated
+  Short form: mark a document outdated, or superseded by a newer one.
+
+kb_related_documents
+  Neighbours of a document (links, backlinks, shared tags), or, without a
+  path, the wanted link targets no document answers to.
+
 kb_delete_document
-  Remove a document from the knowledge base.
+  Remove a document (and its file when it is file-backed).
+
+FRONT MATTER
+------------
+A document may start with a YAML block:
+
+  ---
+  title: Deploy guide
+  tags: [ops/deploy, k8s]
+  aliases: [Deploying]
+  status: active            # active, draft, outdated, superseded
+  superseded_by: guides/deploy-v2.md
+  valid_until: 2027-01-01   # past it the document counts as outdated
+  review_by: 2026-12-31     # past it results are flagged stale
+  created: 2026-01-10
+  updated: 2026-11-28
+  ---
+
+Other keys are kept as front_matter. Invalid YAML is never rejected: the whole
+text is indexed as body and a warning is returned.
+
+TAGS AND LINKS
+--------------
+- Tags are normalised (lowercase, spaces to '-'); 'a/b/c' is hierarchical and
+  a filter on 'a' matches it. tags_mode: any (default) or all.
+- Wiki links: [[target]], [[target|label]], [[target#heading]]. They resolve
+  against the path, the file name and the aliases of visible documents.
+
+ORIGINS
+-------
+- file: written under the KB directory (when one is configured); the watcher
+  keeps it in sync, and metadata updates rewrite its front matter.
+- virtual: stored in the database only (virtual: true, or no KB directory).
+
+TEAM MODE
+---------
+Every tool only sees the documents of the caller's scopes: search, links,
+backlinks and related lists never reveal a document of another scope.
 
 TYPICAL WORKFLOW
 ----------------
-1. Add documents: kb_add_document with content and file_path
-2. Search: kb_search_documents with natural language query
-3. Retrieve: kb_get_document for full content when needed
-4. Maintain: kb_delete_document to remove outdated docs
-
-FEATURES
---------
-- Automatic embedding generation for semantic search
-- File path as primary identifier
-- Optional metadata for filtering
-- Markdown file synchronization (if configured)
-
-BEST PRACTICES
---------------
-- Use descriptive file paths (e.g., "guides/authentication.md")
-- Include relevant metadata for organization
-- Documents are automatically chunked for large content
-- Search returns relevance scores for ranking
+1. Add: kb_add_document with file_path, content and tags
+2. Find: kb_search_documents (or kb_list_documents to browse by tag/date)
+3. Read: kb_get_document for the full content, links and backlinks
+4. Maintain: kb_update_document_metadata / kb_mark_outdated, kb_delete_document
+5. Explore: kb_related_documents, and without file_path for wanted documents
 
 Use how_to_use("tool_name") for detailed documentation on any specific tool.
