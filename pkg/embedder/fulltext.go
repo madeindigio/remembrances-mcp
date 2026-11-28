@@ -36,6 +36,16 @@ const (
 	// tokenFillRatio leaves headroom when sizing pieces from a token count,
 	// because token density is not uniform across a text.
 	tokenFillRatio = 0.85
+
+	// DefaultPieceSize is the byte length of the search pieces EmbedPieces
+	// cuts a long memory into (docs/adr/multi-piece-embeddings.md). It is the
+	// knowledge-base chunk default: small enough that one fact dominates its
+	// piece's vector, far below every model's context limit.
+	DefaultPieceSize = DefaultMaxChunkSize
+
+	// DefaultPieceOverlap is the overlap between consecutive pieces, so a
+	// sentence cut at a piece boundary is whole in one of the two pieces.
+	DefaultPieceOverlap = DefaultChunkOverlap
 )
 
 // TokenCounter is implemented by embedders that can count tokens exactly
@@ -58,6 +68,10 @@ type TokenCounter interface {
 type FullTextEmbedder struct {
 	inner      Embedder
 	charBudget int
+
+	// pieceBytes and pieceOverlap shape EmbedPieces (bytes).
+	pieceBytes   int
+	pieceOverlap int
 }
 
 // NewFullTextEmbedder wraps inner. charBudget is the byte length assumed to
@@ -73,7 +87,8 @@ func NewFullTextEmbedder(inner Embedder, charBudget int) Embedder {
 	if charBudget <= 0 {
 		charBudget = DefaultCharBudget
 	}
-	return &FullTextEmbedder{inner: inner, charBudget: charBudget}
+	return &FullTextEmbedder{inner: inner, charBudget: charBudget,
+		pieceBytes: DefaultPieceSize, pieceOverlap: DefaultPieceOverlap}
 }
 
 // Unwrap returns the wrapped embedder.
@@ -305,4 +320,123 @@ func normalizeMean(sum []float64) []float32 {
 		out[i] = float32(v / norm)
 	}
 	return out
+}
+
+// PieceEmbedder is implemented by embedders that can return one vector per
+// search piece of a long text (FullTextEmbedder). The memory write paths
+// store those vectors next to the whole-text vector, so a long memory is
+// found by its best-matching piece (docs/adr/multi-piece-embeddings.md).
+type PieceEmbedder interface {
+	// EmbedPieces returns one vector per piece of text, in text order, or
+	// nil when the text fits one piece (the whole-text vector is enough).
+	// asQuery selects EmbedQuery for every piece, otherwise EmbedDocuments,
+	// so the pieces are embedded the way the whole text is.
+	EmbedPieces(ctx context.Context, text string, asQuery bool) ([][]float32, error)
+	// PieceSize is the byte length above which a text has pieces.
+	PieceSize() int
+}
+
+// SetPieceSize sets the piece size and overlap EmbedPieces uses, in bytes.
+// Values below 1 (size) or 0 (overlap) keep the current setting. Pieces only
+// affect texts written afterwards; `remembrances-mcp reembed` rebuilds the
+// pieces of stored memories.
+func (f *FullTextEmbedder) SetPieceSize(size, overlap int) {
+	if size >= minPieceChars {
+		f.pieceBytes = size
+	}
+	if overlap >= 0 {
+		f.pieceOverlap = overlap
+	}
+	if f.pieceOverlap >= f.pieceBytes {
+		f.pieceOverlap = f.pieceBytes / 4
+	}
+}
+
+// PieceSize returns the byte length above which a text has pieces.
+func (f *FullTextEmbedder) PieceSize() int { return f.pieceBytes }
+
+// EmbedPieces implements PieceEmbedder. The pieces are cut with ChunkText at
+// the piece size, never above what the model accepts in one call, and every
+// piece goes through the full-text path (a piece the model still refuses is
+// split and averaged, never cut), so no part of the text is lost. Any piece
+// failing fails the call: a partial piece set is never returned.
+func (f *FullTextEmbedder) EmbedPieces(ctx context.Context, text string, asQuery bool) ([][]float32, error) {
+	size := f.pieceBytes
+	if size < minPieceChars {
+		size = DefaultPieceSize
+	}
+	if len(text) <= size {
+		return nil, nil
+	}
+	if limit, fits := f.pieceSize(text); !fits && limit > 0 && limit < size {
+		size = limit
+	}
+	overlap := f.pieceOverlap
+	if overlap >= size {
+		overlap = size / 4
+	}
+	pieces := ChunkText(text, size, overlap)
+	if len(pieces) == 0 {
+		return nil, nil
+	}
+
+	var vecs [][]float32
+	if asQuery {
+		vecs = make([][]float32, 0, len(pieces))
+		for _, p := range pieces {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			v, err := f.EmbedQuery(ctx, p)
+			if err != nil {
+				return nil, err
+			}
+			vecs = append(vecs, v)
+		}
+	} else {
+		var err error
+		if vecs, err = f.EmbedDocuments(ctx, pieces); err != nil {
+			return nil, err
+		}
+	}
+	if len(vecs) != len(pieces) {
+		return nil, fmt.Errorf("embedder returned %d vectors for %d text pieces", len(vecs), len(pieces))
+	}
+	for _, v := range vecs {
+		if len(v) == 0 {
+			return nil, fmt.Errorf("embedder returned an empty vector for a text piece")
+		}
+	}
+	slog.Debug("Embedded search pieces", "text_length", len(text), "pieces", len(vecs), "piece_size", size)
+	return vecs, nil
+}
+
+// EmbedPieces returns the search-piece vectors of text through e: e's own
+// EmbedPieces when it has one, otherwise a FullTextEmbedder around e with the
+// default piece size. It returns nil when the text fits one piece.
+func EmbedPieces(ctx context.Context, e Embedder, text string, asQuery bool) ([][]float32, error) {
+	if e == nil {
+		return nil, nil
+	}
+	if pe, ok := e.(PieceEmbedder); ok {
+		return pe.EmbedPieces(ctx, text, asQuery)
+	}
+	return NewFullTextEmbedder(e, 0).(*FullTextEmbedder).EmbedPieces(ctx, text, asQuery)
+}
+
+// PieceSizeOf returns the piece size e cuts texts at (DefaultPieceSize when e
+// does not cut pieces itself; EmbedPieces then wraps it with the default).
+func PieceSizeOf(e Embedder) int {
+	if pe, ok := e.(PieceEmbedder); ok && pe.PieceSize() > 0 {
+		return pe.PieceSize()
+	}
+	return DefaultPieceSize
+}
+
+// ConfigurePieces sets the piece size and overlap of e when it is a
+// FullTextEmbedder (every embedder the factory builds is).
+func ConfigurePieces(e Embedder, size, overlap int) {
+	if fe, ok := e.(*FullTextEmbedder); ok {
+		fe.SetPieceSize(size, overlap)
+	}
 }
