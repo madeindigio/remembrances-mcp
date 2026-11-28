@@ -29,12 +29,21 @@ func seedLegacyKV(t *testing.T, st *SurrealDBStorage, rows []legacyKV) {
 			t.Fatalf("v%d failed: %v", version, err)
 		}
 	}
+	// Record v12 the way a real store at v12 has it, so InitializeSchema
+	// resumes at v13 instead of re-running v1..v12 over the seeded rows,
+	// which a SurrealDB 4 database at compatibility level 4 refuses.
+	if err := st.ensureSchemaVersionTable(ctx); err != nil {
+		t.Fatalf("schema_version table: %v", err)
+	}
+	if err := st.setSchemaVersion(ctx, 12); err != nil {
+		t.Fatalf("record v12: %v", err)
+	}
 	for _, r := range rows {
 		stmt := "CREATE kv_memories SET user_id = $uid, key = $key, value = $key;"
 		if r.uid == "" {
 			stmt = "CREATE kv_memories SET key = $key, value = $key;"
 		}
-		if _, err := st.query(ctx, stmt, map[string]interface{}{"uid": r.uid, "key": r.key}); err != nil {
+		if _, err := fixtureQuery(ctx, st, stmt, map[string]interface{}{"uid": r.uid, "key": r.key}); err != nil {
 			t.Fatalf("failed to seed %s: %v", r.key, err)
 		}
 	}
@@ -145,7 +154,7 @@ func strandKV(t *testing.T, st *SurrealDBStorage, keys []string) {
 		"DEFINE FIELD OVERWRITE version ON kv_memories TYPE option<int>;",
 		"DEFINE FIELD OVERWRITE content_hash ON kv_memories TYPE option<string>;",
 	} {
-		if _, err := st.query(ctx, stmt, nil); err != nil {
+		if _, err := fixtureQuery(ctx, st, stmt, nil); err != nil {
 			t.Fatalf("failed to loosen: %v", err)
 		}
 	}
@@ -154,19 +163,32 @@ func strandKV(t *testing.T, st *SurrealDBStorage, keys []string) {
 		map[string]interface{}{"keys": keys}); err != nil {
 		t.Fatalf("failed to strand rows: %v", err)
 	}
+	// A 4.x database at compatibility level 4 checks every existing row when
+	// a field is redefined, so it refuses to tighten the columns over the
+	// stranded rows: there the columns stay optional, which is what a store
+	// moved by migrate-v4 from a defective 3.x store holds. The repair reads
+	// and writes the rows the same way either way.
+	if migrations.CompatibilityLevel(ctx, st) < migrations.MigrateRowsLevel {
+		retightenKV(t, st)
+	}
+	n, _ := st.Query(ctx, "SELECT count() AS n FROM kv_memories WHERE org_id = NONE GROUP ALL;", nil)
+	if len(n) == 0 || toIntValue(n[0]["n"]) < len(keys) {
+		t.Fatalf("expected at least %d stranded rows, got %v", len(keys), n)
+	}
+}
+
+func retightenKV(t *testing.T, st *SurrealDBStorage) {
+	t.Helper()
+	ctx := context.Background()
 	for _, stmt := range []string{
 		"DEFINE FIELD OVERWRITE org_id ON kv_memories TYPE record<org>;",
 		"DEFINE FIELD OVERWRITE scope ON kv_memories TYPE record<mem_scope>;",
 		"DEFINE FIELD OVERWRITE version ON kv_memories TYPE int DEFAULT 0;",
 		"DEFINE FIELD OVERWRITE content_hash ON kv_memories TYPE string;",
 	} {
-		if _, err := st.query(ctx, stmt, nil); err != nil {
+		if _, err := fixtureQuery(ctx, st, stmt, nil); err != nil {
 			t.Fatalf("failed to re-tighten: %v", err)
 		}
-	}
-	n, _ := st.Query(ctx, "SELECT count() AS n FROM kv_memories WHERE org_id = NONE GROUP ALL;", nil)
-	if len(n) == 0 || toIntValue(n[0]["n"]) < len(keys) {
-		t.Fatalf("expected at least %d stranded rows, got %v", len(keys), n)
 	}
 }
 
@@ -478,7 +500,7 @@ func TestV13RepairQuarantinesAForeignPrincipal(t *testing.T) {
 		"UPSERT org:a SET name = 'a', status = 'active';",
 		"UPDATE app_user:legacy_alice SET org = org:a;",
 	} {
-		if _, err := st.query(ctx, stmt, nil); err != nil {
+		if _, err := fixtureQuery(ctx, st, stmt, nil); err != nil {
 			t.Fatalf("fixture failed: %v", err)
 		}
 	}
@@ -720,7 +742,7 @@ func TestV13RepairSweepsOnlyRowsBeforeItsCutoff(t *testing.T) {
 		"DEFINE FIELD OVERWRITE created_at ON kv_memories TYPE datetime;",
 		"UPDATE kv_memories SET created_at = d'2030-01-01T00:00:00Z' WHERE key = 'bob-0';",
 	} {
-		if _, err := st.query(ctx, stmt, nil); err != nil {
+		if _, err := fixtureQuery(ctx, st, stmt, nil); err != nil {
 			t.Fatalf("fixture failed: %v", err)
 		}
 	}
@@ -789,7 +811,7 @@ func TestV13HashesObjectAndArrayFactValues(t *testing.T) {
 		"CREATE kv_memories SET user_id = 'alice', key = 'arr', value = [1, 'two', 3];",
 		"CREATE kv_memories SET user_id = 'alice', key = 'obj2', value = { n: 2 };",
 	} {
-		if _, err := st.query(ctx, stmt, nil); err != nil {
+		if _, err := fixtureQuery(ctx, st, stmt, nil); err != nil {
 			t.Fatalf("seed failed: %v", err)
 		}
 	}
@@ -848,7 +870,7 @@ func TestAStoreTheRepairWouldRefuseIsReportedAtStartup(t *testing.T) {
 		"UPSERT org:b SET name = 'b', status = 'active';",
 		"UPDATE " + migrations.LegacyUnassignedScopeID + " SET org = org:b;",
 	} {
-		if _, err := st.query(ctx, stmt, nil); err != nil {
+		if _, err := fixtureQuery(ctx, st, stmt, nil); err != nil {
 			t.Fatalf("fixture failed: %v", err)
 		}
 	}
@@ -990,7 +1012,7 @@ func TestV13RepairResumesAfterAKilledStart(t *testing.T) {
 		"DEFINE FIELD OVERWRITE scope ON vector_memories TYPE record<mem_scope>;",
 		"DEFINE FIELD OVERWRITE content_hash ON vector_memories TYPE string;",
 	} {
-		if _, err := st.query(ctx, stmt, map[string]interface{}{"e": vec}); err != nil {
+		if _, err := fixtureQuery(ctx, st, stmt, map[string]interface{}{"e": vec}); err != nil {
 			t.Fatalf("fixture failed: %v\n  %s", err, stmt)
 		}
 	}
@@ -1045,7 +1067,7 @@ func TestV13RepairLeavesAQuarantineOnlyStoreUntouched(t *testing.T) {
 		"UPSERT org:a SET name = 'a', status = 'active';",
 		"UPDATE app_user:legacy_alice SET org = org:a;",
 	} {
-		if _, err := st.query(ctx, stmt, nil); err != nil {
+		if _, err := fixtureQuery(ctx, st, stmt, nil); err != nil {
 			t.Fatalf("fixture failed: %v", err)
 		}
 	}
@@ -1121,7 +1143,7 @@ func TestV13MigrationQuarantinesAForeignPrincipal(t *testing.T) {
 		"CREATE org:a SET name = 'a', status = 'active';",
 		"CREATE app_user:legacy_alice SET org = org:a, subject = 'someone-else', active = true;",
 	} {
-		if _, err := st.query(ctx, stmt, nil); err != nil {
+		if _, err := fixtureQuery(ctx, st, stmt, nil); err != nil {
 			t.Fatalf("fixture failed: %v", err)
 		}
 	}
@@ -1170,7 +1192,7 @@ func TestV13RepairKeepsTheNewestDocument(t *testing.T) {
 		"DEFINE FIELD OVERWRITE org_id ON knowledge_base TYPE record<org>;",
 		"DEFINE FIELD OVERWRITE scope ON knowledge_base TYPE record<mem_scope>;",
 	} {
-		if _, err := st.query(ctx, stmt, map[string]interface{}{"e": emb}); err != nil {
+		if _, err := fixtureQuery(ctx, st, stmt, map[string]interface{}{"e": emb}); err != nil {
 			t.Fatalf("fixture failed: %v\n  %s", err, stmt)
 		}
 	}
@@ -1318,7 +1340,7 @@ func TestRowsWithoutAKeyAreNeverOneIdentity(t *testing.T) {
 		"DEFINE FIELD OVERWRITE org_id ON kv_memories TYPE record<org>;",
 		"DEFINE FIELD OVERWRITE scope ON kv_memories TYPE record<mem_scope>;",
 	} {
-		if _, err := st.query(ctx, q, nil); err != nil {
+		if _, err := fixtureQuery(ctx, st, q, nil); err != nil {
 			t.Fatalf("fixture failed: %v\n  %s", err, q)
 		}
 	}
@@ -1371,4 +1393,21 @@ func TestAQuarantineOnlyStoreIsStillReported(t *testing.T) {
 	if strings.Contains(notice, "alice") {
 		t.Errorf("the notice names a label: %q", notice)
 	}
+}
+
+// fixtureQuery runs one fixture statement. A fixture that simulates a store
+// left by the defective v2.4.0 migration loosens a column, strands rows at
+// NONE, then tightens the column again. A 4.x database at compatibility
+// level 4 checks every existing row when a field is redefined and refuses
+// that last step; there the column stays optional, which is what a store
+// moved by migrate-v4 from a defective 3.x store holds, so the refusal is
+// skipped. Any other error is returned.
+func fixtureQuery(ctx context.Context, st *SurrealDBStorage, stmt string, params map[string]interface{}) (*[]QueryResult, error) {
+	res, err := st.query(ctx, stmt, params)
+	if err != nil && strings.HasPrefix(strings.TrimSpace(stmt), "DEFINE FIELD OVERWRITE") &&
+		strings.Contains(err.Error(), "add MIGRATE EXISTING ROWS") &&
+		migrations.CompatibilityLevel(ctx, st) >= migrations.MigrateRowsLevel {
+		return res, nil
+	}
+	return res, err
 }
