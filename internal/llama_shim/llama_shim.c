@@ -36,6 +36,54 @@ static void rm_l2_normalize(float *dst, const float *src, int32_t n) {
     }
 }
 
+// Tokenizes text into a freshly allocated buffer (caller frees *out_tokens).
+// Returns the token count (> 0) or a negative shim error code:
+//   -3 vocab unavailable, -4 allocation failure, -5 tokenization failure.
+static int32_t rm_tokenize(
+    const struct llama_model * model,
+    const char * text,
+    bool add_special,
+    bool parse_special,
+    llama_token ** out_tokens) {
+
+    *out_tokens = NULL;
+
+    const struct llama_vocab * vocab = llama_model_get_vocab(model);
+    if (vocab == NULL) {
+        return -3;
+    }
+
+    const size_t text_len = strlen(text);
+    int32_t n_tokens_max = (int32_t) (text_len + 8);
+    if (n_tokens_max < 16) {
+        n_tokens_max = 16;
+    }
+
+    llama_token * tokens = (llama_token *) malloc((size_t)n_tokens_max * sizeof(llama_token));
+    if (tokens == NULL) {
+        return -4;
+    }
+
+    int32_t n_tokens = llama_tokenize(vocab, text, (int32_t) text_len, tokens, n_tokens_max, add_special, parse_special);
+    if (n_tokens < 0) {
+        const int32_t needed = -n_tokens;
+        free(tokens);
+        tokens = (llama_token *) malloc((size_t)needed * sizeof(llama_token));
+        if (tokens == NULL) {
+            return -4;
+        }
+        n_tokens = llama_tokenize(vocab, text, (int32_t) text_len, tokens, needed, add_special, parse_special);
+    }
+
+    if (n_tokens <= 0) {
+        free(tokens);
+        return -5;
+    }
+
+    *out_tokens = tokens;
+    return n_tokens;
+}
+
 void rm_llama_backend_init(void) {
     llama_backend_init();
 }
@@ -115,6 +163,29 @@ int32_t rm_llama_model_n_embd(const struct llama_model * model) {
     return llama_model_n_embd(model);
 }
 
+int32_t rm_llama_model_n_ctx_train(const struct llama_model * model) {
+    if (model == NULL) {
+        return 0;
+    }
+    return llama_model_n_ctx_train(model);
+}
+
+int32_t rm_llama_tokenize_count(
+    const struct llama_model * model,
+    const char * text,
+    bool add_special,
+    bool parse_special) {
+
+    if (model == NULL || text == NULL) {
+        return -1;
+    }
+
+    llama_token * tokens = NULL;
+    const int32_t n_tokens = rm_tokenize(model, text, add_special, parse_special, &tokens);
+    free(tokens);
+    return n_tokens;
+}
+
 int32_t rm_llama_embed_text(
     struct llama_context * ctx,
     const struct llama_model * model,
@@ -147,36 +218,24 @@ int32_t rm_llama_embed_text(
         llama_set_n_threads(ctx, n_threads, n_threads_batch);
     }
 
-    const struct llama_vocab * vocab = llama_model_get_vocab(model);
-    if (vocab == NULL) {
-        return -3;
-    }
-
-    const size_t text_len = strlen(text);
-    int32_t n_tokens_max = (int32_t) (text_len + 8);
-    if (n_tokens_max < 16) {
-        n_tokens_max = 16;
-    }
-
-    llama_token * tokens = (llama_token *) malloc((size_t)n_tokens_max * sizeof(llama_token));
-    if (tokens == NULL) {
-        return -4;
-    }
-
-    int32_t n_tokens = llama_tokenize(vocab, text, (int32_t) text_len, tokens, n_tokens_max, add_special, parse_special);
-    if (n_tokens < 0) {
-        const int32_t needed = -n_tokens;
-        free(tokens);
-        tokens = (llama_token *) malloc((size_t)needed * sizeof(llama_token));
-        if (tokens == NULL) {
-            return -4;
-        }
-        n_tokens = llama_tokenize(vocab, text, (int32_t) text_len, tokens, needed, add_special, parse_special);
-    }
-
+    llama_token * tokens = NULL;
+    const int32_t n_tokens = rm_tokenize(model, text, add_special, parse_special, &tokens);
     if (n_tokens <= 0) {
+        return n_tokens;
+    }
+
+    // Non-causal (embedding) models must see the whole sequence in a single
+    // ubatch: llama_decode would hit a GGML assert and abort the process when
+    // n_tokens exceeds it. Refuse before decoding so the caller can split the
+    // text instead.
+    uint32_t limit = llama_n_ubatch(ctx);
+    const uint32_t n_ctx = llama_n_ctx(ctx);
+    if (n_ctx > 0 && n_ctx < limit) {
+        limit = n_ctx;
+    }
+    if ((uint32_t) n_tokens > limit) {
         free(tokens);
-        return -5;
+        return RM_LLAMA_ERR_TOO_MANY_TOKENS;
     }
 
     struct llama_batch batch = llama_batch_get_one(tokens, n_tokens);
