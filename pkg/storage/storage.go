@@ -66,6 +66,11 @@ type (
 	// RecentActivityLister lists recent entities and documents for
 	// last_to_remember. Standalone, asserted for.
 	RecentActivityLister = storage.RecentActivityLister
+
+	// KBDocumentStore is the document-level knowledge base (schema v17):
+	// metadata, tags, wiki links and filtered search. Standalone, asserted
+	// for.
+	KBDocumentStore = storage.KBDocumentStore
 )
 
 // The named types the contract's signatures use. A wrapper that only forwards
@@ -135,6 +140,39 @@ type (
 
 	// CodeChunkSearchResult is one hit of a chunk similarity search.
 	CodeChunkSearchResult = storage.CodeChunkSearchResult
+
+	// KBDoc is one knowledge-base document (kb_doc).
+	KBDoc = storage.KBDoc
+
+	// KBLink is a stored, unresolved wiki link.
+	KBLink = storage.KBLink
+
+	// KBDocWrite is the argument of KBDocumentStore.SaveKBDocument.
+	KBDocWrite = storage.KBDocWrite
+
+	// KBSearchQuery are the options of KBDocumentStore.SearchKBDocuments.
+	KBSearchQuery = storage.KBSearchQuery
+
+	// KBSearchHit is one result of KBDocumentStore.SearchKBDocuments.
+	KBSearchHit = storage.KBSearchHit
+
+	// KBListQuery are the options of KBDocumentStore.ListKBDocuments.
+	KBListQuery = storage.KBListQuery
+
+	// KBMetadataPatch is a partial metadata update.
+	KBMetadataPatch = storage.KBMetadataPatch
+
+	// KBLinkView is a link resolved against the visible documents.
+	KBLinkView = storage.KBLinkView
+
+	// KBBacklink is a document linking to a given document.
+	KBBacklink = storage.KBBacklink
+
+	// KBRelated is a scored neighbour of a document.
+	KBRelated = storage.KBRelated
+
+	// KBWanted is an unresolved link target.
+	KBWanted = storage.KBWanted
 )
 
 // The tenancy switch and its error, re-exported as values rather than wrapped

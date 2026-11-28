@@ -12,6 +12,30 @@ from .test_data import TestContext, create_test_project, get_seed_data
 from .validators import parse_toon_response, validate_toon_format
 
 
+def _tool_error(result: dict):
+    """Return the error of a tool call (JSON-RPC error or isError result), or None."""
+    if "error" in result:
+        return result["error"]
+    res = result.get("result")
+    if isinstance(res, dict) and res.get("isError"):
+        content = res.get("content") or [{}]
+        return content[0].get("text", "tool returned isError")
+    return None
+
+
+def _kb_document(parsed):
+    """The document object of a kb_get_document answer.
+
+    The answer is TOON: {source, path, document: {file_path, content, tags,
+    status, origin, ...}, links, backlinks}. Without the toon_format package the
+    fallback parser flattens it, so the top level is used then.
+    """
+    if isinstance(parsed, dict):
+        doc = parsed.get("document")
+        return doc if isinstance(doc, dict) else parsed
+    return None
+
+
 def phase_1_setup(client: MCPClient) -> bool:
     """Phase 1: Setup & server launch."""
     print("\n" + "="*60)
@@ -144,12 +168,20 @@ def phase_2_seed(client: MCPClient, context: TestContext) -> bool:
                 "file_path": path,
                 "content": content
             })
-            if "error" in result:
-                print(f"❌ Failed to add document {path}: {result['error']}")
+            error = _tool_error(result)
+            if error:
+                print(f"❌ Failed to add document {path}: {error}")
                 success = False
-            else:
+                continue
+            # TOON answer: message, file_path, origin, status, tags, chunks,
+            # links {total, resolved, unresolved}, title?, warnings?
+            parsed = parse_toon_response(result)
+            if isinstance(parsed, dict) and parsed.get("file_path") == path and "chunks" in parsed:
                 context.add_document(path, content)
-                print(f"✅ Added document: {path}")
+                print(f"✅ Added document: {path} (origin {parsed.get('origin')}, {parsed.get('chunks')} chunks)")
+            else:
+                print(f"❌ Unexpected kb_add_document answer for {path}: {parsed}")
+                success = False
         except Exception as e:
             print(f"❌ Exception adding document {path}: {e}")
             success = False
@@ -403,50 +435,58 @@ def phase_3_run(client: MCPClient, context: TestContext) -> bool:
         result = client.call_tool("kb_get_document", {
             "file_path": "docs/readme.md"
         })
+        error = _tool_error(result)
         parsed = parse_toon_response(result)
-        # Handle different response formats
-        doc_found = False
-        if isinstance(parsed, dict):
-            # Check for content field (lowercase or capitalized)
-            doc_found = "content" in parsed or "Content" in parsed or "FilePath" in parsed
-        elif isinstance(parsed, str) and ("Test Project" in parsed or "readme" in parsed):
-            doc_found = True
-        
-        if doc_found:
+        doc = _kb_document(parsed)
+        # kb_get_document returns the whole document (body without front
+        # matter) under "document", not the first chunk.
+        if not error and doc and "Test Project" in str(doc.get("content", "")) \
+                and doc.get("file_path", "docs/readme.md") == "docs/readme.md":
             print("✅ kb_get_document works correctly")
         else:
-            print(f"❌ kb_get_document failed: {parsed}")
+            print(f"❌ kb_get_document failed: {error or parsed}")
             success = False
     except Exception as e:
         print(f"❌ Exception in kb_get_document: {e}")
         success = False
 
-        try:
-            result = client.call_tool("kb_search_documents", {
-                "query": "test project"
-            })
-            parsed = parse_toon_response(result)
-            results = None
-            count = 0
-            
-            if isinstance(parsed, dict):
-                if "results" in parsed:
-                    results = parsed["results"]
-                elif "count" in parsed:
-                    count = parsed["count"]
-                    results = []  # We have a count, that's enough
-            elif isinstance(parsed, list):
-                results = parsed
-            
-            if results is not None or count > 0:
-                result_count = count if count > 0 else len(results)
-                print(f"✅ kb_search_documents returned {result_count} results")
-            else:
-                print(f"❌ kb_search_documents failed: {parsed}")
+    try:
+        result = client.call_tool("kb_search_documents", {
+            "query": "test project"
+        })
+        error = _tool_error(result)
+        parsed = parse_toon_response(result)
+        # TOON answer: query, limit, sort, count, results[] (file_path,
+        # similarity, score, content, title?, tags?, ...), and
+        # related_to_top_result[] when the top result has neighbours. Results
+        # are grouped per document by default: one entry per file_path.
+        results = parsed.get("results") if isinstance(parsed, dict) else None
+        flat_count = parsed.get("count") if isinstance(parsed, dict) else None
+        if not error and not isinstance(results, list) and isinstance(flat_count, int) and flat_count > 0:
+            # Without toon_format the fallback parser cannot read the results
+            # array; the count is all that can be checked then.
+            print(f"✅ kb_search_documents returned {flat_count} documents (install toon_format to check the shape)")
+        elif error or not isinstance(results, list) or not results:
+            print(f"❌ kb_search_documents failed: {error or parsed}")
+            success = False
+        else:
+            paths = [r.get("file_path") for r in results if isinstance(r, dict)]
+            if len(paths) != len(results) or None in paths:
+                print(f"❌ kb_search_documents results without file_path: {results}")
                 success = False
-        except Exception as e:
-            print(f"❌ Exception in kb_search_documents: {e}")
-            success = False    # Test events
+            elif len(set(paths)) != len(paths):
+                print(f"❌ kb_search_documents not grouped per document: {paths}")
+                success = False
+            elif parsed.get("count", len(results)) != len(results):
+                print(f"❌ kb_search_documents count {parsed.get('count')} != {len(results)} results")
+                success = False
+            else:
+                print(f"✅ kb_search_documents returned {len(results)} documents")
+    except Exception as e:
+        print(f"❌ Exception in kb_search_documents: {e}")
+        success = False
+
+    # Test events
     print("\nTesting Events operations...")
     try:
         result = client.call_tool("search_events", {
@@ -587,10 +627,16 @@ def phase_4_teardown(client: MCPClient, context: TestContext) -> bool:
     # Delete documents
     for path in context.documents.keys():
         try:
-            client.call_tool("kb_delete_document", {
+            result = client.call_tool("kb_delete_document", {
                 "file_path": path
             })
-            print(f"✅ Deleted document: {path}")
+            # TOON answer: message, file_path, database, file_removed, warnings?
+            parsed = parse_toon_response(result)
+            error = _tool_error(result)
+            if error or not isinstance(parsed, dict) or parsed.get("file_path") != path:
+                print(f"⚠️  Unexpected kb_delete_document answer for {path}: {error or parsed}")
+            else:
+                print(f"✅ Deleted document: {path} (database {parsed.get('database')}, file removed {parsed.get('file_removed')})")
         except Exception as e:
             print(f"⚠️  Failed to delete document {path}: {e}")
 

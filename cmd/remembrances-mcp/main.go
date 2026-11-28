@@ -100,10 +100,14 @@ This server provides a comprehensive remembrance system with multiple layers for
    • get_entity: Retrieve entity details
 
    KNOWLEDGE BASE: Store and search documents
-   • kb_add_document: Add documents with automatic embedding
-   • kb_search_documents: Search documents by semantic similarity
-   • kb_get_document: Retrieve document by path
+   • kb_add_document: Add documents with automatic embedding (front matter, tags, virtual documents)
+   • kb_search_documents: Search documents by semantic similarity, with tag, path and date filters
+   • kb_get_document: Retrieve a whole document with its metadata, links and backlinks
    • kb_delete_document: Remove documents
+   • kb_list_documents: List documents by tags, path and dates
+   • kb_update_document_metadata: Change tags, aliases, title, status or dates without re-embedding
+   • kb_mark_outdated: Mark a document outdated or superseded
+   • kb_related_documents: Related documents (links, backlinks, shared tags) or wanted link targets
 
    CODE INDEXING & SEARCH: Index and search codebases for intelligent code operations, if you are working with code suggest using these tools, and index your projects first if you haven't already:
    • code_index_project: Index a code project for search and analysis

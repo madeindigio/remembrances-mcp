@@ -19,7 +19,8 @@ import (
 
 // scopedStorage refuses any call whose context carries no principal, which is
 // what the ACL wrapper of a commercial build does, and records the identity of
-// the ones that do.
+// the ones that do. It has no KBDocumentStore, so it also covers the legacy
+// chunk-only fallback; docStorage (index_test.go) covers the document store.
 type scopedStorage struct {
 	storage.Storage
 

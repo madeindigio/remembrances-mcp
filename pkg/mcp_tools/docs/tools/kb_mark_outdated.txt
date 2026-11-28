@@ -1,0 +1,33 @@
+TOOL: kb_mark_outdated
+======================
+
+PURPOSE
+-------
+Mark a document as outdated, or superseded by a newer one.
+
+DESCRIPTION
+-----------
+Sets status superseded (with superseded_by) when superseded_by is given, else
+outdated, and records who did it, when and why. Default searches then hide the
+document; include_outdated: true returns it flagged. kb_get_document always
+returns it. For a file-backed document the front matter is rewritten.
+
+ARGUMENTS
+---------
+file_path: string (required)
+superseded_by: string (optional)   path or slug of the newer document
+reason: string (optional)          refused when the document already has the
+                                   resulting status
+
+EXAMPLE
+-------
+{
+    "file_path": "guides/deploy-v1.md",
+    "superseded_by": "guides/deploy-v2.md",
+    "reason": "moved to the new pipeline"
+}
+
+RELATED TOOLS
+-------------
+- kb_update_document_metadata: Set status back to active, or other fields
+- kb_search_documents: include_outdated to see outdated documents

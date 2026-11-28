@@ -3,7 +3,7 @@ package migrations
 import "fmt"
 
 // TargetVersion is the schema version a current binary migrates to.
-const TargetVersion = 16
+const TargetVersion = 17
 
 // MemoryTables lists every table that carries the v13 tenant, scope, principal
 // and validity columns. The code_* family is included for uniformity: a table
@@ -138,6 +138,8 @@ func Statements(version, dim int) []SchemaElement {
 		return v15Statements()
 	case 16:
 		return v16Statements()
+	case 17:
+		return v17Statements()
 	default:
 		return nil
 	}

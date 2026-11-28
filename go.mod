@@ -14,6 +14,7 @@ require (
 	github.com/surrealdb/surrealdb.go/v2 v2.0.1
 	github.com/tmc/langchaingo v0.1.13
 	github.com/toon-format/toon-go v0.0.0-20251202084852-7ca0e27c4e8c
+	gopkg.in/yaml.v3 v3.0.1
 )
 
 require (
@@ -39,5 +40,4 @@ require (
 	go.uber.org/multierr v1.9.0 // indirect
 	golang.org/x/sys v0.29.0
 	golang.org/x/text v0.21.0 // indirect
-	gopkg.in/yaml.v3 v3.0.1 // indirect
 )

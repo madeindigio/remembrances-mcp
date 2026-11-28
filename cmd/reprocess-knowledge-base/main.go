@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/madeindigio/remembrances-mcp/v2/internal/kbindex"
+	"github.com/madeindigio/remembrances-mcp/v2/internal/kbmeta"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
 	embedderpkg "github.com/madeindigio/remembrances-mcp/v2/pkg/embedder"
 )
@@ -40,6 +42,12 @@ func main() {
 		log.Fatal("Failed to connect to storage:", err)
 	}
 	defer store.Close()
+	// The documents go to kb_doc (schema v17): apply the same migrations the
+	// server applies at startup, so a store the server has not opened since
+	// the upgrade still works.
+	if err := store.InitializeSchema(ctx); err != nil {
+		log.Fatal("Failed to initialize the schema:", err)
+	}
 
 	// Create embedder
 	emb, err := embedderpkg.NewGGUFEmbedder(modelPath, 0, 32) // 0 threads (auto), 32 GPU layers
@@ -79,30 +87,69 @@ func main() {
 			log.Printf("  ✗ Failed to read: %v\n", err)
 			continue
 		}
+		raw := string(content)
+		if strings.TrimSpace(raw) == "" {
+			fmt.Println("  - Skipped: empty file")
+			continue
+		}
+		fileInfo, err := os.Stat(fullPath)
+		if err != nil {
+			log.Printf("  ✗ Failed to stat: %v\n", err)
+			continue
+		}
 
-		fileInfo, _ := os.Stat(fullPath)
-		contentStr := string(content)
+		// Same key and build as the knowledge-base watcher (internal/kb):
+		// canonical path, front matter, body chunks, origin=file.
+		canonical, err := kbmeta.CanonicalPath(filepath.ToSlash(rel))
+		if err != nil {
+			log.Printf("  ✗ Invalid path: %v\n", err)
+			continue
+		}
+		existing, err := store.GetKBDocument(ctx, canonical)
+		if err != nil {
+			log.Printf("  ✗ Failed to read the stored document: %v\n", err)
+			continue
+		}
+		var metadata map[string]interface{}
+		if existing != nil && len(existing.Metadata) > 0 {
+			metadata = make(map[string]interface{}, len(existing.Metadata))
+			for k, v := range existing.Metadata {
+				if k != "front_matter_error" {
+					metadata[k] = v
+				}
+			}
+		}
+		var legacy []string
+		if base := strings.TrimSuffix(canonical, ".md"); base != canonical && base != "" {
+			legacy = []string{base}
+		}
 
-		// Generate chunks and embeddings
-		chunks, embeddings, err := embedderpkg.EmbedTextChunksWithOverlap(ctx, emb, contentStr, 1500, 200)
+		res, err := kbindex.Build(ctx, emb, raw, kbindex.Options{
+			FilePath:     canonical,
+			LegacyPaths:  legacy,
+			Origin:       kbmeta.OriginFile,
+			Metadata:     metadata,
+			FileModTime:  fileInfo.ModTime(),
+			ChunkSize:    1500,
+			ChunkOverlap: 200,
+		})
 		if err != nil {
 			log.Printf("  ✗ Failed to generate embeddings: %v\n", err)
 			continue
 		}
-
-		// Save with proper metadata
-		metadata := map[string]interface{}{
-			"source":        "reprocess-script",
-			"total_size":    len(content),
-			"last_modified": fileInfo.ModTime().Format("2006-01-02T15:04:05Z07:00"),
+		if existing == nil && res.Write.Doc.DocCreatedAt.IsZero() {
+			res.Write.Doc.DocCreatedAt = fileInfo.ModTime().UTC()
+		}
+		for _, warning := range res.Warnings {
+			fmt.Printf("  ! %s\n", warning)
 		}
 
-		if err := store.SaveDocumentChunks(ctx, rel, chunks, embeddings, metadata); err != nil {
+		if _, err := store.SaveKBDocument(ctx, res.Write); err != nil {
 			log.Printf("  ✗ Failed to save: %v\n", err)
 			continue
 		}
 
-		fmt.Printf("  ✓ Saved %d chunks\n", len(chunks))
+		fmt.Printf("  ✓ Saved %d chunks\n", len(res.Write.Chunks))
 	}
 
 	fmt.Println("\n✅ Reprocessing complete!")

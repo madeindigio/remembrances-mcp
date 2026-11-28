@@ -1,0 +1,43 @@
+TOOL: kb_update_document_metadata
+=================================
+
+PURPOSE
+-------
+Change the metadata of a document without re-embedding it.
+
+DESCRIPTION
+-----------
+Only the given fields change. For a file-backed document the front matter
+keys of the given fields are rewritten in the file too (every other key,
+comments, key order and the body kept) and the new file hash is stored, so
+the watcher neither reverts the change nor re-embeds the file. If the file
+cannot be written the change is rolled back and the call fails. A caller
+outside the service scope the KB directory belongs to updates the database
+only (file_updated: false, with a warning). A reason without a status change
+is refused. A status change records who made it, when and why
+(outdated_by, outdated_at, outdated_reason).
+
+ARGUMENTS
+---------
+file_path: string (required)
+tags: array of strings (optional)     replaces the tags; [] clears them
+aliases: array of strings (optional)  replaces the aliases (link names)
+title: string (optional)              "" clears it
+status: string (optional)             active, draft, outdated, superseded
+superseded_by: string (optional)      path or slug of the newer document
+valid_until: string (optional)        RFC3339 or YYYY-MM-DD; "" clears it
+review_by: string (optional)          RFC3339 or YYYY-MM-DD; "" clears it
+reason: string (optional)             recorded with a status change
+
+EXAMPLE
+-------
+{
+    "file_path": "guides/auth.md",
+    "tags": ["security/auth"],
+    "review_by": "2027-03-01"
+}
+
+RELATED TOOLS
+-------------
+- kb_mark_outdated: Short form for obsolescence
+- kb_get_document: See the current metadata

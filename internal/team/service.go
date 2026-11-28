@@ -846,8 +846,10 @@ func ts(v interface{}) *time.Time {
 // scope. The graph edge tables are left out because their in and out links
 // point at the original rows and would have to be remapped, and the code_*
 // tables because their uniqueness is keyed by project id across the whole
-// datastore; re-index a project in team mode instead.
-var AdoptTables = []string{"kv_memories", "vector_memories", "knowledge_base", "events", "entities"}
+// datastore; re-index a project in team mode instead. kb_doc (v17) is copied
+// with knowledge_base so an adopted document keeps its tags, links and status
+// rather than turning into a legacy chunk-only document.
+var AdoptTables = []string{"kv_memories", "vector_memories", "knowledge_base", "kb_doc", "events", "entities"}
 
 // adoptKey renders the deterministic record key of a row's team copy. It is
 // what makes adoption idempotent: a row whose copy exists is skipped.

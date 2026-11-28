@@ -240,6 +240,42 @@ The core's own background work (the knowledge-base watcher, code indexing
 started at boot) runs as a service principal of the team once a team exists,
 so what it indexes is visible to the members.
 
+## Knowledge-base documents
+
+Knowledge-base documents (schema v17) are team documents like every other row:
+
+- Tags, aliases, status and the other metadata are shared, not personal. A tag
+  one member adds, every member sees and filters on.
+- Any member can tag, edit, mark outdated, supersede or delete any document of
+  the team scope; there is no owner check. The audit fields record who did it:
+  `created_by`, `updated_by` (last write) and, on a status change,
+  `outdated_by`, `outdated_at` and `outdated_reason`. `kb_get_document`
+  returns them.
+- Wiki links, backlinks, `kb_related_documents` and the wanted-document list
+  are resolved with the same scoped query as search, so a link never resolves
+  to, and never reveals, a document outside the caller's scopes. A link whose
+  only match is in another scope is reported as unresolved (wanted). A
+  backlink is a link that resolves to the document, not one whose slug merely
+  matches its file name.
+- Writes are scoped like the rest of the memory: `kb_add_document` writes in
+  the caller's write scope (the team scope for members), and
+  `kb_update_document_metadata`, `kb_mark_outdated` and `kb_delete_document`
+  act on the scope of the document they picked (the one `kb_get_document`
+  returns).
+- Files under the server's `--knowledge-base` directory are indexed by the
+  watcher as the team's service principal, so they belong to the team scope.
+  The tools touch those files only for callers in the service principal's org
+  and write scope, which every member is: `kb_add_document` writes the file
+  (with its `tags` argument in the front matter; `virtual: true` stores a
+  document without a file), the metadata tools rewrite only the front matter
+  keys they change, and `kb_delete_document` removes the file. stdio calls
+  run in the legacy single-user org (see above): they do not see these
+  documents, and the tools never touch the KB files for them (their documents
+  are virtual, deletes keep the files, metadata updates are database-only).
+
+Per-document permissions are not part of team mode; AlchemAI Mem can add them
+on the same tenancy columns.
+
 ## Configuration keys
 
 | Key | Env | Default | Meaning |

@@ -5,39 +5,59 @@ PURPOSE
 -------
 Ingest a document into the knowledge base and embed it for semantic search.
 
-Add a document to the knowledge base with automatic embedding.
-
 DESCRIPTION
 -----------
-Embeds the document content and stores it together with file path and metadata 
-for semantic document search.
+Stores the document under its canonical path (relative to the KB root,
+'/'-separated, '.md' appended when the path has no extension; paths escaping
+the root are refused). Adding a path again replaces the document in place and
+keeps its creation date. A leading YAML front matter block is honoured (title,
+tags, aliases, status, superseded_by, valid_until, review_by, created/date,
+updated); other keys are kept as front_matter. Only the body is embedded.
 
-WHEN TO CALL
-------------
-Use when onboarding reference documents, manuals, or files you want to query 
-semantically.
+When a KB directory is configured the content is also written there (origin:
+file), unless virtual is true; with the tags argument, the file's front matter
+tags are set to them (other keys kept), so the file and the database agree.
+The document is virtual (database only, with a warning where it applies)
+without a KB directory, for a .markdown or .mdx path (the watcher indexes .md
+only), and for a caller whose write scope is not the service scope the KB
+directory belongs to (single-scope and team mode: every caller is in it).
 
 ARGUMENTS
 ---------
 file_path: string (required)
-    Identifier for the document (e.g., "guide.md", "docs/api.md").
+    Document path, e.g. "guides/auth.md" (or "guides/auth").
 
 content: string (required)
-    The full text of the document.
+    Full markdown text (max 500 KB), optionally with front matter.
 
 metadata: object (optional)
-    Additional key-value pairs (source, author, version, etc.).
+    Caller metadata stored with the document. source, tool, total_size,
+    chunk_size and chunk_overlap are set by the tool.
+
+tags: array of strings (optional)
+    Replace the front matter tags (in the written file too). 'a/b' is
+    hierarchical.
+
+virtual: boolean (optional, default false)
+    Store in the database only, without writing a file.
 
 EXAMPLE
 -------
 {
-    "file_path": "docs/authentication.md",
-    "content": "# Authentication Guide\n\nThis document explains...",
-    "metadata": { "source": "import", "version": "1.0" }
+    "file_path": "guides/auth.md",
+    "content": "---\ntags: [security]\n---\n# Authentication\n\nSee [[tokens]].",
+    "tags": ["security/auth", "guide"]
 }
+
+RETURNS
+-------
+message, file_path, origin, status, tags, title, chunks, links (total,
+resolved, unresolved, ambiguous) and warnings (dropped front matter values,
+invalid YAML, virtual fallbacks).
 
 RELATED TOOLS
 -------------
 - kb_search_documents: Search stored documents
 - kb_get_document: Retrieve by path
+- kb_update_document_metadata: Change metadata later
 - kb_delete_document: Remove documents

@@ -1,0 +1,41 @@
+TOOL: kb_list_documents
+=======================
+
+PURPOSE
+-------
+List knowledge-base documents by tags, path and dates, without content.
+
+DESCRIPTION
+-----------
+A listing, not a search: no query, ordered by document update date (newest
+first), creation date or path. Outdated documents are hidden unless
+include_outdated is true.
+
+ARGUMENTS
+---------
+tags: array of strings (optional)  a parent tag matches its children
+tags_mode: string (optional)       any (default) or all
+path_prefix: string (optional)
+since, until: string (optional)    RFC3339 or YYYY-MM-DD (document update
+                                   date; a date-only until covers the day)
+sort: string (optional)            updated (default), created, path
+include_outdated: boolean (optional, default false)
+limit: integer (optional, default 50, max 500)
+
+EXAMPLE
+-------
+{
+    "tags": ["ops"],
+    "since": "2026-11-01",
+    "sort": "updated"
+}
+
+RETURNS
+-------
+documents: file_path, title, tags, aliases, status, outdated, stale,
+superseded_by, dates, origin, chunk_count.
+
+RELATED TOOLS
+-------------
+- kb_search_documents: Semantic search
+- kb_get_document: Full content

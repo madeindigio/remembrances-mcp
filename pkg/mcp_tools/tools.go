@@ -223,6 +223,18 @@ func (tm *ToolManager) registerKBTools(reg func(string, *protocol.Tool, func(con
 	if err := reg("kb_delete_document", tm.deleteDocumentTool(), tm.deleteDocumentHandler); err != nil {
 		return err
 	}
+	if err := reg("kb_update_document_metadata", tm.updateDocumentMetadataTool(), tm.updateDocumentMetadataHandler); err != nil {
+		return err
+	}
+	if err := reg("kb_mark_outdated", tm.markOutdatedTool(), tm.markOutdatedHandler); err != nil {
+		return err
+	}
+	if err := reg("kb_related_documents", tm.relatedDocumentsTool(), tm.relatedDocumentsHandler); err != nil {
+		return err
+	}
+	if err := reg("kb_list_documents", tm.listDocumentsTool(), tm.listDocumentsHandler); err != nil {
+		return err
+	}
 	return nil
 }
 

@@ -324,6 +324,17 @@ func (t *tenancy) whereWith(base string, conditions ...string) string {
 // and a fresh feed version: a row without them is refused by the schema after
 // v13, which is the fail-closed property at the database level.
 func (t *tenancy) contentFields() string {
+	creator := ""
+	if t.p.User != "" {
+		creator = t.userExpr()
+	}
+	return t.contentFieldsCreatedBy(creator)
+}
+
+// contentFieldsCreatedBy is contentFields with created_by set to the given
+// SurrealQL expression, or left out when it is empty. It exists for writes
+// that replace a row and keep the creator of the first version (kb_doc).
+func (t *tenancy) contentFieldsCreatedBy(creatorExpr string) string {
 	parts := []string{
 		"org_id: type::record($" + paramOrg + ")",
 		"scope: type::record($" + paramScope + ")",
@@ -331,10 +342,19 @@ func (t *tenancy) contentFields() string {
 		"updated_at: time::now()",
 		"version: " + versionExpr,
 	}
-	if t.p.User != "" {
-		parts = append(parts, "created_by: type::record($"+paramUser+")")
+	if creatorExpr != "" {
+		parts = append(parts, "created_by: "+creatorExpr)
 	}
 	return strings.Join(parts, ",\n\t\t\t") + ",\n\t\t\t"
+}
+
+// userExpr renders the principal's user as a record link, or NONE when the
+// principal carries no user.
+func (t *tenancy) userExpr() string {
+	if t.p.User == "" {
+		return "NONE"
+	}
+	return "type::record($" + paramUser + ")"
 }
 
 // updateSet renders the tenant columns for an UPDATE ... SET, with a trailing

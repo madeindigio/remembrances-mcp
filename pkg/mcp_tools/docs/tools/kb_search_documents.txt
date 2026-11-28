@@ -1,41 +1,53 @@
 TOOL: kb_search_documents
 =========================
 
-Search knowledge-base documents by semantic similarity.
+PURPOSE
+-------
+Search knowledge-base documents by semantic similarity, with filters.
 
 DESCRIPTION
 -----------
-Embeds the query and returns matching documents ranked by semantic relevance.
-
-WHEN TO CALL
-------------
-Use to find relevant reference documents or passages given a question or topic.
+Embeds the query and returns the best matching documents (one result per
+document, its best chunk, unless group_by_document is false). Outdated and
+superseded documents, and documents past valid_until, are hidden unless
+include_outdated is true; then they are flagged outdated. Results past
+review_by are flagged stale. Date sorts order the top relevant candidates;
+use kb_list_documents for the newest documents.
 
 ARGUMENTS
 ---------
 query: string (required)
-    Natural language query describing what you're looking for.
-
-limit: integer (optional, default: 5)
-    Maximum number of results to return.
+limit: integer (optional, default 10, max 100)
+tags: array of strings (optional)        a parent tag matches its children
+tags_mode: string (optional)             any (default) or all
+path_prefix: string (optional)           e.g. "guides/"
+since, until: string (optional)          RFC3339 or YYYY-MM-DD, on the document
+                                         update date; a date-only until covers
+                                         the whole day
+sort: string (optional)                  relevance (default), updated, created
+recency_half_life_days: number (optional) relevance only: score halves every N
+                                         days of document age
+include_outdated: boolean (optional, default false)
+group_by_document: boolean (optional, default true)
 
 EXAMPLE
 -------
 {
-    "query": "how to configure authentication",
-    "limit": 5
+    "query": "how to rotate tokens",
+    "tags": ["security"],
+    "since": "2026-01-01",
+    "recency_half_life_days": 90
 }
 
 RETURNS
 -------
-List of documents with:
-- file_path
-- relevance score
-- content snippet
-- metadata
+results: file_path, title, tags, status, outdated, stale, superseded_by,
+doc_created_at, doc_updated_at, similarity, score, content (chunk text),
+legacy (documents stored before v17);
+related_to_top_result: up to 5 neighbours of the top result.
 
 RELATED TOOLS
 -------------
-- kb_get_document: Get full document content
-- kb_add_document: Add new documents
-- remembrance_hybrid_search: Search across all layers
+- kb_get_document: Get the full document
+- kb_list_documents: Browse by tag, path and date
+- kb_related_documents: Explore links

@@ -1,37 +1,33 @@
 TOOL: kb_get_document
 =====================
 
-Retrieve a stored document by file path.
+PURPOSE
+-------
+Retrieve a whole stored document with its metadata and links.
 
 DESCRIPTION
 -----------
-Returns the document metadata and content (embedding omitted in responses).
-
-WHEN TO CALL
-------------
-Use when you know the exact document path and need its contents or metadata.
+Looks the document up by canonical path ("notes/x" finds "notes/x.md"; older
+documents stored as "notes/x" are found too). Returns the full content
+(without front matter), tags, aliases, status, superseded_by, valid_until,
+review_by, outdated/stale flags, document dates, origin, front_matter,
+metadata, created_by/updated_by, resolved links and backlinks. Documents
+stored before v17 return their first chunk, marked legacy. A file of the KB
+directory not indexed yet is read from disk (source: filesystem) only for a
+caller in the service scope the directory belongs to.
 
 ARGUMENTS
 ---------
 file_path: string (required)
-    The file path used when storing the document.
 
 EXAMPLE
 -------
 {
-    "file_path": "docs/authentication.md"
-}
-
-RETURNS
--------
-{
-    "file_path": "docs/authentication.md",
-    "content": "# Authentication Guide...",
-    "metadata": { "source": "import" },
-    "created_at": "2025-01-15T10:30:00Z"
+    "file_path": "guides/auth.md"
 }
 
 RELATED TOOLS
 -------------
 - kb_search_documents: Find documents by query
-- kb_delete_document: Remove the document
+- kb_related_documents: Neighbours of the document
+- kb_update_document_metadata: Change its metadata
