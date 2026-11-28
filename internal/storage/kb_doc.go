@@ -139,6 +139,10 @@ type KBMetadataPatch struct {
 	ValidUntil   **time.Time // pointer to nil clears
 	ReviewBy     **time.Time
 	Reason       *string // stored as outdated_reason when the status changes
+	// ContentHash, when set, replaces content_hash: the tools rewrite the
+	// front matter of a file-backed document and pass the new file's hash so
+	// the watcher sees the file as unchanged and does not re-embed it.
+	ContentHash *string
 }
 
 // KBLinkView is a link resolved against the visible documents.
