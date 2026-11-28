@@ -85,6 +85,10 @@
 
 * **build:** `scripts/build-libs-cross.sh` defaults `SURREALDB_DIR` to
   `/www/MCP/Remembrances/surrealdb-embedded` (still overridable)
+* **build:** the Makefile's library and packaging targets refuse a
+  `libsurrealdb_embedded_rs` that does not embed SurrealDB 4
+  (`scripts/check-surrealdb-lib.sh`, `SURREALDB_MAJOR`), so a 3.x library cached
+  under `build/` can no longer end up in a package
 
 ## [v2.5.1](https://github.com/madeindigio/remembrances-mcp/compare/v2.5.0...v2.5.1) (2026-11-28)
 

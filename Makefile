@@ -16,6 +16,8 @@ all: build
 # These can be overridden via environment variables or command line
 GO_LLAMA_DIR ?= $(HOME)/www/MCP/Remembrances/go-llama.cpp
 SURREALDB_EMBEDDED_DIR ?= $(HOME)/www/MCP/Remembrances/surrealdb-embedded
+# Remembrances needs a wrapper built on this SurrealDB major (scripts/check-surrealdb-lib.sh).
+SURREALDB_MAJOR ?= 4
 BUILD_DIR := build
 BINARY_NAME := remembrances-mcp
 PORTABLE ?= 0
@@ -321,6 +323,7 @@ surrealdb-embedded:
 			echo "✓ SurrealDB embedded library copied to $(BUILD_DIR)/" || \
 			echo "⚠ Warning: Could not copy SurrealDB embedded library"; \
 	fi
+	@scripts/check-surrealdb-lib.sh $(SURREALDB_MAJOR) "$(BUILD_DIR)/libsurrealdb_embedded_rs.$(LIB_EXT)"
 
 # Build the main project
 build: llama-cpp surrealdb-embedded
@@ -987,6 +990,7 @@ dist-variant:
 	@echo "Platform: $(PLATFORM)" >> dist-variants/$(BINARY_NAME)-$(VARIANT)-$(PLATFORM)-$(UNAME_M)/VARIANT_INFO.txt
 	@echo "Architecture: $(UNAME_M)" >> dist-variants/$(BINARY_NAME)-$(VARIANT)-$(PLATFORM)-$(UNAME_M)/VARIANT_INFO.txt
 	@echo "Built: $$(date)" >> dist-variants/$(BINARY_NAME)-$(VARIANT)-$(PLATFORM)-$(UNAME_M)/VARIANT_INFO.txt
+	@scripts/check-surrealdb-lib.sh $(SURREALDB_MAJOR) dist-variants/$(BINARY_NAME)-$(VARIANT)-$(PLATFORM)-$(UNAME_M)
 	@# Create zip archive
 	@cd dist-variants && zip -r $(BINARY_NAME)-$(VARIANT)-$(PLATFORM)-$(UNAME_M).zip $(BINARY_NAME)-$(VARIANT)-$(PLATFORM)-$(UNAME_M)
 	@# Clean up temporary directory
@@ -1052,6 +1056,7 @@ dist-embedded-variant:
 	echo "Platform: $(PLATFORM)" >> $$DIST_DIR/VARIANT_INFO.txt; \
 	echo "Architecture: $(UNAME_M)" >> $$DIST_DIR/VARIANT_INFO.txt; \
 	echo "Built: $$(date)" >> $$DIST_DIR/VARIANT_INFO.txt; \
+	scripts/check-surrealdb-lib.sh $(SURREALDB_MAJOR) $$DIST_DIR || exit 1; \
 	cd dist-variants && zip -r $$DIST_NAME.zip $$DIST_NAME/ && ls -lh $$DIST_NAME.zip; \
 	rm -rf $$DIST_DIR; \
 	echo "✓ Embedded package created"
