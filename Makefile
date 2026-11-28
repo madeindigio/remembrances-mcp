@@ -884,7 +884,7 @@ build-variant: surrealdb-embedded
 	@$(MAKE) build-libs-variant VARIANT=$(VARIANT)
 	@# Build the Go binary (keep binary name stable; separate variants by directory)
 	@mkdir -p $(BUILD_DIR)/variants/$(VARIANT)
-	go build -mod=mod -v $(if $(GO_BUILD_TAGS),-tags "$(GO_BUILD_TAGS)",) $(GO_LDFLAGS) -o $(BUILD_DIR)/variants/$(VARIANT)/$(BINARY_NAME) ./cmd/remembrances-mcp
+	go build -mod=mod -v $(if $(GO_BUILD_TAGS),-tags "$(GO_BUILD_TAGS)",) -ldflags="$(RPATH_OPTION) $(GO_VERSION_LDFLAGS) -X $(VERSION_PKG).Variant=$(VARIANT)" -o $(BUILD_DIR)/variants/$(VARIANT)/$(BINARY_NAME) ./cmd/remembrances-mcp
 	@# Copy SurrealDB embedded library
 	@echo "Copying SurrealDB embedded library..."
 	@cp $(SURREALDB_EMBEDDED_DIR)/surrealdb_embedded_rs/target/release/libsurrealdb_embedded_rs.so $(BUILD_DIR)/variants/$(VARIANT)/ 2>/dev/null || \

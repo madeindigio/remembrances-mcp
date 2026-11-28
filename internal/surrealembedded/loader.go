@@ -36,9 +36,16 @@ func loadLibrary(ctx context.Context, destDir string) (*loadedLib, error) {
 	flags := purego.RTLD_NOW | purego.RTLD_GLOBAL
 
 	// 0) If another subsystem already loaded the library (e.g., via the embedded
-	// manager that extracts and preloads all shared objects), prefer reusing it.
-	// This avoids accidentally loading multiple independent copies of the same
-	// Rust shared library from different temporary directories.
+	// manager that extracts and preloads all shared objects), reuse that exact
+	// copy. Two independent copies of the Rust library interpose each other's
+	// symbols under RTLD_GLOBAL, and a handle opened through one is then
+	// "invalid" in the other. The library has no SONAME, so a bare-name dlopen
+	// cannot find the loaded copy: dlopen the recorded path instead.
+	if path, ok := embedded.LoadedLibraryPath(name); ok {
+		if h, err := purego.Dlopen(path, flags); err == nil {
+			return &loadedLib{dir: filepath.Dir(path), handle: h}, nil
+		}
+	}
 	if h, err := purego.Dlopen(name, flags); err == nil {
 		return &loadedLib{dir: "", handle: h}, nil
 	}
