@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/madeindigio/remembrances-mcp/v2/internal/principalmark"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/principal"
 )
@@ -158,6 +159,7 @@ func LocalPrincipal() *principal.Principal {
 			Scopes:       []string{migrations.LegacyUnassignedScopeID},
 			LegacyUserID: LocalUserID,
 		}
+		principalmark.MarkLegacy(localPrincipal)
 	})
 	return localPrincipal.Clone()
 }
@@ -174,13 +176,15 @@ func PrincipalForUser(userID string) *principal.Principal {
 		return LocalPrincipal()
 	}
 	slug := migrations.Slug(userID)
-	return &principal.Principal{
+	p := &principal.Principal{
 		Org:          migrations.LegacyOrgID,
 		User:         "app_user:legacy_" + slug,
 		WriteScope:   "mem_scope:legacy_personal_" + slug,
 		Scopes:       []string{migrations.LegacyUnassignedScopeID},
 		LegacyUserID: userID,
 	}
+	principalmark.MarkLegacy(p)
+	return p
 }
 
 // tenancy is the resolved tenant context of one storage call: the principal

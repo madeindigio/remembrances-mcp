@@ -10,6 +10,7 @@ import (
 	mcppkg "github.com/ThinkInAIXYZ/go-mcp/pkg"
 	mcptransport "github.com/ThinkInAIXYZ/go-mcp/transport"
 
+	"github.com/madeindigio/remembrances-mcp/v2/internal/requestinfo"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/mcp_tools"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/modules"
 )
@@ -115,6 +116,10 @@ func (s *MCPHTTPServer) Addr() string { return s.addr }
 // is the identity, which leaves an unauthenticated deployment exactly as it
 // was.
 func (s *MCPHTTPServer) SetAuthProviders(providers []modules.HTTPAuthProvider) {
+	if len(providers) > 0 {
+		// With a provider installed no HTTP caller is the local user.
+		requestinfo.MarkHTTPAuthActive()
+	}
 	h := modules.AuthMiddleware(providers, s.logger)(s.inner)
 	s.chain.Store(&h)
 }

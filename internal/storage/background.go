@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync/atomic"
 
+	"github.com/madeindigio/remembrances-mcp/v2/internal/requestinfo"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/principal"
 )
 
@@ -110,9 +111,19 @@ func ServiceContext(ctx context.Context) context.Context {
 // This is the replacement for `context.Background()` inside a goroutine: that
 // spelling keeps the work alive and throws the identity away, which is the one
 // combination that is always wrong.
+//
+// The request metadata of the originating call, if any, is replaced by its
+// snapshot: the peer address and the provenance decided now, without the
+// headers. Work that outlives a request is judged like the call that
+// started it, and no Authorization header or other credential travels into
+// a watcher or a job.
 func BackgroundContext(ctx context.Context) context.Context {
 	if ctx == nil {
 		return ServiceContext(context.Background())
 	}
-	return ServiceContext(context.WithoutCancel(ctx))
+	detached := context.WithoutCancel(ctx)
+	if info, ok := requestinfo.FromContext(detached); ok {
+		detached = requestinfo.NewContext(detached, info.Snapshot())
+	}
+	return ServiceContext(detached)
 }

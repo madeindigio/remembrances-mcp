@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/madeindigio/remembrances-mcp/v2/internal/pathguard"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/treesitter"
 )
 
@@ -275,11 +276,32 @@ func (s *FileScanner) Scan(rootPath string) (*ScanResult, error) {
 			return nil
 		}
 
-		// Get file info
+		// Get file info. WalkDir does not follow symlinks, but hashing and
+		// indexing a symlinked file would read its target: a link is
+		// indexed only when its target is a regular file inside the root.
 		info, err := d.Info()
 		if err != nil {
 			result.Errors = append(result.Errors, err)
 			return nil
+		}
+		// Only regular files are ever opened: a FIFO, a device or a socket
+		// with a source extension is skipped before it is hashed.
+		if d.Type()&fs.ModeSymlink == 0 && !d.Type().IsRegular() {
+			result.SkippedFiles++
+			result.SkippedReason["not_regular"]++
+			return nil
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			if !pathguard.ContainedTarget(absRoot, path) {
+				result.SkippedFiles++
+				result.SkippedReason["symlink_outside_root"]++
+				return nil
+			}
+			if info, err = os.Stat(path); err != nil || !info.Mode().IsRegular() {
+				result.SkippedFiles++
+				result.SkippedReason["symlink_not_a_file"]++
+				return nil
+			}
 		}
 
 		// Check file size
@@ -438,7 +460,7 @@ func (s *FileScanner) containsLanguage(lang treesitter.Language) bool {
 
 // calculateHash computes SHA-256 hash of file content
 func (s *FileScanner) calculateHash(path string) (string, error) {
-	file, err := os.Open(path)
+	file, err := pathguard.OpenRegular(path)
 	if err != nil {
 		return "", err
 	}

@@ -20,6 +20,16 @@ type CodeSearchToolManager struct {
 	embedder interface {
 		EmbedQuery(ctx context.Context, text string) ([]float32, error)
 	}
+	// principalResolver overrides the process-wide resolver for these tools,
+	// exactly as ToolManager.SetPrincipalResolver does for the others.
+	principalResolver ToolPrincipalResolver
+}
+
+// SetPrincipalResolver installs a resolver for the tools this manager
+// registers, overriding the process-wide default. It must be called before
+// RegisterCodeSearchTools.
+func (cstm *CodeSearchToolManager) SetPrincipalResolver(resolver ToolPrincipalResolver) {
+	cstm.principalResolver = resolver
 }
 
 // NewCodeSearchToolManager creates a new code search tool manager
@@ -36,7 +46,7 @@ func NewCodeSearchToolManager(s storage.Storage, embedder interface {
 func (cstm *CodeSearchToolManager) RegisterCodeSearchTools(reg func(string, *protocol.Tool, func(context.Context, *protocol.CallToolRequest) (*protocol.CallToolResult, error)) error) error {
 	// Code search reads scoped storage, so it runs as the same principal as
 	// every other tool (RM-10).
-	reg = withPrincipalResolver(reg, nil)
+	reg = withPrincipalResolver(reg, cstm.principalResolver)
 	if err := reg("code_get_symbols_overview", cstm.codeGetSymbolsOverviewTool(), cstm.codeGetSymbolsOverviewHandler); err != nil {
 		return err
 	}

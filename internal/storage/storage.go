@@ -207,6 +207,37 @@ type CodeStorage interface {
 	SearchChunksBySimilarity(ctx context.Context, projectID string, queryEmbedding []float32, limit int) ([]CodeChunkSearchResult, error)
 }
 
+// CodeSymbolLookup is the scoped symbol lookup the MCP code tools use instead
+// of raw SurrealQL through Query.
+//
+// Like ChangeLister it is a standalone interface rather than a member of
+// CodeStorage: the wrappers in modules/commercial implement FullStorage by
+// listing every method, so folding new methods into CodeStorage would break
+// them in a tree this change cannot touch. Consumers assert for it and fail
+// closed when it is missing. Folding it into CodeStorage is a follow-up, once
+// MergedStorage and SyncedStorage forward it.
+type CodeSymbolLookup interface {
+	// GetCodeSymbolByID returns the symbol with this record id when it
+	// belongs to projectID and is visible to the caller, and nil otherwise.
+	GetCodeSymbolByID(ctx context.Context, projectID, symbolID string) (*CodeSymbol, error)
+
+	// FindCodeSymbols returns the visible symbols of a project matching q.
+	FindCodeSymbols(ctx context.Context, q CodeSymbolQuery) ([]CodeSymbol, error)
+}
+
+// RecentActivityLister lists what a caller touched most recently, for
+// last_to_remember. Standalone for the same reason as CodeSymbolLookup.
+type RecentActivityLister interface {
+	// ListRecentEntities returns the most recently updated visible entities.
+	// userID is a legacy label, consulted only when the context carries no
+	// principal.
+	ListRecentEntities(ctx context.Context, userID string, limit int) ([]Entity, error)
+
+	// ListRecentDocumentPaths returns the file paths of the most recently
+	// updated visible knowledge base rows.
+	ListRecentDocumentPaths(ctx context.Context, limit int) ([]string, error)
+}
+
 // Combined interface that includes stats
 type StorageWithStats interface {
 	Storage

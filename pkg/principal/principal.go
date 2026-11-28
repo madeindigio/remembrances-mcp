@@ -26,6 +26,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/madeindigio/remembrances-mcp/v2/internal/principalmark"
 )
 
 // ErrNoPrincipal is returned when a storage call has no principal in its
@@ -75,7 +77,33 @@ type Principal struct {
 	// the legacy user_id predicates can still be applied while the legacy path
 	// exists, and is ignored once require_principal is on for everyone (RM-10).
 	LegacyUserID string `json:"legacy_user_id,omitempty"`
+
+	// legacyPath records that the principal was built by the core's legacy
+	// path (the local principal, the principal of a legacy user label, the
+	// default service principal) rather than decoded from a token. It is
+	// unexported and has no JSON tag, so a claim cannot set it, and only
+	// internal/storage can, through internal/principalmark (a test there
+	// fails on any other importer).
+	//
+	// It means "built by the legacy path", nothing more. Clone keeps it, so a
+	// copy whose holder then changes Org or User still reads as legacy-built:
+	// code outside internal/storage must not clone a legacy principal and
+	// edit it into someone else. Nothing in the tree does.
+	legacyPath bool
 }
+
+func init() {
+	principalmark.Install(func(v any) {
+		if p, ok := v.(*Principal); ok && p != nil {
+			p.legacyPath = true
+		}
+	})
+}
+
+// FromLegacyPath reports whether the principal was minted by the core's
+// legacy path rather than decoded from a token. A token naming the legacy org
+// is not from the legacy path.
+func (p *Principal) FromLegacyPath() bool { return p != nil && p.legacyPath }
 
 // ctxKey is unexported so no other package can put a value under this key.
 type ctxKey struct{}

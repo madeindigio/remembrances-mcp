@@ -8,6 +8,7 @@ package indexer
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/madeindigio/remembrances-mcp/v2/internal/pathguard"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/embedder"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/treesitter"
@@ -53,6 +55,12 @@ func NewIndexer(storage storage.FullStorage, embedder embedder.Embedder, config 
 
 // IndexProject indexes a code project
 func (idx *Indexer) IndexProject(ctx context.Context, projectPath string, projectName string) (string, error) {
+	// Before anything touches the path: for a tenant a root outside
+	// code-tools-roots is refused without even a stat.
+	if err := CheckCodeToolsRoot(ctx, projectPath); err != nil {
+		return "", err
+	}
+
 	// Normalize path
 	absPath, err := filepath.Abs(projectPath)
 	if err != nil {
@@ -245,13 +253,16 @@ func (idx *Indexer) processFileWithParser(ctx context.Context, projectID, rootPa
 	}
 
 	// Read file content
-	content, err := os.ReadFile(file.AbsPath)
+	content, err := pathguard.ReadRegularFile(file.AbsPath)
 	if err != nil {
 		return fmt.Errorf("failed to read file: %w", err)
 	}
 
-	// Parse file using the provided parser instance
-	tree, lang, err := parser.ParseFile(ctx, file.AbsPath)
+	// Parse the bytes just read, with the provided parser instance. Parsing
+	// by path would reopen the file, and the second open is past every
+	// containment and file-type check made on the first.
+	lang := file.Language
+	tree, err := parser.Parse(ctx, content, lang)
 	if err != nil {
 		return fmt.Errorf("failed to parse file: %w", err)
 	}
@@ -329,6 +340,18 @@ func (idx *Indexer) generateProjectID(absPath string) string {
 	return id
 }
 
+// ErrFileNotFound is ReindexFile's one answer for a file it cannot reach.
+var ErrFileNotFound = errors.New("file not found")
+
+func fileNotFound(stage string, cause error) error {
+	if cause != nil {
+		slog.Debug("reindex refused", "stage", stage, "error_type", fmt.Sprintf("%T", cause))
+	} else {
+		slog.Debug("reindex refused", "stage", stage)
+	}
+	return ErrFileNotFound
+}
+
 // ReindexFile re-indexes a single file
 func (idx *Indexer) ReindexFile(ctx context.Context, projectID, filePath string) error {
 	// Get project to find root path
@@ -339,26 +362,46 @@ func (idx *Indexer) ReindexFile(ctx context.Context, projectID, filePath string)
 	if project == nil {
 		return fmt.Errorf("project not found: %s", projectID)
 	}
-
-	absPath := filepath.Join(project.RootPath, filePath)
-
-	// Check file exists
-	info, err := os.Stat(absPath)
-	if err != nil {
-		return fmt.Errorf("file not found: %w", err)
+	if err := CheckCodeToolsRoot(ctx, project.RootPath); err != nil {
+		return err
 	}
 
-	// Get language from extension (strip leading dot from filepath.Ext result)
-	ext := strings.TrimPrefix(filepath.Ext(absPath), ".")
-	lang, ok := treesitter.GetLanguageByExtension(ext)
+	// The path is caller-supplied (code_reindex_file) or comes from the
+	// watcher; either way it must stay inside the project root, and a
+	// symlink may only be followed to a target inside it.
+	//
+	// Every way of failing to reach the file (outside the root, through an
+	// escaping symlink, missing, not a regular file, unreadable) answers the
+	// same ErrFileNotFound: the path is the caller's, and telling those
+	// cases apart would let it probe the server's filesystem. The cause is
+	// logged at debug only, by type.
+	//
+	// The extension is checked first, on the requested name, and an
+	// unsupported one gets the same answer: otherwise an existing non-code
+	// file and a missing one would be told apart.
+	lang, ok := treesitter.GetLanguageByExtension(strings.TrimPrefix(filepath.Ext(filePath), "."))
 	if !ok {
-		return fmt.Errorf("unsupported file extension: %s", ext)
+		return fileNotFound("extension", nil)
+	}
+
+	absPath, err := pathguard.ReadPath(project.RootPath, filePath)
+	if err != nil {
+		return fileNotFound("resolve", err)
+	}
+
+	// Check file exists and is a regular file
+	info, err := os.Stat(absPath)
+	if err != nil {
+		return fileNotFound("stat", err)
+	}
+	if !info.Mode().IsRegular() {
+		return fileNotFound("type", pathguard.ErrNotRegular)
 	}
 
 	// Calculate hash
 	hash, err := idx.config.Scanner.calculateHash(absPath)
 	if err != nil {
-		return fmt.Errorf("failed to calculate hash: %w", err)
+		return fileNotFound("hash", err)
 	}
 
 	file := ScannedFile{

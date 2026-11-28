@@ -58,6 +58,14 @@ type (
 	// ChangeLister is the pull half of the sync contract (RM-9). It is a
 	// standalone interface consumers assert for, not a member of FullStorage.
 	ChangeLister = storage.ChangeLister
+
+	// CodeSymbolLookup is the scoped symbol lookup of the code tools. Like
+	// ChangeLister it is standalone, and consumers assert for it.
+	CodeSymbolLookup = storage.CodeSymbolLookup
+
+	// RecentActivityLister lists recent entities and documents for
+	// last_to_remember. Standalone, asserted for.
+	RecentActivityLister = storage.RecentActivityLister
 )
 
 // The named types the contract's signatures use. A wrapper that only forwards
@@ -115,6 +123,9 @@ type (
 
 	// CodeSymbolSearchResult is one hit of a symbol similarity search.
 	CodeSymbolSearchResult = storage.CodeSymbolSearchResult
+
+	// CodeSymbolQuery is the argument of CodeSymbolLookup.FindCodeSymbols.
+	CodeSymbolQuery = storage.CodeSymbolQuery
 
 	// CodeIndexingJob is one indexing job record.
 	CodeIndexingJob = storage.CodeIndexingJob

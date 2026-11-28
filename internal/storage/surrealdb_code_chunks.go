@@ -13,6 +13,19 @@ import (
 
 // SaveCodeChunk saves a single code chunk with retry logic for transaction conflicts
 func (s *SurrealDBStorage) SaveCodeChunk(ctx context.Context, chunk *CodeChunk) error {
+	t, err := s.scope(ctx, "")
+	if err != nil {
+		return err
+	}
+	if err := s.requireCodeProject(ctx, t, chunk.ProjectID); err != nil {
+		return err
+	}
+	return s.saveCodeChunkChecked(ctx, chunk)
+}
+
+// saveCodeChunkChecked saves a chunk whose project the caller has already
+// resolved.
+func (s *SurrealDBStorage) saveCodeChunkChecked(ctx context.Context, chunk *CodeChunk) error {
 	return s.withTxnRetry(ctx, func(ctx context.Context) error {
 		return s.saveCodeChunkAttempt(ctx, chunk)
 	})
@@ -102,11 +115,21 @@ func (s *SurrealDBStorage) saveCodeChunkAttempt(ctx context.Context, chunk *Code
 // SaveCodeChunks saves multiple code chunks in a batch
 func (s *SurrealDBStorage) SaveCodeChunks(ctx context.Context, chunks []*CodeChunk) error {
 	// Resolved up front so an empty batch with no principal still fails closed.
-	if _, err := s.scope(ctx, ""); err != nil {
+	t, err := s.scope(ctx, "")
+	if err != nil {
 		return err
 	}
+	checked := map[string]bool{}
 	for _, chunk := range chunks {
-		if err := s.SaveCodeChunk(ctx, chunk); err != nil {
+		if !checked[chunk.ProjectID] {
+			if err := s.requireCodeProject(ctx, t, chunk.ProjectID); err != nil {
+				return err
+			}
+			checked[chunk.ProjectID] = true
+		}
+	}
+	for _, chunk := range chunks {
+		if err := s.saveCodeChunkChecked(ctx, chunk); err != nil {
 			return fmt.Errorf("failed to save chunk: %w", err)
 		}
 	}

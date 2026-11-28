@@ -50,10 +50,12 @@ var notPrincipalGoverned = map[string]bool{
 // storageInterfaces are the interfaces whose every method must be covered.
 func storageInterfaces() map[string]reflect.Type {
 	return map[string]reflect.Type{
-		"Storage":       reflect.TypeOf((*Storage)(nil)).Elem(),
-		"StatsProvider": reflect.TypeOf((*StatsProvider)(nil)).Elem(),
-		"CodeStorage":   reflect.TypeOf((*CodeStorage)(nil)).Elem(),
-		"ChangeLister":  reflect.TypeOf((*ChangeLister)(nil)).Elem(),
+		"Storage":              reflect.TypeOf((*Storage)(nil)).Elem(),
+		"StatsProvider":        reflect.TypeOf((*StatsProvider)(nil)).Elem(),
+		"CodeStorage":          reflect.TypeOf((*CodeStorage)(nil)).Elem(),
+		"ChangeLister":         reflect.TypeOf((*ChangeLister)(nil)).Elem(),
+		"CodeSymbolLookup":     reflect.TypeOf((*CodeSymbolLookup)(nil)).Elem(),
+		"RecentActivityLister": reflect.TypeOf((*RecentActivityLister)(nil)).Elem(),
 	}
 }
 

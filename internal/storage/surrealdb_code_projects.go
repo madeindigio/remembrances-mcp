@@ -4,6 +4,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -12,8 +13,72 @@ import (
 
 // ===== PROJECT OPERATIONS =====
 
-// CreateCodeProject creates or updates a code project
-// Uses INSERT ON DUPLICATE KEY UPDATE for atomic upsert operation
+// ErrCodeProjectUnavailable is the one answer for a code project the caller
+// cannot use: one that does not exist, one in a scope the caller cannot read,
+// one that belongs to another org, and one whose check could not be run. It
+// is returned bare: it echoes no id and does not claim the project is absent,
+// so a refused write tells the caller nothing about who holds the id, and no
+// database error (which can name the conflicting record) reaches the caller.
+var ErrCodeProjectUnavailable = errors.New("code project unavailable")
+
+// codeProjectUnavailable logs why a code project was refused, by error type
+// only (database errors can carry record ids), and returns the fixed refusal.
+func codeProjectUnavailable(stage string, cause error) error {
+	if cause != nil {
+		slog.Debug("code project refused", "stage", stage, "error_type", fmt.Sprintf("%T", cause))
+	}
+	return ErrCodeProjectUnavailable
+}
+
+// codeProjectTaken reports whether a row with this project_id exists anywhere
+// in the datastore, whatever its tenant. It is deliberately unscoped and
+// returns nothing but the boolean: code_projects.project_id is still unique
+// across the whole datastore (to be re-scoped per org after v1), so an id
+// held by another tenant cannot be created again and must not be written
+// through.
+func (s *SurrealDBStorage) codeProjectTaken(ctx context.Context, projectID string) (bool, error) {
+	result, err := s.query(ctx, "SELECT id FROM code_projects WHERE project_id = $project_id LIMIT 1;",
+		map[string]interface{}{"project_id": projectID})
+	if err != nil {
+		return false, err
+	}
+	if result == nil || len(*result) == 0 {
+		return false, nil
+	}
+	return len((*result)[0].Result) > 0, nil
+}
+
+// requireCodeProject resolves projectID under the caller's tenancy before a
+// code_files, code_symbols or code_chunks write. Those tables are unique on
+// project-qualified keys across the whole datastore, so a write under a
+// project the caller cannot see would either collide with another tenant's
+// row or plant rows under another tenant's id; both are refused here with
+// ErrCodeProjectUnavailable, as is a check that could not run.
+func (s *SurrealDBStorage) requireCodeProject(ctx context.Context, t *tenancy, projectID string) error {
+	query := fmt.Sprintf("SELECT id FROM code_projects %s LIMIT 1;", t.where("project_id = $project_id"))
+	result, err := s.query(ctx, query, t.params(map[string]interface{}{"project_id": projectID}))
+	if err != nil {
+		return codeProjectUnavailable("require", err)
+	}
+	if result == nil || len(*result) == 0 || len((*result)[0].Result) == 0 {
+		return codeProjectUnavailable("require", nil)
+	}
+	return nil
+}
+
+// CreateCodeProject creates a code project, or updates it when the caller
+// already owns one with this id.
+//
+// It used to be a single INSERT ... ON DUPLICATE KEY UPDATE. Because
+// project_id is unique across the whole datastore, the duplicate it found
+// could be another org's row, and the update then rewrote that org's
+// root_path and name. Now an existing visible row is updated through the
+// tenant predicate, a new id is created with a plain CREATE (the unique index
+// guarantees it can never land on someone else's row), and an id held by a
+// row the caller cannot see is refused, writing nothing.
+//
+// Every failure after the principal is resolved, refusals and database
+// errors alike, returns ErrCodeProjectUnavailable.
 func (s *SurrealDBStorage) CreateCodeProject(ctx context.Context, project *treesitter.CodeProject) error {
 	t, err := s.scope(ctx, "")
 	if err != nil {
@@ -21,75 +86,103 @@ func (s *SurrealDBStorage) CreateCodeProject(ctx context.Context, project *trees
 	}
 	slog.Debug("CreateCodeProject called", "project_id", project.ProjectID, "status", project.IndexingStatus)
 
-	// Convert language_stats map to a plain map[string]interface{} for SurrealDB
-	// Always use empty map instead of nil to avoid SurrealDB NULL errors
+	existing, err := s.GetCodeProject(ctx, project.ProjectID)
+	if err != nil {
+		return codeProjectUnavailable("lookup", err)
+	}
+	if existing != nil {
+		return s.updateCodeProject(ctx, t, project)
+	}
+	taken, err := s.codeProjectTaken(ctx, project.ProjectID)
+	if err != nil {
+		return codeProjectUnavailable("taken", err)
+	}
+	if taken {
+		return codeProjectUnavailable("taken", nil)
+	}
+
+	createErr := s.createCodeProject(ctx, t, project)
+	if createErr == nil {
+		return nil
+	}
+
+	// The CREATE lost a race for the id, or failed. If the caller's own row
+	// is there now (two indexing runs of the same project) this is an
+	// update; anything else, including a re-check that cannot run, is the
+	// fixed refusal.
+	if existing, err := s.GetCodeProject(ctx, project.ProjectID); err == nil && existing != nil {
+		return s.updateCodeProject(ctx, t, project)
+	}
+	return codeProjectUnavailable("create", createErr)
+}
+
+// codeProjectLanguageStats converts language_stats to a plain map. An empty
+// map rather than nil, because SurrealDB refuses NULL for the field.
+func codeProjectLanguageStats(project *treesitter.CodeProject) map[string]interface{} {
 	langStats := make(map[string]interface{})
 	for lang, count := range project.LanguageStats {
 		langStats[string(lang)] = count
 	}
+	return langStats
+}
 
-	// Check if project exists to get watcher_enabled value
-	existingProject, _ := s.GetCodeProject(ctx, project.ProjectID)
-	watcherEnabled := false
-	if existingProject != nil {
-		watcherEnabled = existingProject.WatcherEnabled
-	}
-
-	// Build query dynamically to handle optional last_indexed_at field
-	// SurrealDB remote server doesn't accept NULL for option<datetime> fields without DEFAULT
-	// We must omit the field entirely when it's nil
-	slog.Debug("INSERT ON DUPLICATE KEY UPDATE", "project_id", project.ProjectID, "status", project.IndexingStatus)
-
-	insertFields := t.contentFields() + `project_id: $project_id,
+func (s *SurrealDBStorage) createCodeProject(ctx context.Context, t *tenancy, project *treesitter.CodeProject) error {
+	fields := t.contentFields() + `project_id: $project_id,
 			name: $name,
 			root_path: $root_path,
 			language_stats: $language_stats,
 			indexing_status: $indexing_status,
-			watcher_enabled: $watcher_enabled`
-
-	updateFields := t.updateSet() + `name = $input.name,
-			root_path = $input.root_path,
-			language_stats = $input.language_stats,
-			indexing_status = $input.indexing_status`
+			watcher_enabled: false`
 
 	params := t.params(map[string]interface{}{
 		"project_id":      project.ProjectID,
 		"name":            project.Name,
 		"root_path":       project.RootPath,
-		"language_stats":  langStats,
+		"language_stats":  codeProjectLanguageStats(project),
 		"indexing_status": string(project.IndexingStatus),
-		"watcher_enabled": watcherEnabled,
 	})
 
-	// Only add last_indexed_at if it's not nil
+	// The remote server refuses NULL for an option<datetime> without a
+	// DEFAULT, so last_indexed_at is omitted rather than sent empty.
 	if project.LastIndexedAt != nil {
-		insertFields += `,
+		fields += `,
 			last_indexed_at: $last_indexed_at`
-		updateFields += `,
-			last_indexed_at = $input.last_indexed_at`
 		params["last_indexed_at"] = *project.LastIndexedAt
 	}
 
-	query := fmt.Sprintf(`
-		INSERT INTO code_projects {
-			%s
-		}
-		ON DUPLICATE KEY UPDATE
-			%s
-	`, insertFields, updateFields)
+	query := fmt.Sprintf("CREATE code_projects CONTENT {\n\t\t\t%s\n\t\t};", fields)
+	if _, err := s.query(ctx, query, params); err != nil {
+		return err
+	}
+	return nil
+}
 
-	result, err := s.query(ctx, query, params)
-	if err != nil {
-		slog.Error("INSERT ON DUPLICATE KEY UPDATE failed", "error", err)
-		return fmt.Errorf("failed to upsert project: %w", err)
+// updateCodeProject rewrites a project the caller can see. watcher_enabled is
+// left alone: it is owned by UpdateProjectWatcher.
+func (s *SurrealDBStorage) updateCodeProject(ctx context.Context, t *tenancy, project *treesitter.CodeProject) error {
+	assignments := `name = $name,
+			root_path = $root_path,
+			language_stats = $language_stats,
+			indexing_status = $indexing_status`
+
+	params := t.params(map[string]interface{}{
+		"project_id":      project.ProjectID,
+		"name":            project.Name,
+		"root_path":       project.RootPath,
+		"language_stats":  codeProjectLanguageStats(project),
+		"indexing_status": string(project.IndexingStatus),
+	})
+	if project.LastIndexedAt != nil {
+		assignments += `,
+			last_indexed_at = $last_indexed_at`
+		params["last_indexed_at"] = *project.LastIndexedAt
 	}
 
-	// Log result for debugging
-	if result != nil && len(*result) > 0 {
-		queryResult := (*result)[0]
-		slog.Debug("INSERT result", "status", queryResult.Status, "result_count", len(queryResult.Result))
+	query := fmt.Sprintf("UPDATE code_projects SET\n\t\t\t%s%s\n\t\t%s;",
+		t.updateSet(), assignments, t.where("project_id = $project_id"))
+	if _, err := s.query(ctx, query, params); err != nil {
+		return codeProjectUnavailable("update", err)
 	}
-
 	return nil
 }
 

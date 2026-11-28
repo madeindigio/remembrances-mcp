@@ -13,6 +13,8 @@ import (
 	"strings"
 
 	"github.com/ThinkInAIXYZ/go-mcp/protocol"
+	"github.com/madeindigio/remembrances-mcp/v2/internal/indexer"
+	"github.com/madeindigio/remembrances-mcp/v2/internal/pathguard"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/treesitter"
 )
@@ -27,6 +29,16 @@ type CodeManipulationToolManager struct {
 	embedder interface {
 		EmbedDocuments(ctx context.Context, texts []string) ([][]float32, error)
 	}
+	// principalResolver overrides the process-wide resolver for these tools,
+	// exactly as ToolManager.SetPrincipalResolver does for the others.
+	principalResolver ToolPrincipalResolver
+}
+
+// SetPrincipalResolver installs a resolver for the tools this manager
+// registers, overriding the process-wide default. It must be called before
+// RegisterCodeManipulationTools.
+func (cmtm *CodeManipulationToolManager) SetPrincipalResolver(resolver ToolPrincipalResolver) {
+	cmtm.principalResolver = resolver
 }
 
 // NewCodeManipulationToolManager creates a new code manipulation tool manager
@@ -49,9 +61,11 @@ func NewCodeManipulationToolManager(s storage.Storage, embedder interface {
 
 // RegisterCodeManipulationTools registers all code manipulation tools
 func (cmtm *CodeManipulationToolManager) RegisterCodeManipulationTools(reg func(string, *protocol.Tool, func(context.Context, *protocol.CallToolRequest) (*protocol.CallToolResult, error)) error) error {
-	// Code manipulation reads and writes scoped storage, so it runs as the
-	// same principal as every other tool (RM-10).
-	reg = withPrincipalResolver(reg, nil)
+	// Code manipulation reads and writes scoped storage and files on disk, so
+	// it runs as the same principal as every other tool (RM-10): the
+	// manager's own resolver when one is set, the process-wide one otherwise,
+	// and a principal already in the context outranks both.
+	reg = withPrincipalResolver(reg, cmtm.principalResolver)
 	if err := reg("code_replace_symbol", cmtm.codeReplaceSymbolTool(), cmtm.codeReplaceSymbolHandler); err != nil {
 		return err
 	}
@@ -121,49 +135,57 @@ type symbolInfo struct {
 	AbsolutePath string
 }
 
-// resolveSymbol finds a symbol by ID or name_path
+// errSymbolNotFound is the one answer for a symbol the caller cannot edit,
+// whether it does not exist or belongs to another tenant: the two must be
+// indistinguishable.
+var errSymbolNotFound = fmt.Errorf("symbol not found")
+
+// resolveSymbol finds a symbol by ID or name_path, under the caller's tenancy.
+//
+// Both the symbol and its project are resolved through the scoped storage
+// methods, and the symbol must belong to the project the caller named, so a
+// file is only ever edited when the caller can see the symbol, the project and
+// the project root the path is joined to. A symbol of another org answers
+// exactly like one that does not exist.
 func (cmtm *CodeManipulationToolManager) resolveSymbol(ctx context.Context, projectID, symbolID, namePath, relativePath string) (*symbolInfo, error) {
-	codeStorage, ok := cmtm.storage.(interface {
-		Query(ctx context.Context, query string, params map[string]interface{}) ([]map[string]interface{}, error)
+	lookup, ok := cmtm.storage.(storage.CodeSymbolLookup)
+	if !ok {
+		return nil, fmt.Errorf("storage does not support code operations")
+	}
+	projects, ok := cmtm.storage.(interface {
 		GetCodeProject(ctx context.Context, projectID string) (*storage.CodeProject, error)
 	})
 	if !ok {
 		return nil, fmt.Errorf("storage does not support code operations")
 	}
 
-	var query string
-	params := map[string]interface{}{"project_id": projectID}
-
-	if symbolID != "" {
-		// Query by ID
-		query = `SELECT * FROM $symbol_id;`
-		params["symbol_id"] = symbolID
-	} else if namePath != "" && relativePath != "" {
-		// Query by name_path and file_path
-		query = `SELECT * FROM code_symbols WHERE project_id = $project_id AND name_path = $name_path AND file_path = $file_path LIMIT 1;`
-		params["name_path"] = namePath
-		params["file_path"] = relativePath
-	} else if namePath != "" {
-		// Query by name_path only (may return multiple)
-		query = `SELECT * FROM code_symbols WHERE project_id = $project_id AND name_path = $name_path LIMIT 1;`
-		params["name_path"] = namePath
-	} else {
+	var sym *storage.CodeSymbol
+	switch {
+	case symbolID != "":
+		found, err := lookup.GetCodeSymbolByID(ctx, projectID, symbolID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to query symbol: %w", err)
+		}
+		sym = found
+	case namePath != "":
+		q := storage.CodeSymbolQuery{ProjectID: projectID, NamePath: namePath, FilePath: relativePath, Limit: 1}
+		found, err := lookup.FindCodeSymbols(ctx, q)
+		if err != nil {
+			return nil, fmt.Errorf("failed to query symbol: %w", err)
+		}
+		if len(found) > 0 {
+			sym = &found[0]
+		}
+	default:
 		return nil, fmt.Errorf("either symbol_id or name_path is required")
 	}
 
-	results, err := codeStorage.Query(ctx, query, params)
-	if err != nil {
-		return nil, fmt.Errorf("failed to query symbol: %w", err)
+	if sym == nil || sym.ProjectID != projectID {
+		return nil, errSymbolNotFound
 	}
-
-	if len(results) == 0 {
-		return nil, fmt.Errorf("symbol not found")
-	}
-
-	r := results[0]
 
 	// Get project to find root path
-	project, err := codeStorage.GetCodeProject(ctx, projectID)
+	project, err := projects.GetCodeProject(ctx, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get project: %w", err)
 	}
@@ -171,36 +193,30 @@ func (cmtm *CodeManipulationToolManager) resolveSymbol(ctx context.Context, proj
 		return nil, fmt.Errorf("project not found: %s", projectID)
 	}
 
-	filePath, _ := r["file_path"].(string)
-	absPath := filepath.Join(project.RootPath, filePath)
-
-	// Extract byte positions. They are float64 on the embedded path and
-	// int64 on the remote one; a position that does not decode must fail
-	// here, because a silent 0 would make the edit rewrite the file from
-	// its first byte.
-	var pos [4]int
-	for i, field := range []string{"start_byte", "end_byte", "start_line", "end_line"} {
-		n, err := storage.ToInt(r[field])
-		if err != nil {
-			return nil, fmt.Errorf("symbol %v: %s: %w", r["id"], field, err)
-		}
-		pos[i] = n
+	// For a tenant the project root itself must be inside one of
+	// the operator's code-tools-roots.
+	if err := indexer.CheckCodeToolsRoot(ctx, project.RootPath); err != nil {
+		return nil, err
 	}
-	startByte, endByte, startLine, endLine := pos[0], pos[1], pos[2], pos[3]
-	id, _ := r["id"].(string)
-	namePathVal, _ := r["name_path"].(string)
-	lang, _ := r["language"].(string)
+
+	// The stored file_path is joined to the project root only if it stays
+	// inside it, and the file is reached through no symlink: this path is
+	// about to be rewritten.
+	absPath, err := pathguard.WritePath(project.RootPath, sym.FilePath)
+	if err != nil {
+		return nil, fmt.Errorf("symbol file cannot be edited: %w", err)
+	}
 
 	return &symbolInfo{
-		ID:           id,
+		ID:           sym.ID,
 		ProjectID:    projectID,
-		FilePath:     filePath,
-		NamePath:     namePathVal,
-		StartByte:    startByte,
-		EndByte:      endByte,
-		StartLine:    startLine,
-		EndLine:      endLine,
-		Language:     treesitter.Language(lang),
+		FilePath:     sym.FilePath,
+		NamePath:     sym.NamePath,
+		StartByte:    sym.StartByte,
+		EndByte:      sym.EndByte,
+		StartLine:    sym.StartLine,
+		EndLine:      sym.EndLine,
+		Language:     sym.Language,
 		AbsolutePath: absPath,
 	}, nil
 }
@@ -208,7 +224,7 @@ func (cmtm *CodeManipulationToolManager) resolveSymbol(ctx context.Context, proj
 // modifyFile reads a file, applies a modification, and writes it back
 func (cmtm *CodeManipulationToolManager) modifyFile(absPath string, modifier func(content []byte) ([]byte, error)) error {
 	// Read file
-	content, err := os.ReadFile(absPath)
+	content, err := pathguard.ReadRegularFile(absPath)
 	if err != nil {
 		return fmt.Errorf("failed to read file: %w", err)
 	}
@@ -238,13 +254,23 @@ func (cmtm *CodeManipulationToolManager) reindexFile(ctx context.Context, projec
 	}
 
 	// Read file content
-	content, err := os.ReadFile(absPath)
+	content, err := pathguard.ReadRegularFile(absPath)
 	if err != nil {
 		return fmt.Errorf("failed to read file: %w", err)
 	}
 
-	// Parse file
-	tree, parsedLang, err := cmtm.parser.ParseFile(ctx, absPath)
+	// Parse the bytes just read rather than reopening the path, which would
+	// skip the regular-file check ReadRegularFile made. The language is the
+	// symbol's, or the file name's when the symbol carries none.
+	parsedLang := lang
+	if parsedLang == "" {
+		l, ok := treesitter.GetLanguageByExtension(strings.TrimPrefix(filepath.Ext(filePath), "."))
+		if !ok {
+			return fmt.Errorf("failed to parse file: unsupported file extension")
+		}
+		parsedLang = l
+	}
+	tree, err := cmtm.parser.Parse(ctx, content, parsedLang)
 	if err != nil {
 		return fmt.Errorf("failed to parse file: %w", err)
 	}

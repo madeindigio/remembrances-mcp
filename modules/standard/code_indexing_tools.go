@@ -87,15 +87,22 @@ func (m *CodeIndexingToolsModule) Provision(ctx context.Context, cfg modules.Mod
 	}
 
 	m.tools = tools
-
-	if !m.disableWatch && m.watcherManager != nil {
-		if err := m.watcherManager.AutoActivateOnStartup(ctx); err != nil {
-			return err
-		}
-	}
-
 	return nil
 }
+
+// Start restores the stored code watch. It runs after every module is
+// provisioned, so the deployment is known by then (an HTTP authentication
+// module, in particular), and the boot-time roots check judges it rightly.
+func (m *CodeIndexingToolsModule) Start(ctx context.Context) error {
+	if !m.disableWatch && m.watcherManager != nil {
+		return m.watcherManager.AutoActivateOnStartup(ctx)
+	}
+	return nil
+}
+
+// Stop is part of the module lifecycle; the watchers and the job manager
+// are released by Cleanup.
+func (m *CodeIndexingToolsModule) Stop(ctx context.Context) error { return nil }
 
 // Cleanup stops background watchers and job manager.
 func (m *CodeIndexingToolsModule) Cleanup() error {

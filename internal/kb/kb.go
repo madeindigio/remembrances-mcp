@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+	"github.com/madeindigio/remembrances-mcp/v2/internal/pathguard"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/embedder"
 )
@@ -110,13 +111,16 @@ func (w *Watcher) initialScan(ctx context.Context) {
 		if d.IsDir() {
 			// Add each subdirectory to watcher for recursive behavior.
 			if path != w.path {
+				if !pathguard.WatchableDir(w.path, path) {
+					return filepath.SkipDir
+				}
 				if err := w.watcher.Add(path); err != nil {
 					slog.Warn("failed to watch subdirectory", "path", path, "error", err)
 				}
 			}
 			return nil
 		}
-		if strings.HasSuffix(strings.ToLower(d.Name()), ".md") {
+		if strings.HasSuffix(strings.ToLower(d.Name()), ".md") && pathguard.IsRegularEntry(d, path) {
 			files = append(files, path)
 		}
 		return nil
@@ -156,12 +160,19 @@ func (w *Watcher) run(ctx context.Context) {
 				return
 			}
 			// Add new directories for recursive support
+			// Lstat, not Stat: a symlink to a directory is not followed, and
+			// a directory is watched only if it resolves inside the base.
 			if evt.Op&fsnotify.Create == fsnotify.Create {
-				info, err := os.Stat(evt.Name)
+				info, err := os.Lstat(evt.Name)
 				if err == nil && info.IsDir() {
-					if err := w.watcher.Add(evt.Name); err != nil {
-						slog.Warn("failed to add new directory to watcher", "dir", evt.Name, "error", err)
+					if pathguard.WatchableDir(w.path, evt.Name) {
+						if err := w.watcher.Add(evt.Name); err != nil {
+							slog.Warn("failed to add new directory to watcher", "dir", evt.Name, "error", err)
+						}
 					}
+					continue
+				}
+				if pathguard.IsSymlinkedDir(evt.Name) {
 					continue
 				}
 			}
@@ -209,6 +220,15 @@ func (w *Watcher) processFile(ctx context.Context, fullPath string) {
 	startTime := time.Now()
 	slog.Debug("processing kb file", "file", rel)
 
+	// The event names a path under the knowledge base; a symlink there is
+	// followed only to a target inside it.
+	if resolved, err := pathguard.ReadPath(w.path, rel); err != nil {
+		slog.Warn("skipping kb file outside the knowledge base", "file", rel)
+		return
+	} else {
+		fullPath = resolved
+	}
+
 	// Get file info to check modification time
 	fileInfo, err := os.Stat(fullPath)
 	if err != nil {
@@ -250,7 +270,7 @@ func (w *Watcher) processFile(ctx context.Context, fullPath string) {
 		}
 	}
 
-	content, err := os.ReadFile(fullPath)
+	content, err := pathguard.ReadRegularFile(fullPath)
 	if err != nil {
 		slog.Warn("failed reading kb file", "file", rel, "error", err)
 		return

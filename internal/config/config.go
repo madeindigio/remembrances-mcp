@@ -84,6 +84,13 @@ type Config struct {
 	// off by default while the pre-principal API is still supported; see the
 	// end-of-support notice in the README.
 	RequirePrincipal bool `mapstructure:"require-principal"`
+	// CodeToolsRoots are the absolute directories a tenant's code projects
+	// may live under. A tenant is any caller other than the local user,
+	// whatever require-principal says. Indexing, re-indexing, watching and
+	// editing refuse any other project root for a tenant, and with none
+	// configured they are disabled for tenants. Comma-separated, or a YAML
+	// list.
+	CodeToolsRoots string `mapstructure:"code-tools-roots"`
 	// Module configuration
 	Modules        map[string]ModuleEntry `mapstructure:"modules"`
 	DisableModules []string               `mapstructure:"disable"`
@@ -153,6 +160,7 @@ func Load() (*Config, error) {
 	pflag.String("code-indexing-exclude-patterns", "", "Comma-separated file patterns to exclude from indexing (e.g., Pods,.venv,*.generated.go)")
 	pflag.Int64("code-indexing-max-file-size", 1048576, "Maximum file size to index in bytes (default: 1MB)")
 	pflag.Bool("disable-code-watch", false, "Disable automatic file watching for code projects")
+	pflag.String("code-tools-roots", "", "Comma-separated absolute directories a tenant's code projects may live under (any caller but the local user); empty disables the code indexing, watch and edit tools for tenants")
 	// Version flag is handled here so config package can manage early-exit flags
 	// Also register a version flag with the standard library's flag set so
 	// packages that use the stdlib flag package (or call flag.Parse)
@@ -230,6 +238,7 @@ func Load() (*Config, error) {
 	// Normalize exclusion patterns so both YAML lists and comma-separated strings
 	// are accepted without breaking existing behavior.
 	normalizeCodeIndexingExcludePatterns(v)
+	normalizeCommaList(v, "code-tools-roots")
 
 	// Unmarshal the configuration
 	var cfg Config
@@ -281,6 +290,34 @@ func normalizeCodeIndexingExcludePatterns(v *viper.Viper) {
 			v.Set("code-indexing-exclude-patterns", strings.Join(patterns, ","))
 		}
 	}
+}
+
+// normalizeCommaList turns a YAML list under key into the comma-separated
+// string the flag and the environment variable use.
+func normalizeCommaList(v *viper.Viper, key string) {
+	var items []string
+	switch values := v.Get(key).(type) {
+	case []string:
+		items = values
+	case []any:
+		for _, value := range values {
+			items = append(items, fmt.Sprint(value))
+		}
+	default:
+		return
+	}
+	v.Set(key, strings.Join(items, ","))
+}
+
+// GetCodeToolsRoots returns the configured code-tools-roots as a slice.
+func (c *Config) GetCodeToolsRoots() []string {
+	var roots []string
+	for _, r := range strings.Split(c.CodeToolsRoots, ",") {
+		if r = strings.TrimSpace(r); r != "" {
+			roots = append(roots, r)
+		}
+	}
+	return roots
 }
 
 // Validate checks if the configuration is valid.

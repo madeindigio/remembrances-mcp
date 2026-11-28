@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/madeindigio/remembrances-mcp/v2/internal/requestinfo"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/embedder"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/principal"
@@ -53,8 +54,16 @@ type Job struct {
 	// submitted it, captured at submission because the submitting request is
 	// long gone by the time a worker picks the job up. It is unexported so a
 	// caller cannot set an identity the submission did not carry, and it is
-	// never nil (SubmitJob falls back to the service principal).
+	// never nil (SubmitJob falls back to the service principal on the legacy
+	// path, and refuses an anonymous submission otherwise).
 	owner *principal.Principal
+
+	// origin is the submitting request's provenance, as a header-less
+	// snapshot, or nil for a submission that came over no request. The
+	// worker reinstalls it, so the checks that run at indexing time (the
+	// code-tools-roots check in IndexProject) judge the job like the
+	// submitter, not like local background work.
+	origin *requestinfo.Info
 }
 
 // JobManagerConfig holds configuration for the job manager
@@ -98,10 +107,22 @@ func NewJobManager(storage storage.FullStorage, embedder embedder.Embedder, inde
 //
 // ctx is the submitting caller's context and is used for its identity only:
 // the job runs on a worker goroutine long after this call returns, so the
-// principal is captured here and reinstalled on the job's own context. A
-// submission with no principal runs as the service principal rather than as
-// nobody.
+// principal is captured here and reinstalled on the job's own context.
+//
+// A submission with no principal is refused when require_principal is on:
+// falling back to the service principal there would let an anonymous caller
+// index as the process's own identity. On the legacy path it runs as the
+// service principal, as before.
 func (jm *JobManager) SubmitJob(ctx context.Context, projectPath, projectName string) (*Job, error) {
+	if _, ok := principal.FromContext(ctx); !ok && storage.RequirePrincipal() {
+		return nil, fmt.Errorf("%w: an indexing job needs the identity of whoever submits it", storage.ErrNoPrincipal)
+	}
+	// Refused here, synchronously, so the caller gets the answer rather than
+	// a failed job; IndexProject checks again.
+	if err := CheckCodeToolsRoot(ctx, projectPath); err != nil {
+		return nil, err
+	}
+
 	// Generate job ID
 	jobID := fmt.Sprintf("job_%d", time.Now().UnixNano())
 
@@ -114,6 +135,9 @@ func (jm *JobManager) SubmitJob(ctx context.Context, projectPath, projectName st
 		Status:      treesitter.IndexingStatusPending,
 		CreatedAt:   time.Now(),
 		owner:       owner,
+	}
+	if info, ok := requestinfo.FromContext(ctx); ok {
+		job.origin = info.Snapshot()
 	}
 
 	jm.mu.Lock()
@@ -237,8 +261,20 @@ func (jm *JobManager) GetJob(jobID string) *Job {
 // someone else's job is a lookup that must find nothing, not a lookup that
 // runs unscoped.
 func (jm *JobManager) GetJobStatus(ctx context.Context, jobID string) (*Job, error) {
+	// The in-memory job is copied under the lock: a worker updates it
+	// concurrently, and the copy is what gets the live progress. A job of
+	// another org is treated as absent, which sends the lookup to storage,
+	// where the scoped read finds nothing either: "job not found", the same
+	// as an id that never existed.
+	org := callerOrg(ctx)
+	var job Job
 	jm.mu.RLock()
-	job, exists := jm.jobs[jobID]
+	stored, exists := jm.jobs[jobID]
+	if exists && jobVisibleTo(stored, org) {
+		job = *stored
+	} else {
+		exists = false
+	}
 	jm.mu.RUnlock()
 
 	if !exists {
@@ -265,7 +301,7 @@ func (jm *JobManager) GetJobStatus(ctx context.Context, jobID string) (*Job, err
 		}, nil
 	}
 
-	// Update progress from indexer
+	// Update progress from indexer, on the copy
 	if job.Status == treesitter.IndexingStatusInProgress {
 		if progress := jm.indexer.GetProgress(job.ProjectID); progress != nil {
 			job.FilesTotal = progress.FilesTotal
@@ -277,17 +313,21 @@ func (jm *JobManager) GetJobStatus(ctx context.Context, jobID string) (*Job, err
 		}
 	}
 
-	copy := *job
-	return &copy, nil
+	return &job, nil
 }
 
-// ListActiveJobs returns all currently active jobs
-func (jm *JobManager) ListActiveJobs() []*Job {
+// ListActiveJobs returns the currently active jobs of the caller's org.
+func (jm *JobManager) ListActiveJobs(ctx context.Context) []*Job {
+	org := callerOrg(ctx)
+
 	jm.mu.RLock()
 	defer jm.mu.RUnlock()
 
 	jobs := make([]*Job, 0)
 	for _, job := range jm.jobs {
+		if !jobVisibleTo(job, org) {
+			continue
+		}
 		if job.Status == treesitter.IndexingStatusPending ||
 			job.Status == treesitter.IndexingStatusInProgress {
 			copy := *job
@@ -403,5 +443,28 @@ func (jm *JobManager) jobContext(job *Job) context.Context {
 	if job == nil || job.owner == nil {
 		return storage.ServiceContext(context.Background())
 	}
-	return principal.NewContext(context.Background(), job.owner)
+	ctx := principal.NewContext(context.Background(), job.owner)
+	if job.origin != nil {
+		ctx = requestinfo.NewContext(ctx, job.origin)
+	}
+	return ctx
+}
+
+// callerOrg is the org a job lookup runs for: the context principal's, or,
+// on the legacy no-principal path, the local principal's. With
+// require_principal on and no principal there is none, and no job matches.
+func callerOrg(ctx context.Context) string {
+	if p, ok := principal.FromContext(ctx); ok {
+		return p.Org
+	}
+	if storage.RequirePrincipal() {
+		return ""
+	}
+	return storage.LocalPrincipal().Org
+}
+
+// jobVisibleTo reports whether a job belongs to org. A job without an owner
+// (built outside SubmitJob) belongs to nobody.
+func jobVisibleTo(job *Job, org string) bool {
+	return org != "" && job.owner != nil && job.owner.Org == org
 }

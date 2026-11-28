@@ -112,6 +112,89 @@
     `(org_id, scope, user_id, key, valid_to)`: one live row per key in a scope,
     any number of invalidated ones. Fresh stores get it from v14, existing ones
     at startup
+* **mcp:** The code tools and `last_to_remember` no longer read or edit other
+  orgs' data (ALCH-T-0104)
+  - `code_replace_symbol`, `code_insert_after_symbol`,
+    `code_insert_before_symbol` and `code_delete_symbol` resolve the symbol and
+    its project under the caller's tenancy before touching a file; another
+    org's symbol id answers exactly like one that does not exist
+  - `code_find_symbol`, `code_search_pattern`, `code_find_references` and
+    `code_list_projects` return only the caller's org and readable scopes;
+    `code_list_projects` no longer exposes the tenancy columns
+  - `last_to_remember` lists recent entities and documents of the caller's
+    scopes only, live rows only; `user_id` is a legacy label and never widens
+    what a principal reads, and entity `type` now carries the entity type
+  - the tools use the new scoped `storage.CodeSymbolLookup` and
+    `storage.RecentActivityLister` interfaces; a test fails the build on any
+    new call to the raw `Storage.Query` from `pkg/mcp_tools` or `modules/`
+* **storage:** One org could rewrite another org's code project by indexing
+  the same `project_id` (ALCH-T-0104)
+  - `CreateCodeProject` was an `INSERT ... ON DUPLICATE KEY UPDATE` on the
+    globally unique `project_id`, so the duplicate it updated could belong to
+    another tenant, and its `root_path` and name were overwritten
+  - a `project_id` held by a row the caller cannot see (another org, or a
+    scope the caller cannot read) is now refused with the fixed error "code
+    project unavailable", which neither echoes the id nor claims absence and
+    is also what a missing project, or a check that cannot run, returns;
+    nothing is written, and no database error reaches the caller. The
+    caller's own project is updated through the tenant predicate
+  - `SaveCodeFile`, `SaveCodeSymbol(s)` and `SaveCodeChunk(s)` resolve the
+    project under the caller's tenancy before writing and refuse the same
+    way, so nothing can be written under a foreign `project_id`
+* **mcp:** File paths can no longer reach outside a project root or the
+  knowledge base directory (ALCH-T-0104)
+  - `code_reindex_file`, the code editing tools and the `kb_*` tools joined a
+    caller-supplied or stored path to the root as given, so `../`, an
+    absolute path or a symlink read or rewrote files anywhere the server
+    could
+  - every such join now goes through `internal/pathguard`: absolute paths
+    and any `..` component are refused, the resolved target must stay inside
+    the resolved root, reads follow a symlink only to a target inside it,
+    and writes (the code editing tools, `kb_add_document`,
+    `kb_delete_document`) go through no symlink at all
+  - the indexer's scanner, the code watcher and the knowledge base watcher
+    skip a symlink whose target leaves the root
+* **mcp:** For a tenant the code tools work only inside the operator's
+  `code-tools-roots` (ALCH-T-0104)
+  - the rule follows the caller's provenance, not the `require-principal`
+    switch: a caller is the local user only when the call did not come over
+    HTTP from another machine (stdio, background work, or a loopback peer with
+    no forwarding header while no HTTP authentication provider is
+    installed) and its principal is absent or minted by the core's legacy
+    path. A reverse proxy on the same host does not make a call local (`Via`,
+    `Forwarded` and any `X-Forwarded-*` header mark one), nor does a browser
+    (`Origin`) or a request addressed to a non-loopback `Host` (DNS
+    rebinding, tunnels), and with team mode, Alchemai Mem or any module auth
+    provider installed every HTTP caller is a tenant. A token principal is confined even when it names
+    `org:legacy`, and so is an unauthenticated HTTP call from the network,
+    including one passing `user_id: "local"`: **behaviour change** for code
+    tools reached over HTTP from another machine without authentication,
+    which now need `code-tools-roots`
+  - `code_index_project`, `code_reindex_file`, the watch tools and the code
+    editing tools accept a project root only inside one of the configured
+    absolute directories, after resolving symlinks; anything else gets one
+    generic "project root is not allowed", whether or not the path exists
+  - with no roots configured those tools answer "code tools are disabled in
+    multi-tenant mode; set code-tools-roots"
+  - new option `code-tools-roots` (`--code-tools-roots`,
+    `GOMEM_CODE_TOOLS_ROOTS`, comma-separated, or a YAML list); default
+    empty. The local user is unaffected
+  - a stored watch restored at startup runs as the service principal, so in
+    a multi-tenant deployment (`require-principal` on, an HTTP auth provider
+    installed, or an operator-provided service principal) its root is held
+    to the current `code-tools-roots`; one outside is not restored, with a
+    WARN carrying a code and a count only
+* **mcp:** The single code watcher slot belongs to the org that started it
+  (ALCH-T-0104)
+  - `code_activate_project_watch` from another org no longer stops or
+    replaces the running watch. The caller's project is resolved first: an
+    unknown project (another org's included) gets the not-found answer, and
+    only the caller's own valid project is told "another watch is active",
+    which names no project
+  - `code_deactivate_project_watch` cannot stop another org's watch; with
+    no `project_id` it stops only the caller's own
+  - `code_get_watch_status` shows the active project, and
+    `previous_project` is returned, only to the org that owns the watch
 * **transport:** `/health` answered 200 to every method, including POST and
   DELETE. It answers GET and replies 405 with an `Allow` header otherwise.
 
@@ -156,6 +239,26 @@
 * **cmd:** `migrate --backup` only prints guidance to take a backup with
   `surreal export`; it does not take one (pre-existing, follow-up after v1)
 
+* **storage:** `code_projects.project_id`, `code_files (project_id,
+  file_path)` and `code_symbols (project_id, name_path)` are unique across
+  the whole datastore, not per org. Two orgs cannot index the same
+  `project_id`: the second is refused with "code project unavailable". The
+  indexes are to be re-scoped per org after v1
+* **mcp:** The code editing tools (`code_replace_symbol`,
+  `code_insert_after_symbol`, `code_insert_before_symbol`,
+  `code_delete_symbol`) authorise an edit against the caller's readable
+  scopes, not its write scope, like the other code write paths
+  (`UpdateProjectStatus`, `DeleteSymbolsByFile`, `DeleteCodeProject`). A
+  reader of a shared scope in the same org can therefore edit that scope's
+  indexed files. Restricting edits to the write scope is deferred: code
+  indexed before v13 lives in the org-wide legacy scope and would become
+  uneditable
+* **indexer:** The code watcher is still one slot for the whole process, so
+  while one org watches a project no other org can watch any. A watch
+  re-activated at startup runs as the service principal and belongs to the
+  service's org. The single slot also inherently reveals that it is busy:
+  a caller activating its own valid project learns that some other org is
+  watching. A per-org watcher is the redesign planned after v1
 * **storage:** UNIQUE indexes that include `valid_to` (`idx_kv_hash`,
   `idx_vector_hash`, `idx_kv_scope_user_key`, `idx_kb_scope_path`) never
   refuse two live rows: SurrealDB 3.2 exempts a row from a UNIQUE index when

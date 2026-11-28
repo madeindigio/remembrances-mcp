@@ -3,13 +3,16 @@ package mcp_tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/ThinkInAIXYZ/go-mcp/protocol"
+	"github.com/madeindigio/remembrances-mcp/v2/internal/pathguard"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/embedder"
 )
 
@@ -63,8 +66,11 @@ func (tm *ToolManager) saveMarkdownFile(filePath, content string) error {
 		filePath = filePath + ".md"
 	}
 
-	// Create the full path
-	fullPath := filepath.Join(tm.knowledgeBasePath, filePath)
+	// Resolve inside the knowledge base, through no symlink.
+	fullPath, err := pathguard.WritePath(tm.knowledgeBasePath, filePath)
+	if err != nil {
+		return fmt.Errorf("invalid document path: %w", err)
+	}
 
 	// Create directories if they don't exist
 	dir := filepath.Dir(fullPath)
@@ -92,8 +98,11 @@ func (tm *ToolManager) removeMarkdownFile(filePath string) error {
 		filePath = filePath + ".md"
 	}
 
-	// Create the full path
-	fullPath := filepath.Join(tm.knowledgeBasePath, filePath)
+	// Resolve inside the knowledge base, through no symlink.
+	fullPath, err := pathguard.WritePath(tm.knowledgeBasePath, filePath)
+	if err != nil {
+		return fmt.Errorf("invalid document path: %w", err)
+	}
 
 	// Log the attempted removal
 	slog.Info("Attempting to remove markdown file", "file_path", filePath, "full_path", fullPath)
@@ -119,11 +128,18 @@ func (tm *ToolManager) readMarkdownFile(filePath string) (string, error) {
 		filePath = filePath + ".md"
 	}
 
-	// Create the full path
-	fullPath := filepath.Join(tm.knowledgeBasePath, filePath)
+	// Resolve inside the knowledge base; a symlink is followed only to a
+	// target inside it.
+	fullPath, err := pathguard.ReadPath(tm.knowledgeBasePath, filePath)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", nil // File doesn't exist, return empty content
+		}
+		return "", fmt.Errorf("invalid document path: %w", err)
+	}
 
 	// Read the file
-	content, err := os.ReadFile(fullPath)
+	content, err := pathguard.ReadRegularFile(fullPath)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", nil // File doesn't exist, return empty content
@@ -319,10 +335,9 @@ func (tm *ToolManager) deleteDocumentHandler(ctx context.Context, request *proto
 		if !strings.HasSuffix(path, ".md") {
 			path = path + ".md"
 		}
-		fullPath := filepath.Join(tm.knowledgeBasePath, path)
-		if _, statErr := os.Stat(fullPath); statErr == nil {
+		if _, statErr := pathguard.ReadPath(tm.knowledgeBasePath, path); statErr == nil {
 			fsExists = true
-		} else if !os.IsNotExist(statErr) {
+		} else if !errors.Is(statErr, fs.ErrNotExist) {
 			slog.Warn("failed to stat document before delete", "file_path", input.FilePath, "error", statErr)
 		}
 	}

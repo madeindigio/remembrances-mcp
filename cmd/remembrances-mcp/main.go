@@ -17,6 +17,7 @@ import (
 	"github.com/madeindigio/remembrances-mcp/v2/internal/config"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/indexer"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/kb"
+	"github.com/madeindigio/remembrances-mcp/v2/internal/requestinfo"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/transport"
 	_ "github.com/madeindigio/remembrances-mcp/v2/modules/standard"
@@ -253,6 +254,9 @@ func Main() {
 	// supplies one; without it those calls have no principal and, with
 	// require_principal on, fail closed rather than borrowing an identity.
 	storage.SetRequirePrincipal(cfg.RequirePrincipal)
+	// In multi-tenant mode the code tools only work under these roots, and
+	// not at all without them (see indexer.CheckCodeToolsRoot).
+	indexer.SetCodeToolsRoots(cfg.GetCodeToolsRoots())
 	if !cfg.MCPStreamableHTTP && !cfg.SSE {
 		mcp_tools.SetDefaultPrincipalResolver(func(context.Context, *protocol.CallToolRequest) (*principal.Principal, error) {
 			return storage.LocalPrincipal(), nil
@@ -260,7 +264,8 @@ func Main() {
 	}
 	slog.Info("Tenancy configured",
 		"require_principal", storage.RequirePrincipal(),
-		"tool_principal_resolver", mcp_tools.DefaultPrincipalResolver() != nil)
+		"tool_principal_resolver", mcp_tools.DefaultPrincipalResolver() != nil,
+		"code_tools_roots", len(indexer.CodeToolsRoots()))
 	// RM-10's notice, where the operator of a legacy deployment actually meets
 	// it. Silent once the deployment is on the supported line.
 	if notice := storage.LegacyLineNotice(); notice != "" {
@@ -466,6 +471,14 @@ func Main() {
 	if err := loadModules(ctx, modManager, cfg); err != nil {
 		slog.Error("failed to load modules", "error", err)
 		os.Exit(1)
+	}
+
+	// Any HTTP authentication provider (team mode, Alchemai Mem, a module)
+	// makes every HTTP caller a tenant for the code tools, wherever the
+	// connection appears to come from. Marked before the modules start,
+	// so the boot-time restore of a code watch sees it.
+	if len(modManager.GetHTTPAuthProviders()) > 0 {
+		requestinfo.MarkHTTPAuthActive()
 	}
 
 	// Allow modules to wrap storage (e.g., db-sync-server wraps with MergedStorage)

@@ -105,62 +105,46 @@ func (cstm *CodeSearchToolManager) codeFindSymbolHandler(ctx context.Context, re
 
 	// Get storage with code capabilities
 	codeStorage, ok := cstm.storage.(interface {
-		Query(ctx context.Context, query string, params map[string]interface{}) ([]map[string]interface{}, error)
+		storage.CodeSymbolLookup
 		FindChildSymbols(ctx context.Context, projectID, parentID string) ([]storage.CodeSymbol, error)
 	})
 	if !ok {
 		return nil, fmt.Errorf("storage does not support code operations")
 	}
 
-	// Build query based on pattern type
-	var query string
-	params := map[string]interface{}{
-		"project_id": input.ProjectID,
+	// Build the query based on the pattern type
+	q := storage.CodeSymbolQuery{
+		ProjectID:    input.ProjectID,
+		IncludeKinds: input.IncludeKinds,
+		ExcludeKinds: input.ExcludeKinds,
+		Limit:        50,
 	}
 
 	pattern := input.NamePathPattern
 
 	if strings.HasPrefix(pattern, "/") {
 		// Absolute match
-		query = `SELECT * FROM code_symbols WHERE project_id = $project_id AND name_path = $pattern`
-		params["pattern"] = pattern
+		q.NamePath = pattern
 	} else if strings.Contains(pattern, "/") {
 		// Suffix match
-		query = `SELECT * FROM code_symbols WHERE project_id = $project_id AND name_path CONTAINS $pattern`
-		params["pattern"] = pattern
-	} else {
+		q.NamePathContains = pattern
+	} else if input.SubstringMatch {
 		// Simple name match
-		if input.SubstringMatch {
-			query = `SELECT * FROM code_symbols WHERE project_id = $project_id AND name CONTAINS $pattern`
-		} else {
-			query = `SELECT * FROM code_symbols WHERE project_id = $project_id AND name = $pattern`
-		}
-		params["pattern"] = pattern
+		q.NameContains = pattern
+	} else {
+		q.Name = pattern
 	}
 
 	// Add file/dir filter
 	if input.RelativePath != "" {
 		if strings.HasSuffix(input.RelativePath, "/") {
-			query += ` AND file_path CONTAINS $path`
+			q.FilePathContains = input.RelativePath
 		} else {
-			query += ` AND file_path = $path`
+			q.FilePath = input.RelativePath
 		}
-		params["path"] = input.RelativePath
 	}
 
-	// Add kind filters
-	if len(input.IncludeKinds) > 0 {
-		query += ` AND symbol_type IN $include_kinds`
-		params["include_kinds"] = input.IncludeKinds
-	}
-	if len(input.ExcludeKinds) > 0 {
-		query += ` AND symbol_type NOT IN $exclude_kinds`
-		params["exclude_kinds"] = input.ExcludeKinds
-	}
-
-	query += ` ORDER BY file_path, start_line LIMIT 50;`
-
-	results, err := codeStorage.Query(ctx, query, params)
+	results, err := codeStorage.FindCodeSymbols(ctx, q)
 	if err != nil {
 		return nil, fmt.Errorf("failed to search symbols: %w", err)
 	}
@@ -169,27 +153,25 @@ func (cstm *CodeSearchToolManager) codeFindSymbolHandler(ctx context.Context, re
 	symbols := make([]map[string]interface{}, 0, len(results))
 	for _, r := range results {
 		sym := map[string]interface{}{
-			"name":       r["name"],
-			"type":       r["symbol_type"],
-			"name_path":  r["name_path"],
-			"file_path":  r["file_path"],
-			"language":   r["language"],
-			"start_line": r["start_line"],
-			"end_line":   r["end_line"],
-			"signature":  r["signature"],
+			"name":       r.Name,
+			"type":       string(r.SymbolType),
+			"name_path":  r.NamePath,
+			"file_path":  r.FilePath,
+			"language":   string(r.Language),
+			"start_line": r.StartLine,
+			"end_line":   r.EndLine,
+			"signature":  optionalString(r.Signature),
 		}
 
 		if input.IncludeBody {
-			sym["source_code"] = r["source_code"]
+			sym["source_code"] = optionalString(r.SourceCode)
 		}
 
 		// Get children if depth > 0
-		if input.Depth > 0 {
-			if id, ok := r["id"].(string); ok {
-				children, _ := cstm.getSymbolChildren(ctx, codeStorage, input.ProjectID, id, input.Depth-1, input.IncludeBody)
-				if len(children) > 0 {
-					sym["children"] = children
-				}
+		if input.Depth > 0 && r.ID != "" {
+			children, _ := cstm.getSymbolChildren(ctx, codeStorage, input.ProjectID, r.ID, input.Depth-1, input.IncludeBody)
+			if len(children) > 0 {
+				sym["children"] = children
 			}
 		}
 
@@ -350,34 +332,20 @@ func (cstm *CodeSearchToolManager) codeSearchPatternHandler(ctx context.Context,
 	}
 
 	// Get storage
-	codeStorage, ok := cstm.storage.(interface {
-		Query(ctx context.Context, query string, params map[string]interface{}) ([]map[string]interface{}, error)
-	})
+	codeStorage, ok := cstm.storage.(storage.CodeSymbolLookup)
 	if !ok {
 		return nil, fmt.Errorf("storage does not support query operations")
 	}
 
-	// Build query - we'll filter in Go for regex support
-	query := `SELECT * FROM code_symbols WHERE project_id = $project_id AND source_code != NONE`
-	params := map[string]interface{}{
-		"project_id": input.ProjectID,
-	}
-
-	// Add language filter
-	if len(input.Languages) > 0 {
-		query += ` AND language IN $languages`
-		params["languages"] = input.Languages
-	}
-
-	// Add type filter
-	if len(input.SymbolTypes) > 0 {
-		query += ` AND symbol_type IN $symbol_types`
-		params["symbol_types"] = input.SymbolTypes
-	}
-
-	query += ` LIMIT 500;` // Get more to filter in Go
-
-	results, err := codeStorage.Query(ctx, query, params)
+	// Fetch candidates in the caller's scopes; the pattern is applied in Go
+	// for regex support, so more rows are fetched than will be returned.
+	results, err := codeStorage.FindCodeSymbols(ctx, storage.CodeSymbolQuery{
+		ProjectID:     input.ProjectID,
+		RequireSource: true,
+		Languages:     input.Languages,
+		IncludeKinds:  input.SymbolTypes,
+		Limit:         500,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to query symbols: %w", err)
 	}
@@ -398,10 +366,10 @@ func (cstm *CodeSearchToolManager) codeSearchPatternHandler(ctx context.Context,
 	// Filter and format results
 	matches := make([]map[string]interface{}, 0)
 	for _, r := range results {
-		sourceCode, ok := r["source_code"].(string)
-		if !ok || sourceCode == "" {
+		if r.SourceCode == nil || *r.SourceCode == "" {
 			continue
 		}
+		sourceCode := *r.SourceCode
 
 		var matched bool
 		var matchLocations []string
@@ -427,13 +395,13 @@ func (cstm *CodeSearchToolManager) codeSearchPatternHandler(ctx context.Context,
 
 		if matched {
 			matches = append(matches, map[string]interface{}{
-				"name":       r["name"],
-				"type":       r["symbol_type"],
-				"name_path":  r["name_path"],
-				"file_path":  r["file_path"],
-				"language":   r["language"],
-				"start_line": r["start_line"],
-				"end_line":   r["end_line"],
+				"name":       r.Name,
+				"type":       string(r.SymbolType),
+				"name_path":  r.NamePath,
+				"file_path":  r.FilePath,
+				"language":   string(r.Language),
+				"start_line": r.StartLine,
+				"end_line":   r.EndLine,
 				"matches":    matchLocations,
 			})
 
@@ -484,10 +452,7 @@ func (cstm *CodeSearchToolManager) codeFindReferencesHandler(ctx context.Context
 	}
 
 	// Get storage
-	codeStorage, ok := cstm.storage.(interface {
-		Query(ctx context.Context, query string, params map[string]interface{}) ([]map[string]interface{}, error)
-		GetCodeSymbol(ctx context.Context, projectID, namePath string) (*storage.CodeSymbol, error)
-	})
+	codeStorage, ok := cstm.storage.(storage.CodeSymbolLookup)
 	if !ok {
 		return nil, fmt.Errorf("storage does not support code operations")
 	}
@@ -495,15 +460,13 @@ func (cstm *CodeSearchToolManager) codeFindReferencesHandler(ctx context.Context
 	// Get the target symbol name
 	targetName := input.SymbolName
 	if input.SymbolID != "" {
-		// Get symbol by ID to get its name
-		query := `SELECT * FROM $symbol_id;`
-		results, err := codeStorage.Query(ctx, query, map[string]interface{}{"symbol_id": input.SymbolID})
-		if err != nil || len(results) == 0 {
+		// Get the symbol by ID, under the caller's tenancy. A symbol of
+		// another org answers exactly like one that does not exist.
+		sym, err := codeStorage.GetCodeSymbolByID(ctx, input.ProjectID, input.SymbolID)
+		if err != nil || sym == nil {
 			return nil, fmt.Errorf("symbol not found: %s", input.SymbolID)
 		}
-		if name, ok := results[0]["name"].(string); ok {
-			targetName = name
-		}
+		targetName = sym.Name
 	}
 
 	if targetName == "" {
@@ -511,20 +474,13 @@ func (cstm *CodeSearchToolManager) codeFindReferencesHandler(ctx context.Context
 	}
 
 	// Search for references in source code
-	query := `SELECT * FROM code_symbols WHERE project_id = $project_id AND source_code CONTAINS $name AND name != $name`
-	params := map[string]interface{}{
-		"project_id": input.ProjectID,
-		"name":       targetName,
-	}
-
-	if len(input.IncludeKinds) > 0 {
-		query += ` AND symbol_type IN $kinds`
-		params["kinds"] = input.IncludeKinds
-	}
-
-	query += fmt.Sprintf(` LIMIT %d;`, input.Limit)
-
-	results, err := codeStorage.Query(ctx, query, params)
+	results, err := codeStorage.FindCodeSymbols(ctx, storage.CodeSymbolQuery{
+		ProjectID:      input.ProjectID,
+		SourceContains: targetName,
+		ExcludeName:    targetName,
+		IncludeKinds:   input.IncludeKinds,
+		Limit:          input.Limit,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to search references: %w", err)
 	}
@@ -533,18 +489,18 @@ func (cstm *CodeSearchToolManager) codeFindReferencesHandler(ctx context.Context
 	references := make([]map[string]interface{}, 0, len(results))
 	for _, r := range results {
 		ref := map[string]interface{}{
-			"name":       r["name"],
-			"type":       r["symbol_type"],
-			"name_path":  r["name_path"],
-			"file_path":  r["file_path"],
-			"language":   r["language"],
-			"start_line": r["start_line"],
-			"end_line":   r["end_line"],
+			"name":       r.Name,
+			"type":       string(r.SymbolType),
+			"name_path":  r.NamePath,
+			"file_path":  r.FilePath,
+			"language":   string(r.Language),
+			"start_line": r.StartLine,
+			"end_line":   r.EndLine,
 		}
 
 		// Try to find the exact line(s) with the reference
-		if sourceCode, ok := r["source_code"].(string); ok {
-			lines := strings.Split(sourceCode, "\n")
+		if r.SourceCode != nil {
+			lines := strings.Split(*r.SourceCode, "\n")
 			refLines := make([]int, 0)
 			for i, line := range lines {
 				if strings.Contains(line, targetName) {
@@ -804,4 +760,13 @@ func (cstm *CodeSearchToolManager) codeHybridSearchHandler(ctx context.Context, 
 	return protocol.NewCallToolResult([]protocol.Content{
 		&protocol.TextContent{Type: "text", Text: MarshalYAML(output)},
 	}, false), nil
+}
+
+// optionalString renders an optional column the way the raw query maps did:
+// the string when it is set, nil when it is not.
+func optionalString(v *string) interface{} {
+	if v == nil {
+		return nil
+	}
+	return *v
 }

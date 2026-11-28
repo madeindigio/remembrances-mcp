@@ -179,6 +179,19 @@ ollama-model: "nomic-embed-text:latest"
 # Files larger than this are skipped
 #code-indexing-max-file-size: 1048576
 
+# Directories a tenant's code projects may live under. A tenant is any caller
+# other than the local user (stdio, or the legacy identity), whatever
+# require-principal says: an authenticated token principal is confined even
+# with it off. code_index_project, code_reindex_file, the watch tools and the
+# code editing tools refuse any project root outside them (after resolving
+# symlinks), with one generic error whether or not the path exists. Empty,
+# the default, disables those tools for tenants. The local user is not
+# affected. Absolute paths only; also GOMEM_CODE_TOOLS_ROOTS
+# (comma-separated).
+#code-tools-roots:
+#  - /srv/code
+#  - /home/shared/src
+
 # Supported languages for code indexing:
 # go, typescript, javascript, tsx, python, rust, java, kotlin,
 # swift, c, cpp, objc, php, ruby, csharp, scala, bash, yaml

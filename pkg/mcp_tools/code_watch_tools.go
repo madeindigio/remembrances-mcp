@@ -138,7 +138,7 @@ func (ctm *CodeToolManager) codeGetWatchStatusHandler(ctx context.Context, req *
 		}
 
 		result = map[string]interface{}{
-			"active_project": ctm.watcherManager.GetActiveProject(),
+			"active_project": ctm.watcherManager.GetActiveProject(ctx),
 			"project_status": status,
 		}
 	} else {
@@ -149,7 +149,7 @@ func (ctm *CodeToolManager) codeGetWatchStatusHandler(ctx context.Context, req *
 		}
 
 		result = map[string]interface{}{
-			"active_project": ctm.watcherManager.GetActiveProject(),
+			"active_project": ctm.watcherManager.GetActiveProject(ctx),
 			"projects":       statuses,
 		}
 	}

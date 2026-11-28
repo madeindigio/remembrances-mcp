@@ -438,3 +438,38 @@ func entityFromRow(row map[string]interface{}) *Entity {
 	}
 	return e
 }
+
+// ListRecentEntities returns the most recently updated live entities the
+// caller can see, newest first.
+//
+// userID is the legacy label of the pre-principal API. It is consulted only
+// when the context carries no principal, to derive that label's legacy
+// principal; it is never a filter of its own, so it cannot widen what a
+// principal reads.
+func (s *SurrealDBStorage) ListRecentEntities(ctx context.Context, userID string, limit int) ([]Entity, error) {
+	t, err := s.scope(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if limit <= 0 {
+		limit = 10
+	}
+
+	query := fmt.Sprintf("SELECT * FROM entities %s ORDER BY updated_at DESC LIMIT %d", t.where(), limit)
+	result, err := s.query(ctx, query, t.params(nil))
+	if err != nil {
+		return nil, fmt.Errorf("failed to list recent entities: %w", err)
+	}
+	if result == nil || len(*result) == 0 {
+		return nil, nil
+	}
+	queryResult := (*result)[0]
+	if queryResult.Status != "OK" {
+		return nil, nil
+	}
+	out := make([]Entity, 0, len(queryResult.Result))
+	for _, row := range queryResult.Result {
+		out = append(out, *entityFromRow(row))
+	}
+	return out, nil
+}

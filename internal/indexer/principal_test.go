@@ -2,6 +2,7 @@ package indexer
 
 import (
 	"context"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -123,12 +124,23 @@ func (s *scopedStorage) GetIndexingJob(ctx context.Context, jobID string) (*stor
 }
 
 // requirePrincipalOn turns the fail-closed switch on for one test, which is
-// the state a commercial build runs in.
+// the state a commercial build runs in. Multi-tenant mode also needs
+// code-tools-roots for the code tools to run at all; the system temporary
+// directory, where every test's t.TempDir() lives, is allowed.
 func requirePrincipalOn(t *testing.T) {
 	t.Helper()
 	previous := storage.RequirePrincipal()
 	storage.SetRequirePrincipal(true)
 	t.Cleanup(func() { storage.SetRequirePrincipal(previous) })
+	withCodeToolsRoots(t, os.TempDir())
+}
+
+// withCodeToolsRoots installs code-tools-roots for one test.
+func withCodeToolsRoots(t *testing.T, roots ...string) {
+	t.Helper()
+	previous := CodeToolsRoots()
+	SetCodeToolsRoots(roots)
+	t.Cleanup(func() { SetCodeToolsRoots(previous) })
 }
 
 func testPrincipal() *principal.Principal {
@@ -237,10 +249,34 @@ func TestAnIndexingJobRunsAsItsSubmitter(t *testing.T) {
 	}
 }
 
-// TestAJobSubmittedWithNoIdentityRunsAsTheServicePrincipal keeps the fallback
-// honest: it is a service principal, never an absent one.
-func TestAJobSubmittedWithNoIdentityRunsAsTheServicePrincipal(t *testing.T) {
+// TestAJobSubmittedWithNoIdentityIsRefusedWhenAPrincipalIsRequired: with
+// require_principal on, an anonymous submission must not borrow the service
+// identity. Nothing is queued and nothing reaches storage.
+func TestAJobSubmittedWithNoIdentityIsRefusedWhenAPrincipalIsRequired(t *testing.T) {
 	requirePrincipalOn(t)
+
+	st := newScopedStorage()
+	jm := NewJobManager(st, nil, DefaultIndexerConfig(), JobManagerConfig{MaxConcurrentJobs: 1, QueueSize: 4})
+	t.Cleanup(jm.Stop)
+
+	job, err := jm.SubmitJob(context.Background(), t.TempDir(), "proj")
+	if !errors.Is(err, storage.ErrNoPrincipal) || job != nil {
+		t.Fatalf("SubmitJob with no principal returned %+v, %v; want ErrNoPrincipal", job, err)
+	}
+	if n := len(jm.ListAllJobs()); n != 0 {
+		t.Errorf("a refused submission left %d jobs", n)
+	}
+	if got := st.principalFor("CreateCodeProject"); got != nil {
+		t.Errorf("a refused submission reached storage as %s", got)
+	}
+}
+
+// TestAJobSubmittedWithNoIdentityRunsAsTheServicePrincipal keeps the legacy
+// fallback honest: it is a service principal, never an absent one.
+func TestAJobSubmittedWithNoIdentityRunsAsTheServicePrincipal(t *testing.T) {
+	previous := storage.RequirePrincipal()
+	storage.SetRequirePrincipal(false)
+	t.Cleanup(func() { storage.SetRequirePrincipal(previous) })
 
 	st := newScopedStorage()
 	jm := NewJobManager(st, nil, DefaultIndexerConfig(), JobManagerConfig{MaxConcurrentJobs: 1, QueueSize: 4})
