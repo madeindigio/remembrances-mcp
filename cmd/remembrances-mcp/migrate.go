@@ -34,6 +34,8 @@ func runSubcommand(ctx context.Context) (handled bool, exitCode int) {
 		return true, runMigrate(ctx, os.Args[2:])
 	case "repair-v13":
 		return true, runRepairV13(ctx, os.Args[2:], os.Stdin, os.Stdout, os.Stderr)
+	case "reembed":
+		return true, runReembedCommand(ctx, os.Args[2:])
 	case "team":
 		return true, runTeam(ctx, os.Args[2:])
 	default:

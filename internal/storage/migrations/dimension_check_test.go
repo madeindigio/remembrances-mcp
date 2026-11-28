@@ -131,3 +131,32 @@ func TestStoredVectorColumnsTreatsAMissingTableAsFresh(t *testing.T) {
 	}
 }
 
+// rowsExec answers "SELECT id ... LIMIT 1" with one row.
+type rowsExec struct{ rows bool }
+
+func (e rowsExec) Query(_ context.Context, _ string, _ map[string]interface{}) ([]map[string]interface{}, error) {
+	if e.rows {
+		return []map[string]interface{}{{"id": "t:1"}}, nil
+	}
+	return nil, nil
+}
+
+func TestReembedFieldStatementAddsMigrateRowsOnlyWhereNeeded(t *testing.T) {
+	ctx := context.Background()
+	plain := reembedFieldStatement(ctx, rowsExec{rows: true}, 3, "vector_memories", "embedding", 4, true, "relax")
+	if plain != vectorField("embedding", "vector_memories", 4, true) {
+		t.Errorf("level 3 must keep the plain statement: %s", plain)
+	}
+	empty := reembedFieldStatement(ctx, rowsExec{rows: false}, 4, "vector_memories", "embedding", 4, true, "relax")
+	if strings.Contains(empty, "MIGRATE") {
+		t.Errorf("an empty table needs no clause: %s", empty)
+	}
+	relax := reembedFieldStatement(ctx, rowsExec{rows: true}, 4, "vector_memories", "embedding", 4, true, "relax")
+	if !strings.HasSuffix(relax, "MIGRATE EXISTING ROWS AS reembed_vector_memories_embedding_4_relax USING $value FALLBACK NONE;") {
+		t.Errorf("relax: %s", relax)
+	}
+	require := reembedFieldStatement(ctx, rowsExec{rows: true}, 4, "vector_memories", "embedding", 4, false, "require")
+	if !strings.HasSuffix(require, "MIGRATE EXISTING ROWS AS reembed_vector_memories_embedding_4_require USING $value FALLBACK [0.0f,0.0f,0.0f,0.0f];") {
+		t.Errorf("require: %s", require)
+	}
+}
