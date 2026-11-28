@@ -10,10 +10,16 @@
     code embedders; different widths are refused) and builds a new store at
     that width. `GOMEM_EMBEDDING_DIMENSION` (`--embedding-dimension`,
     `embedding-dimension:`) sets it instead, for an embedder that may be
-    unreachable at startup. A failed probe falls back to the store's width
+    unreachable at startup. A failed probe (15 s timeout) falls back to the
+    store's width; a fresh store with the embedder unreachable now refuses to
+    start (`embedding-dimension-probe-failed`): set
+    `GOMEM_EMBEDDING_DIMENSION` to start it anyway
   - a store whose HNSW indexes are at another width, or whose vector tables
     disagree, stops startup with `embedding-dimension-mismatch`, both widths
-    and the hint `remembrances-mcp reembed`. Before, a model of another width
+    and the hint `remembrances-mcp reembed`, or `GOMEM_EMBEDDING_DIMENSION=<stored
+    width>` to keep working at the stored width (vectors truncated or padded,
+    which keeps search quality only for Matryoshka models such as
+    `text-embedding-3`). Before, a model of another width
     ran against the 768 schema with every vector silently padded or truncated,
     so searches were meaningless
   - a vector of the wrong width reaching storage (an override that does not
@@ -71,8 +77,9 @@
   - updates and deletes invalidate a memory's pieces with the row; pieces carry
     the memory's tenancy, are adopted with it by `--adopt-legacy`, and stay
     out of the change feed (event payloads omit `piece_embeddings`)
-  - db-sync deployments keep the whole-text vector only until the commercial
-    wrappers forward `storage.PieceStorage`
+  - db-sync deployments store pieces too: the commercial `SyncedStorage` and
+    `MergedStorage` wrappers forward `storage.PieceStorage`. Sync operations
+    carry the memory row only, never pieces
 
 * **kb:** Document metadata for the knowledge base
   (`docs/adr/kb-document-metadata.md`)
@@ -162,6 +169,16 @@
     chunk contents whole (it cut them at 900 bytes behind the wrapper), and
     `reprocess-knowledge-base` and the GGUF example use the same full-text
     path as the server
+  - batches go to the model in runs it accepts (GGUF takes 10 texts per call),
+    so `save_event` with more than 10 pieces and `reembed` batches no longer
+    fail; a text the model skipped in a batch is retried on its own (and split
+    when too long) instead of being stored as a zero vector, and pieces whose
+    vectors average to nothing fail the call
+
+* **storage:** A memory, event or knowledge base chunk stored with a zero
+  vector (no text, or an empty embedding padded to the width) scores 0 in
+  vector searches; both engines gave it a NONE or NaN cosine that ranked it
+  first
 
 * **storage:** `search_vectors` and `search_documents` return `limit` rows
   under tenancy and validity filters
@@ -182,7 +199,9 @@
 
 * **cli:** `remembrances-mcp reembed` also builds the search pieces of long
   memories and events that have none, at the same width too (for stores from
-  before v18); a width change drops and rebuilds them. Resumable, counts only
+  before v18), and rebuilds the pieces of rows whose piece count differs from
+  the current `--chunk-size` / `--chunk-overlap` cut; a width change drops
+  and rebuilds them. Resumable, counts only
 
 * **cli:** `remembrances-mcp reembed [--dry-run] [--yes] [--verbose]
   [--batch-size N]` re-embeds a store at the width of the configured model
@@ -195,6 +214,9 @@
   - resumable: an interrupted run is refused at startup
     (`reembed-incomplete`) and the next run continues where it stopped.
     Output and logs carry table names and counts only
+  - rows without text (a model such as GGUF refuses an empty text) are
+    skipped and counted (`empty-text`); they hold a zero vector at the new
+    width, so they do not block the run or stay pending
 
 * **storage:** Schema migration v17 adds the `kb_doc` table (one row per
   document and scope) and optional denormalised fields on the

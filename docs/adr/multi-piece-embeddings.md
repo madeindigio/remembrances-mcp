@@ -82,7 +82,9 @@ v18 is DDL only: a new empty table and one optional field. Nothing is rewritten 
 Existing long memories and events get pieces when they are saved again, or with
 `remembrances-mcp reembed`, which now has a pieces pass: every live memory and event longer than
 the piece size (in characters) without pieces at the target width gets them; it runs at the same
-width too, is resumable (a row with pieces at the width is done) and logs counts only. A width
+width too, is resumable (a row with pieces at the width, cut into as many pieces as the current
+piece size gives, is done) and logs counts only. A row whose stored piece count differs from the
+current cut (`--chunk-size` or `--chunk-overlap` changed) is rebuilt. A width
 change drops `vector_pieces` rows and `events.piece_embeddings` at the old width (they are
 derived) and rebuilds them.
 
@@ -97,9 +99,8 @@ derived) and rebuilds them.
 - `vector_pieces` is not in `MemoryTables` (the v13 backfill, repair and index history).
 - db-sync (commercial module): the core reaches pieces through the optional `storage.PieceStorage`
   interface and falls back to the plain write when the storage does not implement it. The
-  `SyncedStorage` / `MergedStorage` wrappers must forward it for pieces to be stored under
-  db-sync; until they do, a db-sync deployment stores long memories with their whole-text vector
-  only (the pre-v18 behaviour). Sync operations carry the memory row only, never pieces.
+  `SyncedStorage` / `MergedStorage` wrappers forward it, so pieces are stored under db-sync too.
+  Sync operations carry the memory row only, never pieces.
 
 ## Alternatives considered
 
@@ -115,8 +116,10 @@ derived) and rebuilds them.
 
 - A long memory costs one embedding call per piece plus the whole text, and one row per piece.
 - `search_vectors` runs one more KNN read; it is cheap when no pieces exist.
-- Pieces built at one piece size stay until the text is saved again; changing `--chunk-size`
-  does not re-cut stored memories (`reembed` only builds missing pieces).
+- Pieces built at one piece size stay until the text is saved again or `reembed` runs: changing
+  `--chunk-size` does not re-cut stored memories by itself. `reembed` rebuilds rows whose piece
+  count differs from the new cut; a change that keeps the count (an overlap tweak, say) and a
+  text the new size no longer splits keep their old pieces, which still cover the whole text.
 - `reembed`'s pieces pass selects by character length while pieces are cut by bytes: a short
   multi-byte text that got pieces when saved but is not longer than the piece size in characters
   is not rebuilt by `reembed` (saving it again does).
