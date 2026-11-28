@@ -60,14 +60,18 @@
     (`admin.sock` next to the datastore, `admin-socket` to override), or
     offline on the datastore when no server runs; secrets go only to stdout
     or a new 0600 `--token-file` (`REMEMBRANCES_TEAM_TOKEN_FILE`);
-    `team init --adopt-legacy` copies the legacy single-user memory into the
-    team scope
+    `team init --adopt-legacy` copies the local user's legacy memory into the
+    team scope, and `--adopt-legacy-all-users` also the personal memory of
+    every other legacy `user_id` label
+  - revoking a token also revokes the invites it created, the tokens redeemed
+    from them, and in turn their invites
   - members create invites with the `team_create_invite`, `team_list_invites`
-    and `team_revoke_invite` MCP tools and `POST /team/invites`;
+    and `team_revoke_invite` MCP tools and `POST /team/invites` (7 days by
+    default, at most 30 days ahead and 1000 uses);
     `team-invites: admin-cli` reserves them to the CLI
   - `POST /team/redeem` trades an invite code for a token: unauthenticated,
-    rate limited per IP (`team-redeem-rate`, default 5 a minute), one generic
-    answer for every refused code; `trusted-proxies` (`GOMEM_TRUSTED_PROXIES`,
+    rate limited per IP, per /64 for IPv6 (`team-redeem-rate`, default 5 a
+    minute), one generic answer for every refused code; `trusted-proxies` (`GOMEM_TRUSTED_PROXIES`,
     default empty) names the reverse proxies whose `X-Forwarded-For` is read,
     right to left, to find the client IP
   - `docs/TEAM_MODE.md`, a README section, and `docker/compose.team.yml` with
