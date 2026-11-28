@@ -153,7 +153,7 @@ run_goreleaser() {
     # Run goreleaser in Docker
     docker run --rm --privileged \
         -v "${PROJECT_ROOT}:/go/src/github.com/madeindigio/remembrances-mcp" \
-        -v "~/www/MCP/Remembrances:~/www/MCP/Remembrances" \
+        -v "${HOME}/www/MCP/Remembrances:${HOME}/www/MCP/Remembrances" \
         -v /var/run/docker.sock:/var/run/docker.sock \
         -w /go/src/github.com/madeindigio/remembrances-mcp \
         ${env_vars} \
