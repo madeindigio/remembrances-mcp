@@ -108,10 +108,10 @@ func TestSetFrontMatter(t *testing.T) {
 			want:   "---\ntags:\n  - x\n---\nbody\n",
 		},
 		{
-			name:   "replace known keys, keep unknown, keep body",
+			name:   "replace known keys in place, keep unknown, keep body",
 			raw:    "---\ntitle: Old\ntags: [a]\nauthor: Ann\ncreated_at: 2020-01-01\n---\n\n  body with spaces  \r\nmore",
 			fields: FrontMatterFields{Title: "New", Status: StatusOutdated},
-			want:   "---\ntitle: New\nstatus: outdated\nauthor: Ann\n---\n\n  body with spaces  \r\nmore",
+			want:   "---\ntitle: New\nauthor: Ann\nstatus: outdated\n---\n\n  body with spaces  \r\nmore",
 		},
 		{
 			name:   "extra merge, fields win, nil removes",
@@ -135,7 +135,7 @@ func TestSetFrontMatter(t *testing.T) {
 			name:   "CRLF block",
 			raw:    "---\r\nk: v\r\ntitle: x\r\n---\r\nB\r\n",
 			fields: FrontMatterFields{Title: "y"},
-			want:   "---\ntitle: \"y\"\nk: v\n---\nB\r\n",
+			want:   "---\nk: v\ntitle: \"y\"\n---\nB\r\n",
 		},
 		{
 			name:   "BOM and blank lines before block are dropped",
@@ -170,5 +170,109 @@ func TestSetFrontMatterKeepsBodyAfterParse(t *testing.T) {
 	}
 	if !reflect.DeepEqual(p.Extra, map[string]any{"x": []any{1, 2}}) {
 		t.Errorf("Extra = %#v", p.Extra)
+	}
+}
+
+func TestSetFrontMatterKeys(t *testing.T) {
+	day := time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name   string
+		raw    string
+		set    map[string]any
+		remove []string
+		want   string
+	}{
+		{
+			name: "values Parse cannot read survive an unrelated change",
+			raw:  "---\nstatus: archived\ndate: Q3 2025\ntitle: [a, b]\nauthor: Ann\n---\nB",
+			set:  map[string]any{"tags": []string{"x"}},
+			want: "---\nstatus: archived\ndate: Q3 2025\ntitle: [a, b]\nauthor: Ann\ntags:\n  - x\n---\nB",
+		},
+		{
+			name: "comments and order are kept",
+			raw:  "---\n# head comment\nzeta: 1 # why\ntitle: Old # line\nalpha: 2\n---\nB",
+			set:  map[string]any{"title": "New"},
+			want: "---\n# head comment\nzeta: 1 # why\ntitle: New # line\nalpha: 2\n---\nB",
+		},
+		{
+			name:   "remove only what is asked",
+			raw:    "---\ntitle: T\nstatus: archived\nk: v\n---\nB",
+			remove: []string{"title"},
+			want:   "---\nstatus: archived\nk: v\n---\nB",
+		},
+		{
+			name: "legacy date spelling replaced in place by the canonical key",
+			raw:  "---\na: 1\ncreated_at: 2020-01-01\nb: 2\ndate: 2019-01-01\nupdated_at: x\n---\nB",
+			set:  map[string]any{"created": day, "updated_at": day},
+			want: "---\na: 1\ncreated: \"2026-11-28T00:00:00Z\"\nb: 2\nupdated: \"2026-11-28T00:00:00Z\"\n---\nB",
+		},
+		{
+			name:   "removing a date removes every spelling",
+			raw:    "---\ndate: Q3\ncreated: 2020-01-01\nk: v\n---\nB",
+			remove: []string{"created"},
+			want:   "---\nk: v\n---\nB",
+		},
+		{
+			name: "flow sequences stay flow",
+			raw:  "---\ntags: [a, b]\n---\nB",
+			set:  map[string]any{"tags": []string{"c", "d"}},
+			want: "---\ntags: [c, d]\n---\nB",
+		},
+		{
+			name: "new keys in render order then by name",
+			raw:  "B",
+			set:  map[string]any{"zz": "1", "status": "draft", "aa": "2", "title": "T"},
+			want: "---\ntitle: T\nstatus: draft\naa: \"2\"\nzz: \"1\"\n---\nB",
+		},
+		{
+			name: "nil set value removes",
+			raw:  "---\nk: v\nj: w\n---\nB",
+			set:  map[string]any{"k": nil},
+			want: "---\nj: w\n---\nB",
+		},
+		{
+			name: "empty block",
+			raw:  "---\n---\nB",
+			set:  map[string]any{"title": "T"},
+			want: "---\ntitle: T\n---\nB",
+		},
+		{
+			name: "a block that is not a mapping is body",
+			raw:  "---\n- a\n---\nB",
+			set:  map[string]any{"title": "T"},
+			want: "---\ntitle: T\n---\n---\n- a\n---\nB",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := SetFrontMatterKeys(tc.raw, tc.set, tc.remove)
+			if got != tc.want {
+				t.Errorf("SetFrontMatterKeys =\n%q\nwant\n%q", got, tc.want)
+			}
+			if strings.Contains(tc.name, "not a mapping") {
+				return
+			}
+			if again := SetFrontMatterKeys(got, tc.set, tc.remove); again != got {
+				t.Errorf("not idempotent:\n%q\n%q", got, again)
+			}
+		})
+	}
+}
+
+// TestSetFrontMatterKeysParsesBack: a changed date reads back through Parse
+// and a value Parse rejected is still there, byte for byte.
+func TestSetFrontMatterKeysParsesBack(t *testing.T) {
+	raw := "---\nstatus: archived\ncreated_at: 2020-01-01\n---\nB"
+	day := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	out := SetFrontMatterKeys(raw, map[string]any{"review_by": day}, nil)
+	p := Parse(out)
+	if p.ReviewBy == nil || !p.ReviewBy.Equal(day) {
+		t.Errorf("review_by = %v", p.ReviewBy)
+	}
+	if p.CreatedAt == nil || !p.CreatedAt.Equal(time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("created = %v", p.CreatedAt)
+	}
+	if !strings.Contains(out, "status: archived\n") {
+		t.Errorf("unparsed status lost: %q", out)
 	}
 }

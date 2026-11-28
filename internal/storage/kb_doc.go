@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -125,6 +126,13 @@ type KBListQuery struct {
 	Now             time.Time
 }
 
+// ErrKBReasonWithoutStatusChange is returned by UpdateKBDocumentMetadata
+// when the patch carries a non-empty Reason but no status change (Status nil
+// or equal to the stored status). The reason is stored only as the audit of a
+// status change; rather than drop it silently, nothing is written and the
+// caller is told.
+var ErrKBReasonWithoutStatusChange = errors.New("kb document: a reason is recorded only with a status change")
+
 // KBMetadataPatch is a partial metadata update; nil fields are unchanged.
 type KBMetadataPatch struct {
 	Title   *string
@@ -138,7 +146,9 @@ type KBMetadataPatch struct {
 	SupersededBy *string
 	ValidUntil   **time.Time // pointer to nil clears
 	ReviewBy     **time.Time
-	Reason       *string // stored as outdated_reason when the status changes
+	// Reason is stored as outdated_reason when the status changes; a
+	// non-empty Reason without a status change is ErrKBReasonWithoutStatusChange.
+	Reason *string
 	// ContentHash, when set, replaces content_hash: the tools rewrite the
 	// front matter of a file-backed document and pass the new file's hash so
 	// the watcher sees the file as unchanged and does not re-embed it.
@@ -184,9 +194,13 @@ type KBWanted struct {
 // to the caller's principal (livePredicate / contentFields).
 type KBDocumentStore interface {
 	// SaveKBDocument writes the kb_doc row and its chunk rows in one
-	// transaction, updating in place: the previous live rows of Doc.FilePath
-	// and LegacyPaths are invalidated, doc_created_at is kept when the write
-	// has none. It returns the stored document.
+	// transaction, in the caller's write scope, updating in place: the
+	// previous live rows of Doc.FilePath and LegacyPaths in the write scope
+	// are invalidated (copies in other readable scopes are not touched), and
+	// doc_created_at and created_by are kept when the write has none, from
+	// the live row or, when there is none, from the most recently
+	// invalidated row of the same paths in the write scope (delete plus
+	// re-create). It returns the stored document.
 	SaveKBDocument(ctx context.Context, w KBDocWrite) (*KBDoc, error)
 
 	// GetKBDocument returns the visible document with this canonical path (or
@@ -202,12 +216,15 @@ type KBDocumentStore interface {
 	ListKBDocuments(ctx context.Context, q KBListQuery) ([]KBDoc, error)
 
 	// UpdateKBDocumentMetadata patches a document without re-embedding,
-	// updating the denormalised fields of its chunks. It returns the stored
-	// document, or nil, nil when it does not exist.
+	// updating the denormalised fields of its chunks. It changes one row,
+	// the one GetKBDocument returns, and the chunks of that row's scope. It
+	// returns the stored document, or nil, nil when it does not exist, and
+	// ErrKBReasonWithoutStatusChange for a reason without a status change.
 	UpdateKBDocumentMetadata(ctx context.Context, filePath string, patch KBMetadataPatch) (*KBDoc, error)
 
-	// DeleteKBDocument invalidates the document and its chunks. It reports
-	// whether something was deleted.
+	// DeleteKBDocument invalidates the document and its chunks in one scope
+	// (the scope of the row GetKBDocument returns). It reports whether
+	// something was deleted.
 	DeleteKBDocument(ctx context.Context, filePath string, altPaths ...string) (bool, error)
 
 	// ResolveKBLinks resolves a document's links against visible documents.

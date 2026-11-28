@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -190,7 +191,11 @@ func (s *SurrealDBStorage) SaveKBDocument(ctx context.Context, w KBDocWrite) (*K
 	validUntil := optTime("valid_until", doc.ValidUntil)
 	reviewBy := optTime("review_by", doc.ReviewBy)
 
-	createdAt := "($prev.doc_created_at ?? $prev_chunk.created_at ?? time::now())"
+	// $hist is the most recently invalidated row of the same paths in the
+	// write scope, read only when there is no live one: a watcher's atomic
+	// save (delete, then create) or a delete followed by a re-add keeps the
+	// creation date and the creator. Nothing else is inherited from it.
+	createdAt := "($prev.doc_created_at ?? $hist.doc_created_at ?? $prev_chunk.created_at ?? time::now())"
 	if !doc.DocCreatedAt.IsZero() {
 		createdAt = optTime("doc_created_at", &doc.DocCreatedAt)
 	}
@@ -217,15 +222,23 @@ func (s *SurrealDBStorage) SaveKBDocument(ctx context.Context, w KBDocWrite) (*K
 		outdatedReason = "$outdated_reason"
 	}
 
-	creator := "$prev.created_by"
+	// $hist is NONE whenever $prev exists, so the coalesce never mixes them.
+	creator := "($prev.created_by ?? $hist.created_by)"
 	if t.Principal().User != "" {
-		creator = "($prev.created_by ?? " + t.userExpr() + ")"
+		creator = "($prev.created_by ?? $hist.created_by ?? " + t.userExpr() + ")"
 	}
 
-	docWhere := t.where("file_path IN $paths")
-	chunkWhere := t.where("(source_file IN $paths OR file_path IN $paths)")
+	// The previous rows read, invalidated and replaced are those of the
+	// caller's write scope only. A copy of the same path in another readable
+	// scope (an org or team scope) is left alone: the new row is created in
+	// the write scope and shadows it for this caller (GetKBDocument prefers
+	// the write scope), it does not tombstone someone else's document.
+	docWhere := t.where(kbInWriteScope, "file_path IN $paths")
+	chunkWhere := t.where(kbInWriteScope, "(source_file IN $paths OR file_path IN $paths)")
+	histWhere := t.whereAny(kbInWriteScope, "valid_to != NONE", "file_path IN $paths")
 	query := fmt.Sprintf(`BEGIN TRANSACTION;
 LET $prev = (SELECT created_by, doc_created_at, status, outdated_by, outdated_at, outdated_reason FROM kb_doc %[1]s ORDER BY doc_created_at ASC LIMIT 1)[0];
+LET $hist = IF $prev = NONE { (SELECT created_by, doc_created_at, valid_to FROM kb_doc %[15]s ORDER BY valid_to DESC LIMIT 1)[0] } ELSE { NONE };
 LET $prev_chunk = (SELECT created_at FROM knowledge_base %[2]s ORDER BY created_at ASC LIMIT 1)[0];
 LET $status_changed = $prev != NONE AND $prev.status != $status;
 LET $dca = %[3]s;
@@ -282,15 +295,13 @@ FOR $c IN $chunks {
 COMMIT TRANSACTION;`,
 		docWhere, chunkWhere, createdAt, updatedAt, validUntil, t.invalidateSet(),
 		t.contentFieldsCreatedBy(creator), t.userExpr(), reviewBy, outdatedBy, outdatedAt, outdatedReason,
-		t.contentFields(), migrations.ContentHashSurrealExpr("$c.content"))
+		t.contentFields(), migrations.ContentHashSurrealExpr("$c.content"), histWhere)
 
 	if _, err := s.query(ctx, query, t.params(own)); err != nil {
-		return nil, fmt.Errorf("failed to save the kb document: %w", err)
+		return nil, kbErr("save", err)
 	}
 
-	if err := s.updateUserStat(ctx, t.Principal().LegacyUserID, "document_count", 1); err != nil {
-		slog.Warn("failed to update document_count stat", "error", err)
-	}
+	s.kbBumpDocumentCount(ctx, t, 1)
 
 	stored, err := s.GetKBDocument(ctx, doc.FilePath)
 	if err != nil {
@@ -303,17 +314,35 @@ COMMIT TRANSACTION;`,
 }
 
 // UpdateKBDocumentMetadata patches a document in place, without re-embedding.
+//
+// It acts on one row: the one GetKBDocument picks (the write scope wins), and
+// on the chunks of that row's scope only, so a patch never reaches a copy of
+// the same path in another scope. Write permission follows the rule of every
+// other update and delete path of the storage layer: a principal may change
+// any live row of a scope it can read (ReadScopes); narrowing what a caller
+// may change is the job of the scope set its resolver hands over (Mem), not
+// of this layer. So a copy visible only in a read scope is patched there.
 func (s *SurrealDBStorage) UpdateKBDocumentMetadata(ctx context.Context, filePath string, patch KBMetadataPatch) (*KBDoc, error) {
 	t, err := s.scope(ctx, "")
 	if err != nil {
 		return nil, err
 	}
-	cur, err := s.GetKBDocument(ctx, filePath)
-	if err != nil || cur == nil {
+	row, err := s.kbPickDocument(ctx, t, kbPaths(filePath))
+	if err != nil || row == nil {
 		return nil, err
 	}
+	cur := kbDocFromRow(row)
+	scopeKey, ok := keyOfTable(scopeOf(row), "mem_scope")
+	if !ok {
+		return nil, fmt.Errorf("kb document: stored row has no readable scope")
+	}
 
-	own := map[string]interface{}{"file_path": cur.FilePath}
+	if patch.Reason != nil && strings.TrimSpace(*patch.Reason) != "" &&
+		(patch.Status == nil || *patch.Status == cur.Status) {
+		return nil, ErrKBReasonWithoutStatusChange
+	}
+
+	own := map[string]interface{}{"file_path": cur.FilePath, "kb_scope_key": scopeKey}
 	var docSet, chunkSet []string
 	set := func(field, expr string, chunks bool) {
 		docSet = append(docSet, field+" = "+expr)
@@ -366,6 +395,10 @@ func (s *SurrealDBStorage) UpdateKBDocumentMetadata(ctx context.Context, filePat
 	if patch.ReviewBy != nil {
 		set("review_by", optTime("review_by", *patch.ReviewBy), false)
 	}
+	if patch.ContentHash != nil {
+		own["content_hash"] = *patch.ContentHash
+		set("content_hash", "$content_hash", false)
+	}
 	if patch.Status != nil {
 		status := *patch.Status
 		if !containsString(migrations.KBDocStatuses, status) {
@@ -391,51 +424,77 @@ func (s *SurrealDBStorage) UpdateKBDocumentMetadata(ctx context.Context, filePat
 
 	stmts := []string{
 		"BEGIN TRANSACTION;",
-		fmt.Sprintf("UPDATE kb_doc SET %s%s %s;", t.updateSet(), strings.Join(docSet, ", "), t.where("file_path = $file_path")),
+		fmt.Sprintf("UPDATE kb_doc SET %s%s %s;", t.updateSet(), strings.Join(docSet, ", "),
+			t.where(kbInPickedScope, "file_path = $file_path")),
 	}
 	if len(chunkSet) > 0 {
 		stmts = append(stmts, fmt.Sprintf("UPDATE knowledge_base SET %s%s %s;", t.updateSet(), strings.Join(chunkSet, ", "),
-			t.where("source_file = $file_path")))
+			t.where(kbInPickedScope, "source_file = $file_path")))
 	}
 	stmts = append(stmts, "COMMIT TRANSACTION;")
 	if _, err := s.query(ctx, strings.Join(stmts, "\n"), t.params(own)); err != nil {
-		return nil, fmt.Errorf("failed to update the kb document metadata: %w", err)
+		return nil, kbErr("update metadata", err)
 	}
 	return s.GetKBDocument(ctx, cur.FilePath)
 }
 
 // DeleteKBDocument invalidates the document, its chunks and any legacy chunk
-// rows stored under the same paths.
+// rows stored under the same paths, in one scope: the scope of the row
+// GetKBDocument picks, or, when only legacy chunk rows exist, the write scope
+// if it holds some, else the first scope (by id) that does. Copies in other
+// scopes stay; a second call reaches the next one. Write permission follows
+// UpdateKBDocumentMetadata.
 func (s *SurrealDBStorage) DeleteKBDocument(ctx context.Context, filePath string, altPaths ...string) (bool, error) {
 	t, err := s.scope(ctx, "")
 	if err != nil {
 		return false, err
 	}
 	paths := kbPaths(filePath, altPaths...)
-	params := t.params(map[string]interface{}{"paths": paths})
-	docWhere := t.where("file_path IN $paths")
-	chunkWhere := t.where("(source_file IN $paths OR file_path IN $paths)")
 
-	docs, err := s.getCount(ctx, fmt.Sprintf("SELECT count() AS count FROM kb_doc %s GROUP ALL", docWhere), params)
+	scope := ""
+	row, err := s.kbPickDocument(ctx, t, paths)
 	if err != nil {
 		return false, err
 	}
-	chunks, err := s.getCount(ctx, fmt.Sprintf("SELECT count() AS count FROM knowledge_base %s GROUP ALL", chunkWhere), params)
-	if err != nil {
-		return false, err
+	if row != nil {
+		scope = scopeOf(row)
+	} else {
+		q := fmt.Sprintf("SELECT scope FROM knowledge_base %s GROUP BY scope",
+			t.where("(source_file IN $paths OR file_path IN $paths)"))
+		rows, err := s.kbRows(ctx, q, t.params(map[string]interface{}{"paths": paths}))
+		if err != nil {
+			return false, kbErr("delete", err)
+		}
+		var scopes []string
+		for _, r := range rows {
+			if sc := scopeOf(r); sc != "" {
+				scopes = append(scopes, sc)
+			}
+		}
+		sort.Strings(scopes)
+		if containsString(scopes, t.Principal().WriteScope) {
+			scope = t.Principal().WriteScope
+		} else if len(scopes) > 0 {
+			scope = scopes[0]
+		}
 	}
-	if docs == 0 && chunks == 0 {
+	if scope == "" {
 		return false, nil
 	}
+	scopeKey, ok := keyOfTable(scope, "mem_scope")
+	if !ok {
+		return false, fmt.Errorf("kb document: stored row has no readable scope")
+	}
 
+	params := t.params(map[string]interface{}{"paths": paths, "kb_scope_key": scopeKey})
 	query := fmt.Sprintf("BEGIN TRANSACTION;\nUPDATE kb_doc SET %[1]s %[2]s;\nUPDATE knowledge_base SET %[1]s %[3]s;\nCOMMIT TRANSACTION;",
-		t.invalidateSet(), docWhere, chunkWhere)
+		t.invalidateSet(),
+		t.where(kbInPickedScope, "file_path IN $paths"),
+		t.where(kbInPickedScope, "(source_file IN $paths OR file_path IN $paths)"))
 	if _, err := s.query(ctx, query, params); err != nil {
-		return false, fmt.Errorf("failed to delete the kb document: %w", err)
+		return false, kbErr("delete", err)
 	}
-	if err := s.updateUserStat(ctx, t.Principal().LegacyUserID, "document_count", -1); err != nil {
-		slog.Warn("failed to update document_count stat", "error", err)
-	}
+	s.kbBumpDocumentCount(ctx, t, -1)
 	return true, nil
 }
 
@@ -450,11 +509,21 @@ func (s *SurrealDBStorage) GetKBDocument(ctx context.Context, filePath string, a
 	if err != nil {
 		return nil, err
 	}
-	paths := kbPaths(filePath, altPaths...)
+	row, err := s.kbPickDocument(ctx, t, kbPaths(filePath, altPaths...))
+	if err != nil || row == nil {
+		return nil, err
+	}
+	return kbDocFromRow(row), nil
+}
+
+// kbPickDocument reads the visible kb_doc rows of paths and returns the one
+// GetKBDocument answers with: earliest path of paths first, then the write
+// scope, then the most recently updated. nil when there is none.
+func (s *SurrealDBStorage) kbPickDocument(ctx context.Context, t *tenancy, paths []string) (map[string]interface{}, error) {
 	query := fmt.Sprintf("SELECT * FROM kb_doc %s ORDER BY doc_updated_at DESC, file_path ASC", t.where("file_path IN $paths"))
 	rows, err := s.kbRows(ctx, query, t.params(map[string]interface{}{"paths": paths}))
 	if err != nil {
-		return nil, fmt.Errorf("failed to get the kb document: %w", err)
+		return nil, kbErr("get", err)
 	}
 	var best map[string]interface{}
 	bestRank := -1
@@ -467,10 +536,7 @@ func (s *SurrealDBStorage) GetKBDocument(ctx context.Context, filePath string, a
 			best, bestRank = row, rank
 		}
 	}
-	if best == nil {
-		return nil, nil
-	}
-	return kbDocFromRow(best), nil
+	return best, nil
 }
 
 // ListKBDocuments lists visible documents, without content.
@@ -506,7 +572,7 @@ func (s *SurrealDBStorage) ListKBDocuments(ctx context.Context, q KBListQuery) (
 	query := fmt.Sprintf("SELECT %s FROM kb_doc %s ORDER BY %s LIMIT %d", kbDocColumns, t.where(conds...), order, limit)
 	rows, err := s.kbRows(ctx, query, t.params(own))
 	if err != nil {
-		return nil, fmt.Errorf("failed to list kb documents: %w", err)
+		return nil, kbErr("list", err)
 	}
 	out := make([]KBDoc, 0, len(rows))
 	for _, row := range rows {
@@ -525,7 +591,7 @@ func (s *SurrealDBStorage) ListKBFileDocuments(ctx context.Context) (map[string]
 	query := fmt.Sprintf("SELECT file_path, content_hash FROM kb_doc %s ORDER BY file_path ASC", t.where("origin = $origin"))
 	rows, err := s.kbRows(ctx, query, t.params(map[string]interface{}{"origin": kbOriginFile}))
 	if err != nil {
-		return nil, fmt.Errorf("failed to list kb file documents: %w", err)
+		return nil, kbErr("list file documents", err)
 	}
 	out := make(map[string]string, len(rows))
 	for _, row := range rows {
@@ -559,8 +625,15 @@ func (s *SurrealDBStorage) SearchKBDocuments(ctx context.Context, q KBSearchQuer
 		tags: q.Tags, tagsMode: q.TagsMode, prefix: q.PathPrefix, pathExpr: "(source_file ?? file_path)",
 		since: q.Since, until: q.Until, includeOutdated: q.IncludeOutdated, now: now,
 	})
+	// Grouped results fetch the whole candidate cap: one long document can
+	// hold every one of the top limit*5 chunks, and the brute-force operator
+	// scans every live row of the caller's scopes whatever k is, so a larger
+	// k costs the transfer of the extra rows only.
 	fetch := limit
-	if q.GroupByDocument || len(conds) > 0 || q.Sort == "updated" || q.Sort == "created" || q.HalfLifeDays > 0 {
+	switch {
+	case q.GroupByDocument:
+		fetch = kbMaxFetch
+	case len(conds) > 0 || q.Sort == "updated" || q.Sort == "created" || q.HalfLifeDays > 0:
 		fetch = limit * kbOverFetchFactor
 		if fetch > kbMaxFetch {
 			fetch = kbMaxFetch
@@ -578,7 +651,7 @@ func (s *SurrealDBStorage) SearchKBDocuments(ctx context.Context, q KBSearchQuer
 	`, t.where(append([]string{kbKNNCondition(fetch)}, conds...)...), fetch)
 	rows, err := s.kbRows(ctx, query, t.params(own))
 	if err != nil {
-		return nil, fmt.Errorf("failed to search kb documents: %w", err)
+		return nil, kbErr("search", err)
 	}
 
 	type cand struct {
@@ -636,7 +709,7 @@ func (s *SurrealDBStorage) SearchKBDocuments(ctx context.Context, q KBSearchQuer
 		mq := fmt.Sprintf("SELECT %s FROM kb_doc %s ORDER BY file_path ASC", kbDocColumns, t.where("file_path IN $paths"))
 		mrows, err := s.kbRows(ctx, mq, t.params(map[string]interface{}{"paths": list}))
 		if err != nil {
-			return nil, fmt.Errorf("failed to read kb document metadata: %w", err)
+			return nil, kbErr("search metadata", err)
 		}
 		for _, row := range mrows {
 			meta[scopeOf(row)+"|"+getString(row, "file_path")] = kbDocFromRow(row)
@@ -819,7 +892,7 @@ func (s *SurrealDBStorage) kbLinkCandidates(ctx context.Context, targets []strin
 	query := fmt.Sprintf("SELECT file_path, slug, slugs FROM kb_doc %s ORDER BY file_path ASC", t.where("slugs CONTAINSANY $targets"))
 	rows, err := s.kbRows(ctx, query, t.params(map[string]interface{}{"targets": targets}))
 	if err != nil {
-		return nil, fmt.Errorf("failed to resolve kb links: %w", err)
+		return nil, kbErr("resolve links", err)
 	}
 	out := make([]kbLinkRow, 0, len(rows))
 	for _, row := range rows {
@@ -828,7 +901,14 @@ func (s *SurrealDBStorage) kbLinkCandidates(ctx context.Context, targets []strin
 	return out, nil
 }
 
-// KBBacklinks lists the visible documents with a link to any slug of doc.
+// KBBacklinks lists the visible documents with a link that resolves to doc.
+//
+// A link counts when ResolveKBLinks would resolve it to doc.FilePath, or
+// would find it ambiguous with doc.FilePath among the candidates: a link
+// "[[readme]]" that resolves to readme.md (path slug) is not a backlink of
+// b/readme.md, whose basename slug is also "readme". Two scoped queries: the
+// documents whose link_slugs name a slug of doc, then the visible documents
+// answering to those targets, resolved in Go.
 func (s *SurrealDBStorage) KBBacklinks(ctx context.Context, doc *KBDoc) ([]KBBacklink, error) {
 	t, err := s.scope(ctx, "")
 	if err != nil {
@@ -845,24 +925,47 @@ func (s *SurrealDBStorage) KBBacklinks(ctx context.Context, doc *KBDoc) ([]KBBac
 		t.where("link_slugs CONTAINSANY $slugs", "file_path != $self_path"))
 	rows, err := s.kbRows(ctx, query, t.params(map[string]interface{}{"slugs": slugs, "self_path": doc.FilePath}))
 	if err != nil {
-		return nil, fmt.Errorf("failed to list kb backlinks: %w", err)
+		return nil, kbErr("backlinks", err)
 	}
-	out := []KBBacklink{}
-	seen := map[string]bool{}
+	sources := make([]kbLinkRow, 0, len(rows))
+	var targets []string
 	for _, row := range rows {
 		r := kbLinkRowFrom(row)
-		if seen[r.path] || r.path == doc.FilePath {
+		if r.path == doc.FilePath {
 			continue
 		}
-		seen[r.path] = true
-		b := KBBacklink{FilePath: r.path, Slug: r.slug}
+		sources = append(sources, r)
 		for _, l := range r.links {
 			if containsString(slugs, l.TargetSlug) {
-				b.Label = l.Label
-				break
+				targets = append(targets, l.TargetSlug)
 			}
 		}
-		out = append(out, b)
+	}
+	targets = kbDedupe(targets)
+	cands, err := s.kbLinkCandidates(ctx, targets)
+	if err != nil {
+		return nil, err
+	}
+	resolved := make(map[string]bool, len(targets))
+	for _, target := range targets {
+		path, amb := kbResolve(target, cands)
+		resolved[target] = path == doc.FilePath || containsString(amb, doc.FilePath)
+	}
+
+	out := []KBBacklink{}
+	seen := map[string]bool{}
+	for _, r := range sources {
+		if seen[r.path] {
+			continue
+		}
+		for _, l := range r.links {
+			if !containsString(slugs, l.TargetSlug) || !resolved[l.TargetSlug] {
+				continue
+			}
+			seen[r.path] = true
+			out = append(out, KBBacklink{FilePath: r.path, Slug: r.slug, Label: l.Label})
+			break
+		}
 	}
 	return out, nil
 }
@@ -923,7 +1026,7 @@ func (s *SurrealDBStorage) RelatedKBDocuments(ctx context.Context, doc *KBDoc, l
 			t.where("tags CONTAINSANY $tags", "file_path != $self_path"))
 		rows, err := s.kbRows(ctx, query, t.params(map[string]interface{}{"tags": doc.Tags, "self_path": doc.FilePath}))
 		if err != nil {
-			return nil, fmt.Errorf("failed to list kb documents sharing tags: %w", err)
+			return nil, kbErr("related", err)
 		}
 		for _, row := range rows {
 			path := getString(row, "file_path")
@@ -991,7 +1094,7 @@ func (s *SurrealDBStorage) WantedKBTargets(ctx context.Context, limit int) ([]KB
 	query := fmt.Sprintf("SELECT file_path, slugs, links FROM kb_doc %s ORDER BY file_path ASC", t.where())
 	rows, err := s.kbRows(ctx, query, t.params(nil))
 	if err != nil {
-		return nil, fmt.Errorf("failed to list kb link targets: %w", err)
+		return nil, kbErr("wanted targets", err)
 	}
 	known := map[string]bool{}
 	docs := make([]kbLinkRow, 0, len(rows))
@@ -1038,6 +1141,57 @@ func (s *SurrealDBStorage) WantedKBTargets(ctx context.Context, limit int) ([]KB
 
 // ---------------------------------------------------------------------------
 // Query helpers
+
+// kbInWriteScope narrows a scoped predicate to the caller's write scope. The
+// parameter is the principal's WriteScope, validated as a mem_scope record id
+// by Principal.Validate, so the one-argument type::record is safe on it.
+const kbInWriteScope = "scope = type::record($" + paramScope + ")"
+
+// kbInPickedScope narrows a scoped predicate to the scope of the row an
+// update or delete picked, bound as $kb_scope_key (the key of a mem_scope id
+// read back from that row, see keyOfTable).
+const kbInPickedScope = "scope = type::record('mem_scope', $kb_scope_key)"
+
+// kbBumpDocumentCount adjusts the document_count stat. A failure is logged
+// with a fixed code only: the error text of the engine can name record ids,
+// scopes and the legacy user label.
+func (s *SurrealDBStorage) kbBumpDocumentCount(ctx context.Context, t *tenancy, delta int) {
+	if err := s.updateUserStat(ctx, t.Principal().LegacyUserID, "document_count", delta); err != nil {
+		slog.Warn("kb document: document_count stat not updated", "code", "kb-stat-update-failed")
+	}
+}
+
+// kbRecordIDRe matches record ids of the tenancy and KB tables in engine
+// error text: org:x, mem_scope:x, app_user:x, user_group:x, kb_doc:x,
+// knowledge_base:x, with plain, backtick or angle-bracket keys.
+var kbRecordIDRe = regexp.MustCompile("\\b(org|mem_scope|app_user|user_group|kb_doc|knowledge_base):(?:⟨(?:[^⟩\\\\]|\\\\.)*⟩|`[^`]*`|[A-Za-z0-9_]+)")
+
+// kbRedact replaces every record id of kbRecordIDRe with "<table>:…".
+func kbRedact(msg string) string {
+	return kbRecordIDRe.ReplaceAllString(msg, "$1:…")
+}
+
+// kbStoreError is the error a KB method returns when the engine fails. Its
+// text names the operation and the engine's message with record ids
+// redacted, so a tool or log that prints it does not leak org, scope, user
+// or row ids; Unwrap keeps the original for errors.Is and errors.As.
+type kbStoreError struct {
+	op  string
+	err error
+}
+
+func (e *kbStoreError) Error() string {
+	return "kb document: " + e.op + " failed: " + kbRedact(e.err.Error())
+}
+
+func (e *kbStoreError) Unwrap() error { return e.err }
+
+func kbErr(op string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return &kbStoreError{op: op, err: err}
+}
 
 // kbRows runs a single-statement query and returns its rows.
 func (s *SurrealDBStorage) kbRows(ctx context.Context, query string, params map[string]interface{}) ([]map[string]interface{}, error) {

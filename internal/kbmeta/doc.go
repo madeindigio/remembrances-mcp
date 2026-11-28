@@ -91,4 +91,6 @@ type FrontMatterFields struct {
 //   func ParseDate(s string) (time.Time, error)   // RFC3339, RFC3339Nano, YYYY-MM-DD (UTC)
 //   func ValidStatus(s string) bool
 //   func Render(fields FrontMatterFields, body string) string // front matter block + body
-//   func SetFrontMatter(raw string, fields FrontMatterFields) string // replace known keys, keep unknown ones and the body
+//   func SetFrontMatterKeys(raw string, set map[string]any, remove []string) string // edit keys in place on the YAML node tree, keep everything else
+//   func SetFrontMatter(raw string, fields FrontMatterFields) string // wrapper over SetFrontMatterKeys: zero known field removes its key
+//   func HasMarkdownExt(p string) bool             // last segment ends in .md, .markdown or .mdx

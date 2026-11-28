@@ -135,7 +135,9 @@ var ErrInvalidPath = errors.New("kbmeta: invalid document path")
 
 // CanonicalPath returns the canonical KB key of a path relative to the KB
 // root: "/"-separated, cleaned, without a leading "./", with ".md" appended
-// when the last segment has no extension. Case is kept. Absolute paths,
+// unless the last segment already ends in ".md", ".markdown" or ".mdx"
+// (case-insensitive), so "notes/v1.2" is "notes/v1.2.md" and "data.txt" is
+// "data.txt.md", as the pre-v17 tools stored path+".md". Case is kept. Absolute paths,
 // Windows drive letters, empty paths, "." and paths escaping the root with
 // ".." are rejected.
 func CanonicalPath(p string) (string, error) {
@@ -161,10 +163,20 @@ func CanonicalPath(p string) (string, error) {
 	if p == ".." || strings.HasPrefix(p, "../") {
 		return "", fmt.Errorf("%w: %q escapes the KB root", ErrInvalidPath, orig)
 	}
-	if path.Ext(path.Base(p)) == "" {
+	if !HasMarkdownExt(p) {
 		p += ".md"
 	}
 	return p, nil
+}
+
+// HasMarkdownExt reports whether the last segment of p ends in ".md",
+// ".markdown" or ".mdx", case-insensitive.
+func HasMarkdownExt(p string) bool {
+	switch strings.ToLower(path.Ext(path.Base(p))) {
+	case ".md", ".markdown", ".mdx":
+		return true
+	}
+	return false
 }
 
 func isASCIILetter(c byte) bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }

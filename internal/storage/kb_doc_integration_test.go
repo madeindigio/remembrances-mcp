@@ -4,6 +4,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"sort"
 	"strings"
@@ -621,32 +622,82 @@ func TestKBDocTenantIsolation(t *testing.T) {
 	alice, amy, nosy, bob := as(tn.alice), as(tn.amy), as(tn.nosy), as(tn.bob)
 	link := func(slug string) KBLink { return KBLink{TargetRaw: slug, TargetSlug: slug} }
 
-	secret := kbSave(t, tn.st, alice, kbFixtureDoc{path: "secret.md", tags: []string{"t"}, links: []KBLink{link("only-a1")}, embs: [][]float32{vec(0)}})
-	mine := kbSave(t, tn.st, amy, kbFixtureDoc{path: "mine.md", tags: []string{"t"}, links: []KBLink{link("secret")}, embs: [][]float32{vec(0)}})
+	secret := kbSave(t, tn.st, alice, kbFixtureDoc{path: "secret.md", tags: []string{"t"}, links: []KBLink{link("only-a1")},
+		embs: [][]float32{vec(0)}, origin: "file"})
+	mine := kbSave(t, tn.st, amy, kbFixtureDoc{path: "mine.md", tags: []string{"t"}, links: []KBLink{link("secret"), link("mine")},
+		embs: [][]float32{vec(0)}, origin: "file"})
+	// A second document of amy's own, so the listings are not trivially empty.
+	kbSave(t, tn.st, amy, kbFixtureDoc{path: "other.md", tags: []string{"t"}, links: []KBLink{link("mine")}, embs: [][]float32{vec(0)}})
 
+	// noSecret fails when secret.md appears anywhere in paths.
+	noSecret := func(who, read string, paths []string) {
+		t.Helper()
+		if containsString(paths, "secret.md") {
+			t.Errorf("%s sees secret.md through %s: %v", who, read, paths)
+		}
+	}
 	for name, ctx := range map[string]context.Context{"amy": amy, "bob": bob} {
 		hits, err := tn.st.SearchKBDocuments(ctx, KBSearchQuery{Embedding: vec(0), GroupByDocument: true, IncludeOutdated: true})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if containsString(kbHitPaths(hits), "secret.md") {
-			t.Errorf("%s found secret.md in search", name)
+		noSecret(name, "grouped search", kbHitPaths(hits))
+		chunks, err := tn.st.SearchKBDocuments(ctx, KBSearchQuery{Embedding: vec(0), IncludeOutdated: true, Tags: []string{"t"}})
+		if err != nil {
+			t.Fatal(err)
 		}
-		if d, _ := tn.st.GetKBDocument(ctx, "secret.md"); d != nil {
-			t.Errorf("%s can get secret.md", name)
+		noSecret(name, "chunk search", kbHitPaths(chunks))
+		if d, err := tn.st.GetKBDocument(ctx, "secret.md"); d != nil || err != nil {
+			t.Errorf("%s can get secret.md: %v %v", name, d, err)
 		}
-		if list, _ := tn.st.ListKBDocuments(ctx, KBListQuery{IncludeOutdated: true}); len(list) > 0 && list[0].FilePath == "secret.md" {
-			t.Errorf("%s lists secret.md", name)
+		list, err := tn.st.ListKBDocuments(ctx, KBListQuery{IncludeOutdated: true, Sort: "path"})
+		if err != nil {
+			t.Fatal(err)
 		}
+		var listed []string
+		for _, d := range list {
+			listed = append(listed, d.FilePath)
+		}
+		noSecret(name, "list", listed)
+		files, err := tn.st.ListKBFileDocuments(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, has := files["secret.md"]; has {
+			t.Errorf("%s sees secret.md in the file documents", name)
+		}
+		wanted, err := tn.st.WantedKBTargets(ctx, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range wanted {
+			noSecret(name, "wanted sources", w.Sources)
+		}
+	}
+	if list, _ := tn.st.ListKBDocuments(amy, KBListQuery{IncludeOutdated: true}); len(list) != 2 {
+		t.Errorf("amy should list her two documents, got %d", len(list))
+	}
+	backsOfMine, err := tn.st.KBBacklinks(amy, mine)
+	if err != nil || len(backsOfMine) != 1 || backsOfMine[0].FilePath != "other.md" {
+		t.Errorf("amy backlinks of mine = %+v %v", backsOfMine, err)
 	}
 
 	views, err := tn.st.ResolveKBLinks(amy, mine)
-	if err != nil || len(views) != 1 || views[0].Resolved {
+	if err != nil || len(views) != 2 || views[0].Resolved || len(views[0].Ambiguous) != 0 {
 		t.Errorf("amy resolved a link into a1: %+v %v", views, err)
 	}
+	for _, v := range views {
+		noSecret("amy", "resolve", append([]string{v.FilePath}, v.Ambiguous...))
+	}
 	related, err := tn.st.RelatedKBDocuments(amy, mine, 0)
-	if err != nil || len(related) != 0 {
-		t.Errorf("amy related = %+v %v", related, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range related {
+		noSecret("amy", "related", []string{r.FilePath})
+	}
+	if len(related) != 1 || related[0].FilePath != "other.md" {
+		t.Errorf("amy related = %+v", related)
 	}
 	wanted, err := tn.st.WantedKBTargets(amy, 0)
 	if err != nil || len(wanted) != 1 || wanted[0].Slug != "secret" {
@@ -681,11 +732,11 @@ func TestKBDocTenantIsolation(t *testing.T) {
 	// nosy reads a1, so the same link resolves for nosy and the backlink and
 	// relation appear.
 	views, err = tn.st.ResolveKBLinks(nosy, mine)
-	if err != nil || len(views) != 1 || views[0].FilePath != "secret.md" {
+	if err != nil || len(views) != 2 || views[0].FilePath != "secret.md" {
 		t.Errorf("nosy resolve = %+v %v", views, err)
 	}
 	related, err = tn.st.RelatedKBDocuments(nosy, mine, 0)
-	if err != nil || len(related) != 1 || related[0].FilePath != "secret.md" || related[0].Score != 1.3 {
+	if err != nil || len(related) != 2 || related[0].FilePath != "secret.md" || related[0].Score != 1.3 {
 		t.Errorf("nosy related = %+v %v", related, err)
 	}
 }
@@ -733,8 +784,13 @@ func TestV17ReplayOnPopulatedTablesRewritesNothing(t *testing.T) {
 		return out
 	}
 	before := snapshot()
+	// The test is about the MIGRATE EXISTING ROWS path, so it must run at
+	// level 4. Only SurrealDB 4 is supported (a 3.x remote is refused at
+	// connect) and a fresh 4.x database, embedded or remote, starts at level
+	// 4, so a lower level here means the test would pass without exercising
+	// what it claims to: fail rather than log.
 	if level := migrations.CompatibilityLevel(context.Background(), tn.st); level < migrations.MigrateRowsLevel {
-		t.Logf("compatibility level %d: the replay runs without MIGRATE EXISTING ROWS", level)
+		t.Fatalf("compatibility level %d: this test needs level %d (a fresh SurrealDB 4 database)", level, migrations.MigrateRowsLevel)
 	}
 	if err := tn.st.applyMigrationWithData(context.Background(), 17, migrations.V13Options{}); err != nil {
 		t.Fatalf("replaying v17 on populated tables: %v", err)
@@ -752,5 +808,239 @@ func TestV17ReplayOnPopulatedTablesRewritesNothing(t *testing.T) {
 	hits, err := tn.st.SearchKBDocuments(alice, KBSearchQuery{Embedding: vec(1), GroupByDocument: true, Tags: []string{"a"}})
 	if err != nil || len(hits) != 1 || hits[0].FilePath != "doc.md" {
 		t.Errorf("search after replay = %+v %v", hits, err)
+	}
+}
+
+// TestKBDocContentHashPatch: a metadata patch can replace content_hash (the
+// tools pass the hash of the rewritten file).
+func TestKBDocContentHashPatch(t *testing.T) {
+	tn := newTenants(t)
+	alice := as(tn.alice)
+	kbSave(t, tn.st, alice, kbFixtureDoc{path: "f.md", origin: "file"})
+	hash := "sha256-new"
+	got, err := tn.st.UpdateKBDocumentMetadata(alice, "f.md", KBMetadataPatch{ContentHash: &hash})
+	if err != nil || got == nil || got.ContentHash != hash {
+		t.Fatalf("patched content_hash = %+v %v", got, err)
+	}
+	files, err := tn.st.ListKBFileDocuments(alice)
+	if err != nil || files["f.md"] != hash {
+		t.Errorf("file documents = %v %v", files, err)
+	}
+}
+
+// TestKBDocBacklinksFollowResolution: a link counts as a backlink only when
+// it resolves to the document (or is a tie that includes it).
+func TestKBDocBacklinksFollowResolution(t *testing.T) {
+	tn := newTenants(t)
+	alice := as(tn.alice)
+	link := func(slug string) KBLink { return KBLink{TargetRaw: slug, TargetSlug: slug} }
+
+	root := kbSave(t, tn.st, alice, kbFixtureDoc{path: "readme.md"})
+	nested := kbSave(t, tn.st, alice, kbFixtureDoc{path: "b/readme.md"})
+	kbSave(t, tn.st, alice, kbFixtureDoc{path: "c.md", links: []KBLink{link("readme")}})
+	a := kbSave(t, tn.st, alice, kbFixtureDoc{path: "a/intro.md"})
+	b := kbSave(t, tn.st, alice, kbFixtureDoc{path: "b/intro.md"})
+	kbSave(t, tn.st, alice, kbFixtureDoc{path: "d.md", links: []KBLink{link("intro")}})
+
+	backs := func(doc *KBDoc) []string {
+		t.Helper()
+		bl, err := tn.st.KBBacklinks(alice, doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := []string{}
+		for _, x := range bl {
+			out = append(out, x.FilePath)
+		}
+		return out
+	}
+	if got := backs(root); !reflect.DeepEqual(got, []string{"c.md"}) {
+		t.Errorf("backlinks of readme.md = %v", got)
+	}
+	if got := backs(nested); len(got) != 0 {
+		t.Errorf("backlinks of b/readme.md = %v, want none ([[readme]] resolves to readme.md)", got)
+	}
+	related, err := tn.st.RelatedKBDocuments(alice, nested, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range related {
+		if r.FilePath == "c.md" {
+			t.Errorf("related of b/readme.md lists c.md: %+v", r)
+		}
+	}
+	// A tie lists the source as a backlink of every candidate.
+	if got := backs(a); !reflect.DeepEqual(got, []string{"d.md"}) {
+		t.Errorf("backlinks of a/intro.md = %v", got)
+	}
+	if got := backs(b); !reflect.DeepEqual(got, []string{"d.md"}) {
+		t.Errorf("backlinks of b/intro.md = %v", got)
+	}
+}
+
+// kbRawLive reads the live kb_doc rows of path in scope, bypassing tenancy.
+func kbRawLive(t *testing.T, st *SurrealDBStorage, scope, path string) []map[string]interface{} {
+	t.Helper()
+	key, _ := keyOfTable(scope, "mem_scope")
+	res, err := st.query(context.Background(),
+		"SELECT * FROM kb_doc WHERE scope = type::record('mem_scope', $k) AND file_path = $p AND valid_to = NONE",
+		map[string]interface{}{"k": key, "p": path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return (*res)[0].Result
+}
+
+func kbRawLiveChunks(t *testing.T, st *SurrealDBStorage, scope, path string) int {
+	t.Helper()
+	key, _ := keyOfTable(scope, "mem_scope")
+	res, err := st.query(context.Background(),
+		"SELECT id FROM knowledge_base WHERE scope = type::record('mem_scope', $k) AND source_file = $p AND valid_to = NONE",
+		map[string]interface{}{"k": key, "p": path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len((*res)[0].Result)
+}
+
+// TestKBDocWritesStayInTheWriteScope: a principal that reads the org scope
+// and writes its personal scope saves, patches and deletes x.md without
+// touching the org scope's copy.
+func TestKBDocWritesStayInTheWriteScope(t *testing.T) {
+	tn := newTenants(t)
+	if _, err := tn.st.query(context.Background(),
+		"UPSERT mem_scope:aorg SET org = org:a, kind = 'org', label = 'a/org';", nil); err != nil {
+		t.Fatal(err)
+	}
+	orgWriter := as(&principal.Principal{Org: "org:a", User: "app_user:amy", WriteScope: "mem_scope:aorg"})
+	reader := as(&principal.Principal{Org: "org:a", User: "app_user:alice", WriteScope: "mem_scope:a1",
+		Scopes: []string{"mem_scope:aorg"}})
+
+	kbSave(t, tn.st, orgWriter, kbFixtureDoc{path: "x.md", title: "Org copy", tags: []string{"org"}})
+	if n := len(kbRawLive(t, tn.st, "mem_scope:aorg", "x.md")); n != 1 {
+		t.Fatalf("org copy rows = %d", n)
+	}
+
+	// Save: the personal copy is created, the org copy stays live.
+	mine := kbSave(t, tn.st, reader, kbFixtureDoc{path: "x.md", title: "Mine"})
+	if mine.Title != "Mine" {
+		t.Errorf("saved copy = %+v", mine)
+	}
+	org := kbRawLive(t, tn.st, "mem_scope:aorg", "x.md")
+	if len(org) != 1 || getString(org[0], "title") != "Org copy" {
+		t.Fatalf("saving tombstoned or changed the org copy: %v", org)
+	}
+	if n := kbRawLiveChunks(t, tn.st, "mem_scope:aorg", "x.md"); n != 1 {
+		t.Errorf("org chunks live = %d, want 1", n)
+	}
+	if n := len(kbRawLive(t, tn.st, "mem_scope:a1", "x.md")); n != 1 {
+		t.Errorf("personal rows = %d", n)
+	}
+
+	// Patch: only the personal copy changes, chunks included.
+	title, status := "Patched", "outdated"
+	got, err := tn.st.UpdateKBDocumentMetadata(reader, "x.md", KBMetadataPatch{Title: &title, Status: &status})
+	if err != nil || got == nil || got.Title != "Patched" {
+		t.Fatalf("patch = %+v %v", got, err)
+	}
+	org = kbRawLive(t, tn.st, "mem_scope:aorg", "x.md")
+	if len(org) != 1 || getString(org[0], "title") != "Org copy" || getString(org[0], "status") != "active" {
+		t.Errorf("patch reached the org copy: %v", org)
+	}
+	if hits, _ := tn.st.SearchKBDocuments(orgWriter, KBSearchQuery{Embedding: vec(1), GroupByDocument: true}); len(hits) != 1 || hits[0].Title != "Org copy" {
+		t.Errorf("org writer search after patch = %+v", hits)
+	}
+
+	// Delete: the personal copy goes, the org copy becomes visible again.
+	ok, err := tn.st.DeleteKBDocument(reader, "x.md")
+	if err != nil || !ok {
+		t.Fatalf("delete = %v %v", ok, err)
+	}
+	if n := len(kbRawLive(t, tn.st, "mem_scope:aorg", "x.md")); n != 1 {
+		t.Errorf("delete tombstoned the org copy")
+	}
+	if n := kbRawLiveChunks(t, tn.st, "mem_scope:aorg", "x.md"); n != 1 {
+		t.Errorf("delete invalidated org chunks: %d live", n)
+	}
+	if n := len(kbRawLive(t, tn.st, "mem_scope:a1", "x.md")); n != 0 {
+		t.Errorf("personal copy still live")
+	}
+	if d, _ := tn.st.GetKBDocument(reader, "x.md"); d == nil || d.Title != "Org copy" {
+		t.Errorf("after delete the reader sees %+v", d)
+	}
+}
+
+// TestKBDocHistorySurvivesDeleteAndRecreate: delete then save again (the
+// watcher's atomic save) keeps doc_created_at and created_by.
+func TestKBDocHistorySurvivesDeleteAndRecreate(t *testing.T) {
+	tn := newTenants(t)
+	alice := as(tn.alice)
+	coworker := as(&principal.Principal{Org: "org:a", User: "app_user:amy", WriteScope: "mem_scope:a1"})
+
+	first := kbSave(t, tn.st, alice, kbFixtureDoc{path: "w.md", created: kbDay("2020-02-02"), origin: "file"})
+	if ok, err := tn.st.DeleteKBDocument(alice, "w.md"); err != nil || !ok {
+		t.Fatalf("delete = %v %v", ok, err)
+	}
+	again := kbSave(t, tn.st, coworker, kbFixtureDoc{path: "w.md", origin: "file", tags: []string{"new"}})
+	if !again.DocCreatedAt.Equal(first.DocCreatedAt) {
+		t.Errorf("doc_created_at after delete+create = %v, want %v", again.DocCreatedAt, first.DocCreatedAt)
+	}
+	if again.CreatedBy != "app_user:alice" || again.UpdatedBy != "app_user:amy" {
+		t.Errorf("created_by/updated_by = %q / %q", again.CreatedBy, again.UpdatedBy)
+	}
+	if !reflect.DeepEqual(again.Tags, []string{"new"}) || again.Status != "active" {
+		t.Errorf("the new write's own fields = %+v", again)
+	}
+	// History from another scope is not inherited.
+	other := kbSave(t, tn.st, as(tn.amy), kbFixtureDoc{path: "w.md"})
+	if other.DocCreatedAt.Equal(first.DocCreatedAt) || other.CreatedBy != "app_user:amy" {
+		t.Errorf("another scope inherited the history: %+v", other)
+	}
+}
+
+// TestKBDocGroupedSearchLongDocument: a document whose chunks fill the top
+// limit*5 candidates does not hide the other documents.
+func TestKBDocGroupedSearchLongDocument(t *testing.T) {
+	tn := newTenants(t)
+	alice := as(tn.alice)
+	const n = 60
+	chunks := make([]string, n)
+	embs := make([][]float32, n)
+	for i := range chunks {
+		chunks[i] = "long chunk"
+		embs[i] = kbEmb(map[int]float32{0: 1, 1: 0.01})
+	}
+	kbSave(t, tn.st, alice, kbFixtureDoc{path: "long.md", chunks: chunks, embs: embs})
+	for _, p := range []string{"s1.md", "s2.md", "s3.md"} {
+		kbSave(t, tn.st, alice, kbFixtureDoc{path: p, embs: [][]float32{kbEmb(map[int]float32{0: 1, 2: 0.5})}})
+	}
+	hits, err := tn.st.SearchKBDocuments(alice, KBSearchQuery{Embedding: vec(0), GroupByDocument: true, Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := kbHitPaths(hits); !reflect.DeepEqual(got, []string{"long.md", "s1.md", "s2.md", "s3.md"}) {
+		t.Errorf("grouped search = %v", got)
+	}
+}
+
+// TestKBDocReasonWithoutStatusChange: a reason that would be dropped is an
+// error and nothing is written.
+func TestKBDocReasonWithoutStatusChange(t *testing.T) {
+	tn := newTenants(t)
+	alice := as(tn.alice)
+	kbSave(t, tn.st, alice, kbFixtureDoc{path: "r.md", title: "T"})
+	reason, title, active := "why", "New", "active"
+	if _, err := tn.st.UpdateKBDocumentMetadata(alice, "r.md", KBMetadataPatch{Reason: &reason, Title: &title}); !errors.Is(err, ErrKBReasonWithoutStatusChange) {
+		t.Errorf("reason without status = %v", err)
+	}
+	if _, err := tn.st.UpdateKBDocumentMetadata(alice, "r.md", KBMetadataPatch{Reason: &reason, Status: &active}); !errors.Is(err, ErrKBReasonWithoutStatusChange) {
+		t.Errorf("reason with unchanged status = %v", err)
+	}
+	if d, _ := tn.st.GetKBDocument(alice, "r.md"); d == nil || d.Title != "T" {
+		t.Errorf("a refused patch wrote: %+v", d)
+	}
+	empty := ""
+	if _, err := tn.st.UpdateKBDocumentMetadata(alice, "r.md", KBMetadataPatch{Reason: &empty, Title: &title}); err != nil {
+		t.Errorf("an empty reason is no reason: %v", err)
 	}
 }

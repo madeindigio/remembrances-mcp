@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"errors"
 	"math"
 	"reflect"
 	"strings"
@@ -238,5 +239,30 @@ func TestTenancyContentFieldsCreatedBy(t *testing.T) {
 	noUser := &tenancy{p: &principal.Principal{Org: "org:a", WriteScope: "mem_scope:a"}}
 	if strings.Contains(noUser.contentFields(), "created_by") || noUser.userExpr() != "NONE" {
 		t.Errorf("no-user tenancy = %s / %s", noUser.contentFields(), noUser.userExpr())
+	}
+}
+
+// TestKBErrRedactsRecordIDs: engine errors returned by the KB methods carry
+// no org, scope, user or row ids, and still unwrap to the original.
+func TestKBErrRedactsRecordIDs(t *testing.T) {
+	inner := errors.New("Found record: `kb_doc:abc123` in scope mem_scope:legacy_personal_zelda for org:acme, " +
+		"user app_user:⟨x-y⟩, chunk knowledge_base:k9, group user_group:`g 1`; at 12:30 on ws://host:8000")
+	err := kbErr("save", inner)
+	msg := err.Error()
+	for _, leak := range []string{"abc123", "legacy_personal_zelda", "acme", "x-y", "k9", "g 1"} {
+		if strings.Contains(msg, leak) {
+			t.Errorf("error text leaks %q: %s", leak, msg)
+		}
+	}
+	for _, keep := range []string{"kb document: save failed", "kb_doc:…", "mem_scope:…", "12:30", "ws://host:8000"} {
+		if !strings.Contains(msg, keep) {
+			t.Errorf("error text lost %q: %s", keep, msg)
+		}
+	}
+	if !errors.Is(err, inner) {
+		t.Error("kbErr does not unwrap to the engine error")
+	}
+	if kbErr("x", nil) != nil {
+		t.Error("kbErr(nil) is not nil")
 	}
 }

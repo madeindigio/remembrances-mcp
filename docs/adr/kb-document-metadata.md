@@ -40,7 +40,7 @@ New SCHEMAFULL table `kb_doc`, one live row per document and scope (migration v1
 | `valid_until` | option<datetime> | past it the document counts as outdated |
 | `review_by` | option<datetime> | past it results carry `stale: true` (still returned) |
 | `outdated_by`, `outdated_at`, `outdated_reason` | option | audit of the last status change |
-| `doc_created_at` | datetime | front matter `created`/`created_at`/`date`; else kept from the previous row; else file mtime or now |
+| `doc_created_at` | datetime | front matter `created`/`created_at`/`date`; else kept from the previous row (the live one, or after a delete the most recently invalidated one of the same path in the write scope); else file mtime or now |
 | `doc_updated_at` | datetime | front matter `updated`/`updated_at`; else file mtime (watcher) or now |
 | `origin` | string | `file` (backed by a file under the KB dir) or `virtual` |
 | `front_matter` | object FLEXIBLE | unknown front-matter keys, JSON-safe |
@@ -91,7 +91,9 @@ Links are stored unresolved on the source document and resolved at query time ag
 indexed `slugs` of visible documents (scoped query, so a link never reveals a document of a
 scope the caller cannot read). Precedence: path slug, then basename slug, then alias. Ties at
 the same level are reported as `ambiguous` with the candidates instead of picking one silently.
-Unresolved targets are "wanted" documents.
+Unresolved targets are "wanted" documents. A backlink is a link that resolves to the document
+under these rules (or is a tie that includes it): `[[readme]]` resolving to `readme.md` is not
+a backlink of `b/readme.md`.
 
 `kb_related_documents(file_path)` scores neighbours: 1.0 per outgoing link, 0.9 per backlink,
 0.3 for shared tags (exact, each kind counted once), with reasons, ties by path. Without
@@ -104,13 +106,16 @@ Unresolved targets are "wanted" documents.
 `recency_half_life_days` (relevance only: `score * 0.5^(age_days / half_life)` on
 `doc_updated_at`). Ties break by `file_path` then chunk index, so the order is deterministic.
 Results are grouped per document by default (best chunk per document, `group_by_document`
-true); `false` returns chunks as before. Date sorts order the top relevant candidates
+true; grouped searches fetch up to 500 candidate chunks so one long document cannot fill
+them); `false` returns chunks as before. Date sorts order the top relevant candidates
 (over-fetched), they are not a listing of the newest documents; `kb_list_documents` is.
 
 ### 6. Paths and virtual documents
 
 Canonical key: the path relative to the KB root, `/`-separated, cleaned, no leading `/` or
-`..`, with `.md` appended when it has no extension. Lookups also try the exact legacy key, so
+`..`, with `.md` appended unless the last segment already ends in `.md`, `.markdown` or `.mdx`
+(case-insensitive): `notes/v1.2` is `notes/v1.2.md` and `data.txt` is `data.txt.md`, which is
+what the pre-v17 tools wrote (path + `.md`). Lookups also try the exact legacy key, so
 documents written before v17 (`notes/x`) stay reachable.
 
 `kb_add_document(..., virtual: true)` stores a document with `origin = virtual` and writes no
@@ -120,6 +125,24 @@ scan reconciles: it invalidates `origin = file` documents whose file is missing,
 ones, and skips reconciliation when the KB directory is missing or empty (an unmounted disk
 must not wipe the KB). When a tool updates the metadata of a file-backed document, the file's
 front matter is rewritten so the watcher does not revert it.
+
+The files under the KB directory belong to the service scope: the watcher indexes them as the
+service principal (`storage.ServicePrincipal()`). The tools touch the filesystem only when the
+caller's write scope is the service principal's (same org and write scope, compared the way
+storage scopes rows; in single-scope and team mode they are equal). Otherwise
+`kb_add_document` stores the document as virtual and says so in a warning, `kb_get_document`
+never falls back to reading a file, `kb_delete_document` never removes one, and a metadata
+update leaves the file as it is (with a warning). Only `.md` paths are written as files, since
+the watcher indexes `.md` only; `.markdown` and `.mdx` paths are stored virtual with a warning.
+The tools write only the front matter keys they change (`kbmeta.SetFrontMatterKeys`; the
+`tags` argument of `kb_add_document` included), so the file and the database agree. A
+metadata update computes the new file text first, stores its content hash in the same
+`UpdateKBDocumentMetadata` call, then writes the file: the watcher event that follows finds
+the hash unchanged and re-embeds nothing. If the file write fails, the update is rolled back
+and the call fails; if the rollback fails too, the stored hash no longer matches the file and
+the watcher re-indexes the file at its next pass, so the file wins. The watcher settles a
+removed or renamed file after the same quiet window as a write (an atomic-save editor puts it
+back meanwhile), and a file emptied to whitespace invalidates its `origin = file` document.
 
 ### 7. Obsolescence
 
@@ -131,7 +154,8 @@ the document with those fields.
 `kb_update_document_metadata(file_path, tags?, aliases?, status?, superseded_by?,
 valid_until?, review_by?, title?, reason?)` changes metadata without re-embedding.
 `kb_mark_outdated(file_path, superseded_by?, reason?)` is the short form. Both record
-`outdated_by`/`outdated_at`/`outdated_reason` on status changes.
+`outdated_by`/`outdated_at`/`outdated_reason` on status changes. A `reason` without a status
+change is refused (`storage.ErrKBReasonWithoutStatusChange`) rather than dropped.
 
 ### 8. Team mode (no permission layer)
 
@@ -140,6 +164,14 @@ fields record who did it (`created_by`, `updated_by`, `outdated_by`). Tags are s
 personal. All reads, link resolution, backlinks and related lists go through the scoped
 predicate, so they only see documents of the caller's scopes; AlchemAI can add permissions on
 the same columns. The watcher writes as the service principal.
+
+Writes are scoped like reads, with one narrowing. Saving a document invalidates and replaces
+only the rows of that path in the caller's write scope; a copy in another readable scope (org
+or team) stays, and the new row shadows it for this caller. A metadata update or a delete acts
+on one row, the one `kb_get_document` returns (write scope first), and on that scope's chunks.
+Whether the caller may change a row in a scope it only reads follows the rule of every other
+update and delete path of the storage layer: any live row of a readable scope may be changed,
+and narrowing it is the resolver's job (the scope set it hands over), not this layer's.
 
 ### 9. Not ported
 
