@@ -50,6 +50,10 @@ type Config struct {
 	GGUFModelPath string `mapstructure:"gguf-model-path"`
 	GGUFThreads   int    `mapstructure:"gguf-threads"`
 	GGUFGPULayers int    `mapstructure:"gguf-gpu-layers"`
+	// GGUFMaxTokens caps the tokens one GGUF embedding call takes; the context
+	// is min(model training context, this). Longer texts are split and their
+	// piece vectors averaged, never truncated. Env: GOMEM_GGUF_MAX_TOKENS.
+	GGUFMaxTokens int `mapstructure:"gguf-max-tokens"`
 	// Ollama configuration
 	OllamaURL   string `mapstructure:"ollama-url"`
 	OllamaModel string `mapstructure:"ollama-model"`
@@ -173,6 +177,7 @@ func Load() (*Config, error) {
 	pflag.String("gguf-model-path", "", "Path to GGUF model file for local embeddings")
 	pflag.Int("gguf-threads", 0, "Number of threads for GGUF model (0 = auto-detect)")
 	pflag.Int("gguf-gpu-layers", 0, "Number of GPU layers for GGUF model (0 = CPU only)")
+	pflag.Int("gguf-max-tokens", 2048, "Maximum tokens per GGUF embedding call, capped by the model's training context; longer texts are split, never truncated (env GOMEM_GGUF_MAX_TOKENS)")
 	pflag.String("ollama-url", "http://localhost:11434", "URL for the Ollama server")
 	pflag.String("ollama-model", "", "Ollama model to use for embeddings")
 	pflag.String("openai-key", "", "OpenAI API key")
@@ -385,6 +390,11 @@ func (c *Config) GetGGUFThreads() int {
 // GetGGUFGPULayers returns the number of GPU layers for GGUF model.
 func (c *Config) GetGGUFGPULayers() int {
 	return c.GGUFGPULayers
+}
+
+// GetGGUFMaxTokens returns the per-call token cap for GGUF embeddings.
+func (c *Config) GetGGUFMaxTokens() int {
+	return c.GGUFMaxTokens
 }
 
 // GetOllamaURL returns the Ollama server URL.
