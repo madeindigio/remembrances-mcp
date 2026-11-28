@@ -142,13 +142,13 @@ const (
 	eventsCosineFloor    = 0.3
 	// bm25Normalised is search::score(1) saturated to [0,1).
 	bm25Normalised = "(search::score(1) / (search::score(1) + 1))"
-
-	// eventsCosine is an event's semantic similarity to $query_embedding: the
-	// best of its whole-text vector and its piece vectors (v18). An event
-	// without pieces scores its whole-text cosine, as before.
-	eventsCosine = "math::max(array::concat([vector::similarity::cosine(embedding, $query_embedding)], " +
-		"array::map(piece_embeddings ?? [], |$e| vector::similarity::cosine($e, $query_embedding))))"
 )
+
+// eventsCosine is an event's semantic similarity to $query_embedding: the
+// best of its whole-text vector and its piece vectors (v18). An event
+// without pieces scores its whole-text cosine, as before.
+var eventsCosine = "math::max(array::concat([" + zeroSafeCosine("embedding", "query_embedding") + "], " +
+	"array::map(piece_embeddings ?? [], |$e| " + zeroSafeCosine("$e", "query_embedding") + ")))"
 
 // SearchEvents performs hybrid search on events with temporal filtering,
 // restricted to the caller's visible scopes.

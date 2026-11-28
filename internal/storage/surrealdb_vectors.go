@@ -133,13 +133,13 @@ func (s *SurrealDBStorage) SearchSimilar(ctx context.Context, userID string, que
 	q := normalizeEmbedding(queryEmbedding)
 
 	query := fmt.Sprintf(`
-		SELECT id, user_id, content, vector::similarity::cosine(embedding, $query_embedding) AS similarity,
+		SELECT id, user_id, content, %s AS similarity,
 		       metadata, created_at, updated_at
 		FROM vector_memories
 		%s
 		ORDER BY similarity DESC, id
 		LIMIT %d
-	`, t.where(knnCondition("vector_memories", "embedding", "query_embedding", limit)), limit)
+	`, zeroSafeCosine("embedding", "query_embedding"), t.where(knnCondition("vector_memories", "embedding", "query_embedding", limit)), limit)
 
 	result, err := s.query(ctx, query, t.params(map[string]interface{}{
 		"query_embedding": q,
@@ -161,6 +161,16 @@ func (s *SurrealDBStorage) SearchSimilar(ctx context.Context, userID string, que
 		return rows, nil
 	}
 	return s.mergePieceHits(ctx, t, rows, hits, limit)
+}
+
+// zeroSafeCosine renders the cosine similarity of field to $param, 0 when the
+// field is a zero vector. Both engines give a zero vector a NONE or NaN
+// cosine that sorts above every real score and passes every `>` floor; a
+// zero vector is stored for a memory, event or chunk without text (reembed,
+// or an empty embedding padded by normalizeEmbedding) and must rank as
+// unrelated, not first.
+func zeroSafeCosine(field, param string) string {
+	return fmt.Sprintf("(IF vector::magnitude(%[1]s) > 0 THEN vector::similarity::cosine(%[1]s, $%[2]s) ELSE 0.0 END)", field, param)
 }
 
 // pieceHit is the best piece of one memory.

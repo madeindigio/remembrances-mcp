@@ -618,12 +618,12 @@ func (s *SurrealDBStorage) SearchKBDocuments(ctx context.Context, q KBSearchQuer
 	query := fmt.Sprintf(`
 		SELECT scope, file_path, source_file, chunk_index, content, title, status, valid_until,
 		       doc_created_at, doc_updated_at, created_at, updated_at,
-		       vector::similarity::cosine(embedding, $query_embedding) AS similarity
+		       %s AS similarity
 		FROM knowledge_base
 		%s
 		ORDER BY similarity DESC
 		LIMIT %d
-	`, t.where(append([]string{kbKNNCondition(fetch)}, conds...)...), fetch)
+	`, zeroSafeCosine("embedding", "query_embedding"), t.where(append([]string{kbKNNCondition(fetch)}, conds...)...), fetch)
 	rows, err := s.kbRows(ctx, query, t.params(own))
 	if err != nil {
 		return nil, kbErr("search", err)
