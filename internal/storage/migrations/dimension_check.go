@@ -37,6 +37,7 @@ var RequiredVectorFields = map[string]bool{
 	"vector_memories": true,
 	"knowledge_base":  true,
 	"events":          true,
+	VectorPiecesTable: true,
 }
 
 var (

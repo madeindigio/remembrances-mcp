@@ -3,7 +3,7 @@ package migrations
 import "fmt"
 
 // TargetVersion is the schema version a current binary migrates to.
-const TargetVersion = 17
+const TargetVersion = 18
 
 // MemoryTables lists every table that carries the v13 tenant, scope, principal
 // and validity columns. The code_* family is included for uniformity: a table
@@ -27,17 +27,20 @@ var MemoryTables = []string{
 // VectorIndexes maps each table carrying an embedding to the HNSW index name
 // v13 defines on it. It is the single list the schema, the tests and the
 // migration all read, so an index cannot be added in one place and forgotten in
-// another.
+// another. Since is the schema version that adds the table's index when it
+// is later than v13, which rebuilt every index that existed then.
 var VectorIndexes = []struct {
 	Table string
 	Index string
 	Field string
+	Since int
 }{
 	{Table: "vector_memories", Index: "idx_vector_embedding", Field: "embedding"},
 	{Table: "knowledge_base", Index: "idx_kb_embedding", Field: "embedding"},
 	{Table: "events", Index: "idx_events_embedding", Field: "embedding"},
 	{Table: "code_symbols", Index: "idx_code_symbol_embedding", Field: "embedding"},
 	{Table: "code_chunks", Index: "idx_code_chunk_embedding", Field: "embedding"},
+	{Table: VectorPiecesTable, Index: "idx_vpiece_embedding", Field: "embedding", Since: MemoryPiecesVersion},
 }
 
 // HNSW tuning defaults. SurrealDB 3.x computes M0 and LM itself and they are not
@@ -140,6 +143,8 @@ func Statements(version, dim int) []SchemaElement {
 		return v16Statements()
 	case 17:
 		return v17Statements()
+	case 18:
+		return v18Statements(dim)
 	default:
 		return nil
 	}

@@ -273,6 +273,10 @@ func v13VectorIndexes(dim int) []SchemaElement {
 		{Type: "index", Statement: `REMOVE INDEX IF EXISTS idx_embedding ON vector_memories;`, OnTable: "vector_memories"},
 	}
 	for _, vi := range VectorIndexes {
+		if vi.Since > 13 {
+			// Added by a later version, on a table v13 does not know.
+			continue
+		}
 		out = append(out,
 			SchemaElement{Type: "index", Statement: fmt.Sprintf(`REMOVE INDEX IF EXISTS %s ON %s;`, vi.Index, vi.Table), OnTable: vi.Table},
 			SchemaElement{Type: "index", Statement: hnswIndex(vi.Index, vi.Table, vi.Field, dim, true), OnTable: vi.Table},
