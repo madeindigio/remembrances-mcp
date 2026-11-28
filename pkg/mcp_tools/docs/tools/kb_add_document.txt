@@ -51,8 +51,9 @@ EXAMPLE
 
 RETURNS
 -------
-file_path, origin, status, tags, title, chunks, links (total, resolved,
-unresolved) and warnings (dropped front matter values, invalid YAML).
+message, file_path, origin, status, tags, title, chunks, links (total,
+resolved, unresolved, ambiguous) and warnings (dropped front matter values,
+invalid YAML, virtual fallbacks).
 
 RELATED TOOLS
 -------------

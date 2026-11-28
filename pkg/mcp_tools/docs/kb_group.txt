@@ -75,8 +75,9 @@ ORIGINS
 - The KB directory belongs to the service scope (the watcher indexes it as the
   service principal). Callers whose write scope differs never touch the
   files: add stores virtual, get does not read files, delete does not remove
-  them, metadata updates leave them as they are. In single-scope and team
-  mode every caller is in the service scope.
+  them, metadata updates leave them as they are. In single-user mode every
+  caller is in the service scope; in team mode every team member is, while
+  stdio calls (local principal) are not.
 
 TEAM MODE
 ---------

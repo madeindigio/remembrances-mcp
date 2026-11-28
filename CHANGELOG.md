@@ -20,8 +20,14 @@
     `database`, `file_removed`) instead of a plain sentence
   - `kb_add_document("notes/x")` now stores the document as `notes/x.md`, the
     same key the watcher uses for the file it writes, instead of indexing it
-    twice. The older key is still found by reads and removed on rewrite or
-    delete
+    twice. `.md` is appended unless the path already ends in `.md`,
+    `.markdown` or `.mdx` (`notes/v1.2` is `notes/v1.2.md`, `data.txt` is
+    `data.txt.md`); `.markdown` and `.mdx` paths are stored as virtual
+    documents, since the watcher indexes `.md` files only. The older key is
+    still found by reads and removed on rewrite or delete
+  - a failed storage call is reported to the caller as the failed step and a
+    fixed code (`storage error (code=kb_search_failed)`), no longer with the
+    database error text
   - KB search uses SurrealDB's exact cosine operator (`<|k,COSINE|>`) instead
     of the HNSW index, so that tag, path, date and status filters return
     complete results. Its cost is linear in the number of chunks of the
@@ -51,12 +57,23 @@
     `outdated_by`, `outdated_at` and `outdated_reason`
   - virtual documents: `kb_add_document(..., virtual: true)` stores a document
     in the database only, without a file
+  - the `tags` argument of `kb_add_document` is written into the file's front
+    matter, so the file and the database agree
+  - grouped search ranks up to 500 candidate chunks, so one long document no
+    longer pushes the others out of the `limit` results
+  - backlinks and related lists count only links that resolve to the
+    document, not links whose slug merely matches its file name
 * **kb:** Four new tools
   - `kb_list_documents`: list by tags, path and dates without content, newest
     first
   - `kb_update_document_metadata`: change tags, aliases, title, status,
     `superseded_by`, `valid_until` or `review_by` without re-embedding; for a
-    file-backed document the file's front matter is rewritten too
+    file-backed document only the front matter keys it changes are rewritten
+    (other keys, unparseable values, comments and key order kept) and the new
+    file hash is stored, so the watcher does not re-embed the file. A failed
+    file write rolls the change back and the call fails. A `reason` without a
+    status change (no `status`, or the status the document already has) is
+    refused
   - `kb_mark_outdated`: mark a document outdated, or superseded by a newer one
   - `kb_related_documents`: neighbours scored by links (1.0), backlinks (0.9)
     and shared tags (0.3), or, without a path, the wanted link targets
@@ -71,9 +88,21 @@
     start, which gives them their metadata
   - a file with front matter but an empty body is stored as a document without
     chunks, so its metadata, tags and links stay queryable
+  - remove and rename events are debounced, so editors that save by renaming
+    a temporary file no longer delete the document; emptying a file deletes
+    its document
+  - a document recreated after a delete keeps its creation date and
+    `created_by`, and a file replacing a virtual document keeps that
+    document's creation date and tool metadata
 * **kb:** In team mode tags and metadata are shared, any member can mark a
   document outdated (the audit fields record who), and links, backlinks and
   related lists only resolve inside the caller's scopes
+  - writes stay in the caller's write scope; updates and deletes act on the
+    scope of the document they picked
+  - the tools touch the KB files only for callers in the service principal's
+    org and write scope (always in single-user and team mode); other callers,
+    such as stdio calls of a team-mode server, get virtual documents,
+    database-only metadata updates and deletes that keep the file
 
 ### Migrations
 

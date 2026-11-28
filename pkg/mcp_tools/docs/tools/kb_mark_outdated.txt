@@ -16,7 +16,8 @@ ARGUMENTS
 ---------
 file_path: string (required)
 superseded_by: string (optional)   path or slug of the newer document
-reason: string (optional)
+reason: string (optional)          refused when the document already has the
+                                   resulting status
 
 EXAMPLE
 -------

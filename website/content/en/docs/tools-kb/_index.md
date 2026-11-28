@@ -17,7 +17,8 @@ Documents come from two places:
   `GOMEM_KNOWLEDGE_BASE`). A watcher keeps them in sync with the database.
 - **Tools**: `kb_add_document` stores a document, and also writes it as a file
   when a KB directory is configured, unless you ask for a virtual
-  (database-only) document.
+  (database-only) document. The files belong to the server's service scope:
+  see [Who may touch the files](#who-may-touch-the-files).
 
 ## Tools at a glance
 
@@ -36,6 +37,11 @@ Every answer is in TOON, a compact, structured text format. Dates in answers
 are RFC 3339 in UTC. Detailed help for each tool is built in:
 `how_to_use("kb")` or `how_to_use("kb_search_documents")`.
 
+A failed storage call is reported as the step that failed and a fixed code,
+for example `failed to search documents: storage error (code=kb_search_failed)`;
+the underlying database error is not passed on, since it can carry record or
+scope ids. The server log carries the same code.
+
 ## Tools
 
 ### kb_add_document
@@ -47,7 +53,7 @@ the document in place and keeps its creation date.
 |---|---|---|---|
 | `file_path` | string | required | Path relative to the KB root, for example `guides/auth.md` or `guides/auth`. See [Paths](#paths-and-the-watcher) |
 | `content` | string | required | Full markdown text, at most 500 KB, optionally starting with [front matter](#front-matter) |
-| `tags` | array of strings | front matter tags | When given, replaces the front matter tags |
+| `tags` | array of strings | front matter tags | When given, replaces the front matter tags, in the written file too |
 | `metadata` | object | | Caller metadata stored with the document. `source`, `tool`, `total_size`, `chunk_size` and `chunk_overlap` are set by the tool |
 | `virtual` | boolean | `false` | Store in the database only, without writing a file |
 
@@ -63,25 +69,32 @@ The answer carries `message`, `file_path` (canonical), `origin` (`file` or
 `virtual`), `status`, `tags`, `title`, `chunks`, `links` (`total`, `resolved`,
 `unresolved`, and `ambiguous` when some link matches several documents) and
 `warnings` (front matter values that were dropped, invalid YAML, a path stored
-as virtual).
+as virtual and why).
+
+The file is written as `content` was given, except for the `tags` argument:
+when it is given, the `tags` key of the file's front matter is set to the
+normalised tags (or removed for `[]`), and every other key, comment and the key
+order are kept. The file and the database therefore agree, and a later edit of
+the file by hand keeps the tags.
+
+The document is stored as virtual (database only) instead of as a file when
+`virtual` is `true`, when no KB directory is configured, when the path ends in
+`.markdown` or `.mdx` (the watcher indexes `.md` files only), and when the
+caller is outside the service scope the KB directory belongs to (see
+[Who may touch the files](#who-may-touch-the-files)). The last two add a
+warning.
 
 Only the body is embedded, not the front matter. When the document has a title,
 each chunk is embedded with the title in front of it, so short chunks keep
 their topic.
 
-{{% alert title="Tags given as an argument and the file" color="info" %}}
-The file is written exactly as `content` was given: the `tags` argument is
-stored in the database, not written into the file's front matter. If the file
-is later edited by hand, the watcher re-indexes it from its own front matter.
-To make tags durable for a file-backed document, put them in the front matter,
-or set them with `kb_update_document_metadata`, which rewrites the front
-matter.
-{{% /alert %}}
-
 ### kb_search_documents
 
 Embeds the query and returns the best matching documents: one result per
-document (its best chunk) unless `group_by_document` is `false`.
+document (its best chunk) unless `group_by_document` is `false`. A grouped
+search ranks up to 500 candidate chunks before grouping them, so one long
+document with many matching chunks does not crowd the others out: the answer
+holds up to `limit` different documents.
 
 | Argument | Type | Default | Notes |
 |---|---|---|---|
@@ -149,7 +162,8 @@ outdated documents is a search default, not an access rule.
 Fallbacks: a document stored before v17 returns its first chunk with
 `legacy: true` and a note; re-add it or let the watcher re-index it to get the
 full document. A file present in the KB directory but not indexed yet is
-returned raw with `source: filesystem`.
+returned raw with `source: filesystem`, but only to a caller in the service
+scope the directory belongs to; other callers never read the files.
 
 ### kb_list_documents
 
@@ -191,7 +205,7 @@ you give change; at least one is required.
 | `superseded_by` | string | Path or slug of the newer document; `""` clears it |
 | `valid_until` | string | RFC 3339 or `YYYY-MM-DD`; `""` clears it |
 | `review_by` | string | RFC 3339 or `YYYY-MM-DD`; `""` clears it |
-| `reason` | string | Recorded with a status change; refused without `status` |
+| `reason` | string | Recorded with a status change; refused without one (no `status`, or the status the document already has) |
 
 ```json
 {
@@ -201,14 +215,23 @@ you give change; at least one is required.
 }
 ```
 
-For a file-backed document the file's front matter is rewritten as well (the
-body and unknown keys are kept), so the watcher does not revert the change. The
-answer carries `message`, `document` (the metadata, without content),
-`file_updated` and `warnings`.
+For a file-backed document the file is updated as well, so the watcher does
+not revert the change. Only the front matter keys of the fields you give are
+set or removed; every other key (including values the parser could not read),
+the comments, the key order and the body stay as written. The tool stores the
+new file's content hash with the metadata change, so the watcher event that
+follows the write finds the file unchanged: nothing is re-embedded,
+`doc_updated_at` does not move and `updated_by` stays the caller.
 
-The tool call itself does not re-embed. A rewritten file is a changed file,
-though, so the watcher re-indexes it once; that also moves `doc_updated_at` to
-the file's modification time unless the front matter sets `updated`.
+If the file cannot be written, the metadata change is rolled back and the call
+fails, so the database never says something the file does not. The file is left
+as it is, and the change is stored in the database only (`file_updated: false`,
+with a warning), when the caller is outside the service scope the KB directory
+belongs to (see [Who may touch the files](#who-may-touch-the-files)) or the
+file cannot be read.
+
+The answer carries `message`, `document` (the metadata, without content),
+`file_updated` and `warnings`.
 
 ### kb_mark_outdated
 
@@ -218,7 +241,7 @@ Short form for obsolescence.
 |---|---|---|
 | `file_path` | string | required |
 | `superseded_by` | string | Path or slug of the newer document. Sets status `superseded` instead of `outdated` |
-| `reason` | string | Why |
+| `reason` | string | Why. Refused when the document already has the resulting status |
 
 ```json
 {
@@ -265,7 +288,12 @@ for the scoring.
 
 Removes the document and its chunks, also those stored under the pre-v17 key
 without `.md`. The file under the KB directory is removed when the document is
-file-backed; virtual documents have no file. The answer carries `message`,
+file-backed and the caller is in the service scope the directory belongs to;
+for any other caller the file is kept, with a warning (see
+[Who may touch the files](#who-may-touch-the-files)). Virtual documents have
+no file. The delete acts on one scope, the one of the document
+`kb_get_document` would return; a copy of the same path in another readable
+scope stays and is reached by a second call. The answer carries `message`,
 `file_path`, `database` (rows deleted), `file_removed` and `warnings`. An
 unknown path answers with `did_you_mean` suggestions.
 
@@ -331,8 +359,8 @@ midnight UTC of that day. Unquoted YAML dates work.
 Tags come from the front matter, or from the `tags` argument of
 `kb_add_document`, which replaces them when given.
 
-**Normalisation** happens on write and on every filter: trim, drop a leading
-`#`, lowercase, turn inner whitespace into `-`, clean the `/` separators (no
+**Normalisation** happens on write and on every filter: trim, drop leading
+`#` characters, lowercase, turn inner whitespace into `-`, clean the `/` separators (no
 empty segments, no leading or trailing `/`, spaces around `/` dropped), drop
 empties and duplicates, keep the first-seen order.
 
@@ -387,6 +415,12 @@ The first level with a match wins. When several documents match at that level
 path, or add an alias, to disambiguate. Links resolve to outdated documents
 too; their status is visible on the target.
 
+**Backlinks** of a document are the links that resolve to it under these rules
+(or are ambiguous with it among the candidates), not every link whose slug
+happens to match its file name: when `[[readme]]` resolves to `readme.md`, it
+is not a backlink of `b/readme.md`. `kb_related_documents` counts links and
+backlinks the same way.
+
 **Wanted documents** are targets no visible document answers to.
 `kb_related_documents` without `file_path` lists them, most linked first, so
 an agent can see which pages the knowledge base is missing. Ambiguous targets
@@ -409,7 +443,7 @@ Every document has two dates:
 
 | Field | Source, in order |
 |---|---|
-| `doc_created_at` | front matter `created` / `created_at` / `date`; else the value already stored for the document (re-adding keeps it); else the file's modification time (watcher) or the time of the write (tool) |
+| `doc_created_at` | front matter `created` / `created_at` / `date`; else the value already stored for the path (re-adding keeps it, a file replacing a virtual document keeps it, and a document recreated after a delete keeps the date of the deleted one); else the file's modification time (watcher) or the time of the write (tool) |
 | `doc_updated_at` | front matter `updated` / `updated_at`; else the file's modification time (watcher) or the time of the write (tool) |
 
 **`since` and `until`** filter on `doc_updated_at`, inclusive. A date-only
@@ -459,7 +493,9 @@ passed.
   dates.
 - **Audit.** Every status change records `outdated_by` (who), `outdated_at`
   (when) and `outdated_reason` (the `reason` argument). An unchanged status
-  keeps the previous audit. `updated_by` records the last writer of any kind.
+  keeps the previous audit. `updated_by` records the last writer of any kind;
+  `created_by` is kept like `doc_created_at`, also when a document is
+  recreated after a delete.
 
 A date-only `valid_until` or `review_by` takes effect at midnight UTC of that
 day.
@@ -471,8 +507,10 @@ day.
 Every document has one key, its path relative to the KB root:
 
 - `/`-separated (`\` is converted), cleaned (`a/./b` is `a/b`), case kept;
-- `.md` appended when the last segment has no extension: `guides/auth` and
-  `guides/auth.md` are the same document;
+- `.md` appended unless the last segment already ends in `.md`, `.markdown` or
+  `.mdx` (any case): `guides/auth` and `guides/auth.md` are the same document,
+  `notes/v1.2` is `notes/v1.2.md` and `data.txt` is `data.txt.md`, the file
+  name the tools have always written;
 - absolute paths, drive letters, empty paths and paths that escape the root
   with `..` are refused.
 
@@ -485,25 +523,46 @@ re-adding or deleting the document removes it.
 
 | | `origin: file` | `origin: virtual` |
 |---|---|---|
-| Created by | a `.md` file in the KB directory, or `kb_add_document` with a KB directory configured | `kb_add_document` with `virtual: true`, or with no KB directory configured |
+| Created by | a `.md` file in the KB directory, or `kb_add_document` with a KB directory configured | `kb_add_document` with `virtual: true`, with no KB directory configured, for a `.markdown` or `.mdx` path, or for a caller outside the service scope |
 | Stored | database and file | database only |
-| Metadata updates | also rewrite the file's front matter | database only |
-| Deleted when | the file is deleted, or `kb_delete_document` | `kb_delete_document` only |
+| Metadata updates | also rewrite the changed keys of the file's front matter | database only |
+| Deleted when | the file is deleted or emptied, or `kb_delete_document` | `kb_delete_document` only |
 
-A path with an extension other than `.md` (`notes/x.txt`) is stored as a
-virtual document with a warning: the watcher only indexes `.md` files. If a
-`.md` file later appears at the path of a virtual document, the watcher indexes
-the file and the document becomes file-backed.
+A `.markdown` or `.mdx` path keeps its extension and is stored as a virtual
+document with a warning: the watcher only indexes `.md` files. If a `.md` file
+later appears at the path of a virtual document, the watcher indexes the file
+and the document becomes file-backed; it keeps the virtual document's creation
+date and the `metadata` given to `kb_add_document`, and takes its tags, status
+and other front matter from the file.
+
+### Who may touch the files
+
+The files under the KB directory belong to the server's service scope: the
+watcher indexes them as the service principal. A tool touches the filesystem
+only when the caller is in the same org and write scope as the service
+principal. In single-user mode, and for the members of a
+[team](../team-mode/), every caller is; stdio calls of a team-mode server run
+as the local single-user memory and are not.
+
+For any other caller:
+
+- `kb_add_document` stores a virtual document, with a warning;
+- `kb_get_document` never falls back to reading a file;
+- `kb_delete_document` deletes the document but keeps the file, with a warning;
+- `kb_update_document_metadata` and `kb_mark_outdated` update the database only
+  (`file_updated: false`, with a warning).
 
 ### What the watcher does
 
 - **Indexes** every `.md` file under the KB directory at startup and on every
-  change. Files over 500 KB, and empty or whitespace-only files, are skipped.
+  change. Files over 500 KB are skipped. Events are debounced: a file is
+  settled once it has seen no event for a short quiet window (300 ms).
 - **Skips unchanged files** by content hash: a file whose stored hash matches
   is not re-embedded. That makes re-processing a file a tool has just written
-  a no-op.
+  (a new document, or a metadata update) a no-op.
 - **Keeps tool metadata**: the `metadata` given to `kb_add_document` survives a
-  re-index of the file.
+  re-index of the file, and so do the stored creation date and author (at
+  startup too).
 - **Re-indexes legacy documents**: a file whose document was stored before v17
   (chunk rows, no document row) is re-indexed at the next start, which gives
   it its front matter, tags, links and dates.
@@ -512,7 +571,15 @@ the file and the document becomes file-backed.
   virtual documents, and it is skipped altogether when the KB directory is
   missing, unreadable or holds no `.md` file, so an unmounted or emptied disk
   does not wipe the knowledge base.
-- **Deletes** the document when its file is deleted while the server runs.
+- **Deletes** the document when its file is deleted or renamed away while the
+  server runs, after the same quiet window, and only if the file is still
+  missing then. Editors that save by writing a temporary file and renaming it
+  over the original therefore do not delete the document; and if a document is
+  recreated at the same path after a delete, it keeps the creation date and
+  `created_by` of the deleted one.
+- **Deletes** the document of a file that is emptied (empty or whitespace
+  only). An empty new file is not indexed; editors that create a file empty and
+  write it right after are covered by the quiet window.
 
 ### Legacy documents
 
@@ -542,8 +609,19 @@ In [team mode](../team-mode/) the knowledge base is shared by the team:
   of the caller's scopes: a link never reveals a document the caller cannot
   read, and a target outside them is reported as wanted;
 - files under the server's KB directory are indexed by the watcher as the
-  team's service principal, so every member sees them. stdio calls run as the
-  local single-user memory and do not see the team documents.
+  team's service principal, so every member sees them, and every member's
+  tool calls read and write those files. stdio calls run as the local
+  single-user memory: they do not see the team documents, and their own
+  documents are virtual (see [Who may touch the files](#who-may-touch-the-files)).
+
+Writes follow the same scope rules as the rest of the memory.
+`kb_add_document` writes in the caller's write scope: it replaces only that
+scope's copy of the path, and a copy in another readable scope stays (the new
+one shadows it for this caller). `kb_update_document_metadata`,
+`kb_mark_outdated` and `kb_delete_document` act on the document
+`kb_get_document` returns (the write scope's copy first, else the copy of a
+readable scope) and on that scope only: a caller may update or delete any
+document of a scope it can read.
 
 ## Recommended prompts
 

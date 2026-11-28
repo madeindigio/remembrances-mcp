@@ -19,7 +19,9 @@ Los documentos llegan por dos vías:
   sincronizados con la base de datos.
 - **Herramientas**: `kb_add_document` guarda un documento y, si hay un
   directorio KB configurado, también lo escribe como fichero, salvo que pidas
-  un documento virtual (solo en base de datos).
+  un documento virtual (solo en base de datos). Los ficheros pertenecen al
+  ámbito de servicio del servidor: ver
+  [Quién puede tocar los ficheros](#quién-puede-tocar-los-ficheros).
 
 ## Resumen de herramientas
 
@@ -38,6 +40,12 @@ Todas las respuestas van en TOON, un formato de texto estructurado y compacto.
 Las fechas de las respuestas son RFC 3339 en UTC. Cada herramienta tiene ayuda
 detallada integrada: `how_to_use("kb")` o `how_to_use("kb_search_documents")`.
 
+Una llamada al almacenamiento que falla se informa con el paso que ha fallado y
+un código fijo, por ejemplo
+`failed to search documents: storage error (code=kb_search_failed)`; el error
+de la base de datos no se transmite, porque puede llevar ids de registros o de
+ámbitos. El log del servidor lleva el mismo código.
+
 ## Herramientas
 
 ### kb_add_document
@@ -49,7 +57,7 @@ sustituye el documento en su sitio y conserva su fecha de creación.
 |---|---|---|---|
 | `file_path` | string | obligatorio | Ruta relativa a la raíz de la KB, por ejemplo `guides/auth.md` o `guides/auth`. Ver [Rutas](#rutas-y-el-watcher) |
 | `content` | string | obligatorio | Texto markdown completo, 500 KB como máximo, que puede empezar por un [front matter](#front-matter) |
-| `tags` | array de strings | etiquetas del front matter | Si se indica, sustituye a las etiquetas del front matter |
+| `tags` | array de strings | etiquetas del front matter | Si se indica, sustituye a las etiquetas del front matter, también en el fichero escrito |
 | `metadata` | objeto | | Metadatos del llamante guardados con el documento. `source`, `tool`, `total_size`, `chunk_size` y `chunk_overlap` los fija la herramienta |
 | `virtual` | boolean | `false` | Guardar solo en base de datos, sin escribir fichero |
 
@@ -65,26 +73,35 @@ La respuesta incluye `message`, `file_path` (canónica), `origin` (`file` o
 `virtual`), `status`, `tags`, `title`, `chunks`, `links` (`total`, `resolved`,
 `unresolved`, y `ambiguous` cuando algún enlace coincide con varios documentos)
 y `warnings` (valores del front matter descartados, YAML no válido, una ruta
-guardada como virtual).
+guardada como virtual y el motivo).
+
+El fichero se escribe tal como llega `content`, salvo por el argumento `tags`:
+si se indica, la clave `tags` del front matter del fichero pasa a tener las
+etiquetas normalizadas (o se elimina con `[]`), y el resto de claves, los
+comentarios y el orden de las claves se conservan. Así el fichero y la base de
+datos coinciden, y una edición posterior del fichero a mano conserva las
+etiquetas.
+
+El documento se guarda como virtual (solo en base de datos) en lugar de como
+fichero cuando `virtual` es `true`, cuando no hay directorio KB configurado,
+cuando la ruta termina en `.markdown` o `.mdx` (el watcher solo indexa
+ficheros `.md`) y cuando quien llama está fuera del ámbito de servicio al que
+pertenece el directorio KB (ver
+[Quién puede tocar los ficheros](#quién-puede-tocar-los-ficheros)). Los dos
+últimos casos añaden un aviso.
 
 Solo se generan embeddings del cuerpo, no del front matter. Si el documento
 tiene título, cada fragmento se embebe con el título delante, para que los
 fragmentos cortos no pierdan el tema.
 
-{{% alert title="Etiquetas pasadas como argumento y el fichero" color="info" %}}
-El fichero se escribe exactamente como llega `content`: el argumento `tags` se
-guarda en la base de datos, no en el front matter del fichero. Si después se
-edita el fichero a mano, el watcher lo reindexa a partir de su propio front
-matter. Para que las etiquetas de un documento con fichero sean duraderas,
-ponlas en el front matter o fíjalas con `kb_update_document_metadata`, que
-reescribe el front matter.
-{{% /alert %}}
-
 ### kb_search_documents
 
 Genera el embedding de la consulta y devuelve los documentos que mejor
 encajan: un resultado por documento (su mejor fragmento), salvo que
-`group_by_document` sea `false`.
+`group_by_document` sea `false`. Una búsqueda agrupada ordena hasta 500
+fragmentos candidatos antes de agruparlos, así que un documento largo con
+muchos fragmentos coincidentes no desplaza a los demás: la respuesta trae
+hasta `limit` documentos distintos.
 
 | Argumento | Tipo | Por defecto | Notas |
 |---|---|---|---|
@@ -155,7 +172,8 @@ Alternativas: un documento guardado antes de v17 devuelve su primer fragmento
 con `legacy: true` y una nota; vuelve a añadirlo o deja que el watcher lo
 reindexe para obtener el documento completo. Un fichero que está en el
 directorio KB pero aún no se ha indexado se devuelve tal cual con
-`source: filesystem`.
+`source: filesystem`, pero solo a quien llama desde el ámbito de servicio al
+que pertenece el directorio; los demás nunca leen los ficheros.
 
 ### kb_list_documents
 
@@ -198,7 +216,7 @@ cambian los campos que indiques; hace falta al menos uno.
 | `superseded_by` | string | Ruta o slug del documento nuevo; `""` lo borra |
 | `valid_until` | string | RFC 3339 o `YYYY-MM-DD`; `""` lo borra |
 | `review_by` | string | RFC 3339 o `YYYY-MM-DD`; `""` lo borra |
-| `reason` | string | Se registra con un cambio de estado; se rechaza sin `status` |
+| `reason` | string | Se registra con un cambio de estado; se rechaza si no lo hay (sin `status`, o con el estado que ya tiene el documento) |
 
 ```json
 {
@@ -208,15 +226,26 @@ cambian los campos que indiques; hace falta al menos uno.
 }
 ```
 
-En un documento con fichero también se reescribe el front matter del fichero
-(el cuerpo y las claves desconocidas se conservan), para que el watcher no
-deshaga el cambio. La respuesta incluye `message`, `document` (los metadatos,
-sin contenido), `file_updated` y `warnings`.
+En un documento con fichero también se actualiza el fichero, para que el
+watcher no deshaga el cambio. Solo se fijan o eliminan las claves del front
+matter de los campos que indiques; el resto de claves (incluidos los valores
+que el parser no pudo leer), los comentarios, el orden de las claves y el
+cuerpo quedan como estaban. La herramienta guarda el hash del contenido del
+fichero nuevo junto con el cambio de metadatos, así que el evento del watcher
+que sigue a la escritura encuentra el fichero sin cambios: no se regeneran
+embeddings, `doc_updated_at` no se mueve y `updated_by` sigue siendo quien
+llamó.
 
-La llamada en sí no genera embeddings. Pero un fichero reescrito es un fichero
-modificado, así que el watcher lo reindexa una vez; eso también lleva
-`doc_updated_at` a la fecha de modificación del fichero, salvo que el front
-matter fije `updated`.
+Si el fichero no se puede escribir, el cambio de metadatos se deshace y la
+llamada falla, de modo que la base de datos nunca dice algo que el fichero no
+dice. El fichero se deja como está, y el cambio se guarda solo en la base de
+datos (`file_updated: false`, con un aviso), cuando quien llama está fuera del
+ámbito de servicio al que pertenece el directorio KB (ver
+[Quién puede tocar los ficheros](#quién-puede-tocar-los-ficheros)) o cuando el
+fichero no se puede leer.
+
+La respuesta incluye `message`, `document` (los metadatos, sin contenido),
+`file_updated` y `warnings`.
 
 ### kb_mark_outdated
 
@@ -226,7 +255,7 @@ La forma corta para la obsolescencia.
 |---|---|---|
 | `file_path` | string | obligatorio |
 | `superseded_by` | string | Ruta o slug del documento nuevo. Pone el estado `superseded` en lugar de `outdated` |
-| `reason` | string | El motivo |
+| `reason` | string | El motivo. Se rechaza si el documento ya tiene el estado resultante |
 
 ```json
 {
@@ -273,8 +302,14 @@ puntuación se explica en [Enlaces wiki](#enlaces-wiki).
 
 Elimina el documento y sus fragmentos, también los guardados con la clave
 anterior a v17, sin `.md`. El fichero del directorio KB se borra cuando el
-documento está respaldado por fichero; los documentos virtuales no tienen
-fichero. La respuesta incluye `message`, `file_path`, `database` (filas
+documento está respaldado por fichero y quien llama está en el ámbito de
+servicio al que pertenece el directorio; para cualquier otro, el fichero se
+conserva, con un aviso (ver
+[Quién puede tocar los ficheros](#quién-puede-tocar-los-ficheros)). Los
+documentos virtuales no tienen fichero. El borrado actúa sobre un solo ámbito,
+el del documento que devolvería `kb_get_document`; una copia de la misma ruta
+en otro ámbito legible se queda y la alcanza una segunda llamada. La respuesta
+incluye `message`, `file_path`, `database` (filas
 borradas), `file_removed` y `warnings`. Una ruta desconocida responde con
 sugerencias `did_you_mean`.
 
@@ -340,8 +375,8 @@ la medianoche UTC de ese día. Las fechas YAML sin comillas funcionan.
 Las etiquetas salen del front matter o del argumento `tags` de
 `kb_add_document`, que las sustituye cuando se indica.
 
-**Normalización**, al escribir y en cada filtro: se recortan espacios, se quita
-un `#` inicial, se pasan a minúsculas, los espacios interiores se convierten en
+**Normalización**, al escribir y en cada filtro: se recortan espacios, se quitan
+los `#` iniciales, se pasan a minúsculas, los espacios interiores se convierten en
 `-`, se limpian los separadores `/` (sin segmentos vacíos, sin `/` al principio
 ni al final, sin espacios alrededor de `/`), se descartan vacías y duplicadas y
 se conserva el orden de aparición.
@@ -398,6 +433,13 @@ campo `ambiguous` lista las rutas candidatas. Para deshacer la ambigüedad,
 escribe la ruta o añade un alias. Los enlaces también se resuelven a documentos
 obsoletos; su estado se ve en el destino.
 
+**Los backlinks** de un documento son los enlaces que se resuelven a él con
+estas reglas (o que son ambiguos y lo incluyen entre los candidatos), no
+cualquier enlace cuyo slug coincida por casualidad con su nombre de fichero:
+si `[[readme]]` se resuelve a `readme.md`, no es un backlink de
+`b/readme.md`. `kb_related_documents` cuenta enlaces y backlinks de la misma
+forma.
+
 **Documentos que faltan** (wanted) son destinos a los que no responde ningún
 documento visible. `kb_related_documents` sin `file_path` los lista, de más a
 menos enlazado, para que un agente vea qué páginas le faltan a la base de
@@ -423,7 +465,7 @@ Cada documento tiene dos fechas:
 
 | Campo | Origen, por orden |
 |---|---|
-| `doc_created_at` | front matter `created` / `created_at` / `date`; si no, el valor ya guardado para el documento (volver a añadirlo lo conserva); si no, la fecha de modificación del fichero (watcher) o el momento de la escritura (herramienta) |
+| `doc_created_at` | front matter `created` / `created_at` / `date`; si no, el valor ya guardado para la ruta (volver a añadirlo lo conserva, un fichero que sustituye a un documento virtual lo conserva, y un documento recreado tras un borrado conserva la fecha del borrado); si no, la fecha de modificación del fichero (watcher) o el momento de la escritura (herramienta) |
 | `doc_updated_at` | front matter `updated` / `updated_at`; si no, la fecha de modificación del fichero (watcher) o el momento de la escritura (herramienta) |
 
 **`since` y `until`** filtran por `doc_updated_at`, ambos incluidos. Un `since`
@@ -474,7 +516,9 @@ pasado su `valid_until`.
 - **Auditoría.** Cada cambio de estado registra `outdated_by` (quién),
   `outdated_at` (cuándo) y `outdated_reason` (el argumento `reason`). Si el
   estado no cambia, se conserva la auditoría anterior. `updated_by` registra a
-  quien hizo la última escritura de cualquier tipo.
+  quien hizo la última escritura de cualquier tipo; `created_by` se conserva
+  igual que `doc_created_at`, también cuando un documento se recrea tras un
+  borrado.
 
 Un `valid_until` o `review_by` con solo fecha surte efecto a medianoche UTC de
 ese día.
@@ -487,8 +531,11 @@ Cada documento tiene una clave, su ruta relativa a la raíz de la KB:
 
 - separada por `/` (`\` se convierte), limpia (`a/./b` es `a/b`), respetando
   mayúsculas;
-- con `.md` añadido cuando el último segmento no tiene extensión:
-  `guides/auth` y `guides/auth.md` son el mismo documento;
+- con `.md` añadido salvo que el último segmento ya termine en `.md`,
+  `.markdown` o `.mdx` (sin distinguir mayúsculas): `guides/auth` y
+  `guides/auth.md` son el mismo documento, `notes/v1.2` es `notes/v1.2.md` y
+  `data.txt` es `data.txt.md`, el nombre de fichero que las herramientas han
+  escrito siempre;
 - se rechazan las rutas absolutas, las letras de unidad, las rutas vacías y las
   que salen de la raíz con `..`.
 
@@ -501,25 +548,50 @@ prueban la clave antigua, y volver a añadir o borrar el documento la elimina.
 
 | | `origin: file` | `origin: virtual` |
 |---|---|---|
-| Se crea con | un fichero `.md` en el directorio KB, o `kb_add_document` con un directorio KB configurado | `kb_add_document` con `virtual: true`, o sin directorio KB configurado |
+| Se crea con | un fichero `.md` en el directorio KB, o `kb_add_document` con un directorio KB configurado | `kb_add_document` con `virtual: true`, sin directorio KB configurado, con una ruta `.markdown` o `.mdx`, o desde fuera del ámbito de servicio |
 | Se guarda en | base de datos y fichero | solo base de datos |
-| Cambios de metadatos | también reescriben el front matter del fichero | solo base de datos |
-| Se borra cuando | se borra el fichero, o con `kb_delete_document` | solo con `kb_delete_document` |
+| Cambios de metadatos | también reescriben las claves cambiadas del front matter del fichero | solo base de datos |
+| Se borra cuando | se borra o se vacía el fichero, o con `kb_delete_document` | solo con `kb_delete_document` |
 
-Una ruta con una extensión distinta de `.md` (`notes/x.txt`) se guarda como
-documento virtual, con un aviso: el watcher solo indexa ficheros `.md`. Si más
-tarde aparece un fichero `.md` en la ruta de un documento virtual, el watcher
-indexa el fichero y el documento pasa a estar respaldado por fichero.
+Una ruta `.markdown` o `.mdx` conserva su extensión y se guarda como documento
+virtual, con un aviso: el watcher solo indexa ficheros `.md`. Si más tarde
+aparece un fichero `.md` en la ruta de un documento virtual, el watcher indexa
+el fichero y el documento pasa a estar respaldado por fichero; conserva la
+fecha de creación del documento virtual y el `metadata` pasado a
+`kb_add_document`, y toma las etiquetas, el estado y el resto del front matter
+del fichero.
+
+### Quién puede tocar los ficheros
+
+Los ficheros del directorio KB pertenecen al ámbito de servicio del servidor:
+el watcher los indexa como el principal de servicio. Una herramienta toca el
+sistema de ficheros solo cuando quien llama está en la misma org y el mismo
+ámbito de escritura que el principal de servicio. En modo de un solo usuario,
+y para los miembros de un [equipo](../team-mode/), siempre es así; las
+llamadas por stdio de un servidor en modo equipo se ejecutan como la memoria
+local de un solo usuario y no lo están.
+
+Para cualquier otro:
+
+- `kb_add_document` guarda un documento virtual, con un aviso;
+- `kb_get_document` nunca recurre a leer un fichero;
+- `kb_delete_document` borra el documento pero conserva el fichero, con un
+  aviso;
+- `kb_update_document_metadata` y `kb_mark_outdated` actualizan solo la base
+  de datos (`file_updated: false`, con un aviso).
 
 ### Qué hace el watcher
 
 - **Indexa** cada fichero `.md` del directorio KB al arrancar y en cada cambio.
-  Se saltan los ficheros de más de 500 KB y los vacíos o con solo espacios.
+  Se saltan los ficheros de más de 500 KB. Los eventos se agrupan: un fichero
+  se procesa cuando lleva un breve intervalo sin eventos (300 ms).
 - **Salta los ficheros sin cambios** por hash del contenido: si el hash
   guardado coincide, no se regeneran embeddings. Así, volver a procesar un
-  fichero que una herramienta acaba de escribir no hace nada.
+  fichero que una herramienta acaba de escribir (un documento nuevo o un
+  cambio de metadatos) no hace nada.
 - **Conserva los metadatos de las herramientas**: el `metadata` pasado a
-  `kb_add_document` sobrevive a la reindexación del fichero.
+  `kb_add_document` sobrevive a la reindexación del fichero, igual que la
+  fecha de creación y el autor guardados (también al arrancar).
 - **Reindexa los documentos antiguos**: un fichero cuyo documento se guardó
   antes de v17 (filas de fragmentos sin fila de documento) se reindexa en el
   siguiente arranque, lo que le da su front matter, etiquetas, enlaces y
@@ -530,7 +602,16 @@ indexa el fichero y el documento pasa a estar respaldado por fichero.
   cuando el directorio KB no existe, no se puede leer o no contiene ningún
   `.md`, para que un disco sin montar o vaciado no borre la base de
   conocimiento.
-- **Borra** el documento cuando se borra su fichero con el servidor en marcha.
+- **Borra** el documento cuando su fichero se borra o se renombra con el
+  servidor en marcha, tras el mismo intervalo sin eventos, y solo si el
+  fichero sigue sin estar. Por eso los editores que guardan escribiendo un
+  fichero temporal y renombrándolo sobre el original no borran el documento; y
+  si un documento se recrea en la misma ruta tras un borrado, conserva la
+  fecha de creación y el `created_by` del borrado.
+- **Borra** el documento de un fichero que se vacía (vacío o con solo
+  espacios). Un fichero nuevo vacío no se indexa; los editores que crean un
+  fichero vacío y lo escriben justo después quedan cubiertos por el intervalo
+  sin eventos.
 
 ### Documentos antiguos
 
@@ -565,9 +646,20 @@ En [modo equipo](../team-mode/) la base de conocimiento es del equipo:
   un documento que no puede leer, y un destino fuera de ellos aparece como que
   falta;
 - los ficheros del directorio KB del servidor los indexa el watcher como el
-  principal de servicio del equipo, así que todos los miembros los ven. Las
-  llamadas por stdio usan la memoria local de un solo usuario y no ven los
-  documentos del equipo.
+  principal de servicio del equipo, así que todos los miembros los ven, y las
+  herramientas de cualquier miembro leen y escriben esos ficheros. Las
+  llamadas por stdio usan la memoria local de un solo usuario: no ven los
+  documentos del equipo, y sus propios documentos son virtuales (ver
+  [Quién puede tocar los ficheros](#quién-puede-tocar-los-ficheros)).
+
+Las escrituras siguen las mismas reglas de ámbito que el resto de la memoria.
+`kb_add_document` escribe en el ámbito de escritura de quien llama: sustituye
+solo la copia de la ruta en ese ámbito, y una copia en otro ámbito legible se
+queda (la nueva la oculta para quien llama). `kb_update_document_metadata`,
+`kb_mark_outdated` y `kb_delete_document` actúan sobre el documento que
+devuelve `kb_get_document` (primero la copia del ámbito de escritura, si no la
+de un ámbito legible) y solo en ese ámbito: quien llama puede actualizar o
+borrar cualquier documento de un ámbito que puede leer.
 
 ## Prompts recomendados
 
