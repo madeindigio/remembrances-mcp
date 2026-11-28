@@ -101,14 +101,19 @@ func TestNewEmbedderFromConfig(t *testing.T) {
 				return
 			}
 
+			// Every factory embedder embeds full texts.
+			if _, ok := embedder.(*FullTextEmbedder); !ok {
+				t.Errorf("expected FullTextEmbedder wrapper, got %T", embedder)
+			}
+
 			// Verify embedder type
 			switch tt.expectType {
 			case "ollama":
-				if _, ok := embedder.(*OllamaEmbedder); !ok {
+				if _, ok := Unwrap(embedder).(*OllamaEmbedder); !ok {
 					t.Errorf("expected OllamaEmbedder, got %T", embedder)
 				}
 			case "openai":
-				if _, ok := embedder.(*OpenAIEmbedder); !ok {
+				if _, ok := Unwrap(embedder).(*OpenAIEmbedder); !ok {
 					t.Errorf("expected OpenAIEmbedder, got %T", embedder)
 				}
 			}
