@@ -54,7 +54,7 @@ Always use English for all code, comments, and documentation although the user m
 
 ## 🚨 Important Constraints & Warnings
 
-1. **MTREE Dimension**: Embedder.Dimension() must return 768 to match schema indexes
+1. **Embedding dimension**: the schema width comes from the embedder (one probe embed at startup in `cmd/remembrances-mcp/main.go`, or `GOMEM_EMBEDDING_DIMENSION`) via `storage.SetEmbeddingDimension` before `InitializeSchema`. `InitializeSchema` refuses a store whose HNSW widths differ (`ErrEmbeddingDimensionMismatch`, `internal/storage/surrealdb_dimension.go`, read from INFO FOR TABLE by `migrations/dimension_check.go`); never pad/truncate a store into another width. Changing width is the operator-run `remembrances-mcp reembed` (`cmd/remembrances-mcp/reembed.go`, `internal/storage/migrations/reembed.go`), resumable, counts-only output. Nothing may hard-code 768 outside `migrations.DefaultEmbeddingDimension`
 2. **Config Validation**: Either OllamaModel or OpenAIKey required - intentional but blocks local dev without setup
 3. **SurrealDB Syntax**: Some queries use custom parameterization syntax specific to SurrealDB Go client
 4. **Tool Testing**: Mock storage and embedder in tests to avoid external API calls

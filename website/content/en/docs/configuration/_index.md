@@ -147,6 +147,35 @@ And to access a remote SurrealDB 4.x instance (when set, it is used instead of `
 - `gguf-threads`: Number of threads (0 = auto-detect)
 - `gguf-gpu-layers`: GPU layers to offload (0 = CPU only)
 
+### Embedding dimension
+
+The schema's vector width is the width the embedding model produces. At
+startup the server measures it with one probe embed and builds a new
+datastore at that width; a datastore built at another width is refused
+(`embedding-dimension-mismatch`) rather than padded or truncated.
+
+- `embedding-dimension` (`GOMEM_EMBEDDING_DIMENSION`): set the width instead
+  of probing (default `0`, measure). Use it when the embedder may be
+  unreachable at startup; it must match what the model produces. Without it,
+  a failed probe falls back to the width the datastore was built at.
+- A code-specific model must produce the same width as the main model: the
+  datastore holds one width, and different widths are refused at startup.
+
+To switch to a model of another width, stop the server, take a backup
+(`surreal export`) and re-embed the datastore with the new model configured:
+
+```bash
+remembrances-mcp reembed --dry-run   # per-table counts, writes nothing
+remembrances-mcp reembed             # asks for confirmation (--yes to skip)
+```
+
+`reembed` reads the same configuration as the server. It re-embeds
+memories, events and knowledge base chunks from their stored text and
+rebuilds the vector indexes at the new width. Code embeddings are cleared
+and the indexed files marked changed: run `code_index_project` for each
+project afterwards. An interrupted run is resumable; until it finishes the
+server refuses to start (`reembed-incomplete`).
+
 ### Transport
 
 - `mcp-http`: Enable MCP Streamable HTTP transport

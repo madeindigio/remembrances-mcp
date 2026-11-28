@@ -4,6 +4,24 @@
 
 ### Breaking changes
 
+* **storage:** The vector width now comes from the embedding model, and a
+  store built at another width is refused instead of padded or truncated
+  - at startup the server measures the width with one probe embed (main and
+    code embedders; different widths are refused) and builds a new store at
+    that width. `GOMEM_EMBEDDING_DIMENSION` (`--embedding-dimension`,
+    `embedding-dimension:`) sets it instead, for an embedder that may be
+    unreachable at startup. A failed probe falls back to the store's width
+  - a store whose HNSW indexes are at another width, or whose vector tables
+    disagree, stops startup with `embedding-dimension-mismatch`, both widths
+    and the hint `remembrances-mcp reembed`. Before, a model of another width
+    ran against the 768 schema with every vector silently padded or truncated,
+    so searches were meaningless
+  - a vector of the wrong width reaching storage (an override that does not
+    match the model) is still normalised, now logged once with
+    `embedding-width-mismatch` and counted
+  - `migrate`, `repair-v13` and `team` default `--embedding-dimension` to the
+    store's own width (768 for a new store) instead of always 768
+
 * **kb:** Knowledge-base tool answers change shape; agents that parse them
   must adapt
   - `kb_search_documents` returns one result per document by default (its best
@@ -105,6 +123,18 @@
     database-only metadata updates and deletes that keep the file
 
 ### Migrations
+
+* **cli:** `remembrances-mcp reembed [--dry-run] [--yes] [--verbose]
+  [--batch-size N]` re-embeds a store at the width of the configured model
+  - reads the server configuration (datastore and model); the server must
+    be stopped and the store at the current schema version (`migrate` first)
+  - per vector table it drops the HNSW index, re-embeds every row from its
+    stored text (memories, events, knowledge base chunks with their title),
+    and defines the index at the new width; code vectors are cleared and the
+    indexed files marked changed, so re-index each code project afterwards
+  - resumable: an interrupted run is refused at startup
+    (`reembed-incomplete`) and the next run continues where it stopped.
+    Output and logs carry table names and counts only
 
 * **storage:** Schema migration v17 adds the `kb_doc` table (one row per
   document and scope) and optional denormalised fields on the

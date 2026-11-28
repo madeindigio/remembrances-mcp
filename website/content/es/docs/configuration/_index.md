@@ -147,6 +147,38 @@ Y para acceder a una instancia remota de SurrealDB 4.x (si se define, se usa en 
 - `gguf-threads`: Número de hilos (0 = auto-detectar)
 - `gguf-gpu-layers`: Capas GPU a descargar (0 = solo CPU)
 
+### Dimensión de los embeddings
+
+El ancho de los vectores del esquema es el que produce el modelo de
+embeddings. Al arrancar, el servidor lo mide con un único embedding de prueba
+y crea un almacén nuevo con ese ancho; un almacén creado con otro ancho se
+rechaza (`embedding-dimension-mismatch`) en lugar de rellenar o recortar los
+vectores.
+
+- `embedding-dimension` (`GOMEM_EMBEDDING_DIMENSION`): fija el ancho en lugar
+  de medirlo (por defecto `0`, medir). Úsalo si el embedder puede no estar
+  disponible al arrancar; debe coincidir con lo que produce el modelo. Sin
+  él, si la prueba falla se usa el ancho con el que se creó el almacén.
+- Un modelo específico para código debe producir el mismo ancho que el modelo
+  principal: el almacén tiene un único ancho y se rechazan anchos distintos.
+
+Para cambiar a un modelo de otro ancho, para el servidor, haz una copia
+(`surreal export`) y vuelve a generar los embeddings con el modelo nuevo
+configurado:
+
+```bash
+remembrances-mcp reembed --dry-run   # recuento por tabla, no escribe nada
+remembrances-mcp reembed             # pide confirmación (--yes para omitirla)
+```
+
+`reembed` lee la misma configuración que el servidor. Regenera los
+embeddings de memorias, eventos y fragmentos de la base de conocimiento a
+partir del texto guardado y reconstruye los índices vectoriales con el nuevo
+ancho. Los embeddings de código se borran y los ficheros indexados se marcan
+como cambiados: ejecuta `code_index_project` en cada proyecto después. Una
+ejecución interrumpida se puede reanudar; hasta que termine el servidor no
+arranca (`reembed-incomplete`).
+
 ### Transporte
 
 - `mcp-http`: Habilitar transporte MCP Streamable HTTP
