@@ -71,6 +71,22 @@ func riskyBaseFixture() []string {
 		`CREATE risky_knn:1 SET emb = [0.1, 0.2, 0.3, 0.4]`,
 		`CREATE risky_knn:2 SET emb = [0.4, 0.3, 0.2, 0.1]`,
 
+		// Events with piece vectors on the row (v18): the best of the row
+		// vector and the piece vectors is the event's similarity.
+		`DEFINE TABLE IF NOT EXISTS risky_pcs SCHEMAFULL`,
+		`DEFINE FIELD OVERWRITE embedding ON risky_pcs TYPE array<float, 4>`,
+		`DEFINE FIELD OVERWRITE piece_embeddings ON risky_pcs TYPE option<array<array<float>>>`,
+		`CREATE risky_pcs:short SET embedding = [0.0, 1.0, 0.0, 0.0]`,
+		`CREATE risky_pcs:long SET embedding = [0.0, 0.0, 1.0, 0.0], piece_embeddings = [[0.0, 0.0, 1.0, 0.0], [1.0, 0.1, 0.0, 0.0]]`,
+		`CREATE risky_pcs:empty SET embedding = [0.5, 0.5, 0.0, 0.0], piece_embeddings = []`,
+
+		// A vector table at width 4 with rows, for the reembed shapes.
+		`DEFINE TABLE IF NOT EXISTS risky_re SCHEMAFULL`,
+		`DEFINE FIELD OVERWRITE embedding ON risky_re TYPE array<float, 4>`,
+		`DEFINE INDEX IF NOT EXISTS idx_risky_re ON risky_re FIELDS embedding HNSW DIMENSION 4 TYPE F32 DIST COSINE EFC 150 M 12`,
+		`CREATE risky_re:a SET embedding = [1.0, 0.0, 0.0, 0.0]`,
+		`CREATE risky_re:b SET embedding = [0.0, 1.0, 0.0, 0.0]`,
+
 		`DEFINE TABLE IF NOT EXISTS risky_dt SCHEMAFULL`,
 		`DEFINE FIELD OVERWRITE opt ON risky_dt TYPE option<datetime>`,
 		`DEFINE FIELD OVERWRITE nul ON risky_dt TYPE datetime | null DEFAULT NULL`,
@@ -128,6 +144,30 @@ func observations() []observation {
 		{Name: fmt.Sprintf("filtered KNN <|3,%d|> with the nearest rows failing the condition (expect m0 m1 m2)", storage.KNNEF), Query: fmt.Sprintf(`SELECT record::id(id) AS id, vector::similarity::cosine(emb, $q) AS s FROM risky_fknn WHERE grp = 'mine' AND emb <|3,%d|> $q ORDER BY s DESC, id`, storage.KNNEF), Params: map[string]interface{}{"q": []float64{1, 0, 0, 0}}, Show: true},
 		{Name: "filtered KNN <|3,COSINE|> with the nearest rows failing the condition (the storage spelling, expect m0 m1 m2)", Query: `SELECT record::id(id) AS id, vector::similarity::cosine(emb, $q) AS s FROM risky_fknn WHERE grp = 'mine' AND emb <|3,COSINE|> $q ORDER BY s DESC, id`, Params: map[string]interface{}{"q": []float64{1, 0, 0, 0}}, Show: true},
 		{Name: "brute-force cosine ORDER BY (no KNN operator)", Query: `SELECT record::id(id) AS id, vector::similarity::cosine(emb, $q) AS s FROM risky_knn ORDER BY s DESC LIMIT 2`, Params: map[string]interface{}{"q": vecQ}, Show: true},
+
+		// Events piece scoring (v18): expect long first (its second piece),
+		// then empty, then short.
+		{Name: "max over row vector and piece vectors (events v18 shape)", Query: `SELECT record::id(id) AS id, math::max(array::concat([vector::similarity::cosine(embedding, $q)], array::map(piece_embeddings ?? [], |$e| vector::similarity::cosine($e, $q)))) AS s FROM risky_pcs ORDER BY s DESC, id`, Params: map[string]interface{}{"q": []float64{1, 0, 0, 0}}, Show: true},
+		{Name: "the same max in a WHERE clause (events hybrid filter)", Query: `SELECT record::id(id) AS id FROM risky_pcs WHERE math::max(array::concat([vector::similarity::cosine(embedding, $q)], array::map(piece_embeddings ?? [], |$e| vector::similarity::cosine($e, $q)))) > 0.9 ORDER BY id`, Params: map[string]interface{}{"q": []float64{1, 0, 0, 0}}, Show: true},
+		{Name: "record links IN a mapped list of id strings (vector pieces join)", Query: `SELECT record::id(id) AS id FROM risky_pcs WHERE id IN $ids.map(|$s| type::record($s)) ORDER BY id`, Params: map[string]interface{}{"ids": []string{"risky_pcs:long", "risky_pcs:short"}}, Show: true},
+
+		// reembed (cmd/remembrances-mcp/reembed.go, migrations/reembed.go):
+		// drop the index, relax the field to option<> at the new width with
+		// MIGRATE EXISTING ROWS (rows at the old width become NONE), write a
+		// row, require the type again with a zero-vector fallback, define the
+		// index at the new width. Expect every step OK and a = [0,0,1], b = NONE
+		// before the require step re-types it.
+		{Name: "reembed: REMOVE INDEX IF EXISTS ... ON TABLE", Query: `REMOVE INDEX IF EXISTS idx_risky_re ON TABLE risky_re`},
+		{Name: "reembed: relax to option<array<float, 3>> MIGRATE EXISTING ROWS", Query: `DEFINE FIELD OVERWRITE embedding ON risky_re TYPE option<array<float, 3>> MIGRATE EXISTING ROWS AS reembed_risky_re_embedding_3_relax USING $value FALLBACK NONE`},
+		{Name: "reembed: rows after the relax (expect NONE)", Query: `SELECT record::id(id) AS id, embedding FROM risky_re ORDER BY id`, Show: true},
+		{Name: "reembed: write a row at the new width", Query: `UPDATE risky_re:a SET embedding = [0.0, 0.0, 1.0] RETURN NONE`},
+		{Name: "reembed: pending rows by array::len(embedding ?? [])", Query: `SELECT VALUE record::id(id) FROM risky_re WHERE array::len(embedding ?? []) != 3 ORDER BY id`, Show: true},
+		{Name: "reembed: drop derived rows at another width (DELETE ... WHERE)", Query: `DELETE risky_re WHERE array::len(embedding ?? []) != 3 RETURN NONE`},
+		{Name: "reembed: require array<float, 3> MIGRATE EXISTING ROWS, zero fallback", Query: `DEFINE FIELD OVERWRITE embedding ON risky_re TYPE array<float, 3> MIGRATE EXISTING ROWS AS reembed_risky_re_embedding_3_require USING $value FALLBACK [0.0f,0.0f,0.0f]`},
+		{Name: "reembed: define the HNSW index at the new width", Query: `DEFINE INDEX IF NOT EXISTS idx_risky_re ON risky_re FIELDS embedding HNSW DIMENSION 3 TYPE F32 DIST COSINE EFC 150 M 12`},
+		{Name: "reembed: rows at the end (expect a only)", Query: `SELECT record::id(id) AS id, embedding FROM risky_re ORDER BY id`, Show: true},
+		// The pieces pass writes the memory's tenancy from a record id.
+		{Name: "reembed pieces: field of a record through LET $m = type::record($id)", Query: "LET $m = type::record($id);\nRETURN $m.name;", Params: map[string]interface{}{"id": "risky_ent:alice"}, Show: true},
 
 		// Order without ORDER BY.
 		{Name: "SELECT without ORDER BY (record id order)", Query: `SELECT VALUE record::id(id) FROM risky_txt`, Show: true},
