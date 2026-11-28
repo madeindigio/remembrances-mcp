@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -63,6 +64,12 @@ const DefaultMemberInviteTTL = 7 * 24 * time.Hour
 // MaxInviteUses caps max_uses on a member-created invite.
 const MaxInviteUses = 1000
 
+// MaxMemberInviteTTL caps how far ahead a member-created invite may expire.
+// An invite outlives a revocation of its creator only until RevokeToken's
+// cascade reaches it, and the cap keeps a forgotten one from lasting for
+// years. Operator invites from the team CLI are not capped.
+const MaxMemberInviteTTL = 30 * 24 * time.Hour
+
 // memberTokenID returns the token id of the team member a context runs as.
 // The principal is the one the team auth provider installed; anything else
 // (the stdio local principal, a service principal) is not a member.
@@ -110,6 +117,8 @@ func (m MemberInvites) Create(ctx context.Context, maxUses int, expiresAt *time.
 		expiresAt = &e
 	} else if !expiresAt.After(time.Now()) {
 		return nil, errors.New("team: expires_at is in the past")
+	} else if expiresAt.After(time.Now().Add(MaxMemberInviteTTL)) {
+		return nil, fmt.Errorf("team: a member invite expires at most %d days ahead", int(MaxMemberInviteTTL.Hours()/24))
 	}
 	return m.Service.CreateInvite(ctx, InviteOptions{MaxUses: maxUses, ExpiresAt: expiresAt, CreatedBy: member})
 }
@@ -267,6 +276,7 @@ func (r InviteRoutes) create(w http.ResponseWriter, req *http.Request) {
 	inv, err := r.Invites.Create(req.Context(), body.MaxUses, body.ExpiresAt)
 	switch {
 	case err == nil:
+		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, http.StatusCreated, map[string]interface{}{"code": inv.Code, "invite": inv.Info})
 	case errors.Is(err, ErrInvitesAdminOnly), errors.Is(err, ErrNotMember):
 		writeJSONError(w, http.StatusForbidden, err.Error())
@@ -319,7 +329,7 @@ const redeemRefused = "invalid or unusable invite code"
 
 func (r RedeemRoutes) redeem(w http.ResponseWriter, req *http.Request) {
 	if r.Limiter != nil {
-		if ok, wait := r.Limiter.Allow(r.Proxies.ClientIP(req)); !ok {
+		if ok, wait := r.Limiter.Allow(RateKey(r.Proxies.ClientIP(req))); !ok {
 			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 			writeJSONError(w, http.StatusTooManyRequests, "too many attempts; retry later")
 			return
@@ -409,6 +419,27 @@ func NewRateLimiter(perMinute int) *RateLimiter {
 	return &RateLimiter{perMinute: float64(perMinute), now: time.Now, buckets: map[string]*bucket{}}
 }
 
+// MaxRateBuckets bounds the limiter's memory. Past it, stale buckets are
+// dropped at once, and a new key is refused until one frees up: the redeem
+// endpoint then answers 429 for a minute rather than letting a flood of
+// source addresses grow the map without limit.
+const MaxRateBuckets = 65536
+
+// RateKey is the limiter key of a client address: the address itself for
+// IPv4, and its /64 for IPv6, since one end site routinely holds a whole /64
+// and would otherwise get a fresh bucket per address.
+func RateKey(ip string) string {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil || addr.Is4() || addr.Is4In6() {
+		return ip
+	}
+	p, err := addr.Prefix(64)
+	if err != nil {
+		return ip
+	}
+	return p.String()
+}
+
 // Allow spends one token of key's bucket. When none is left it reports how
 // long until one is.
 func (l *RateLimiter) Allow(key string) (bool, time.Duration) {
@@ -427,6 +458,16 @@ func (l *RateLimiter) Allow(key string) (bool, time.Duration) {
 	}
 
 	b, ok := l.buckets[key]
+	if !ok && len(l.buckets) >= MaxRateBuckets {
+		for k, old := range l.buckets {
+			if now.Sub(old.last) > time.Minute {
+				delete(l.buckets, k)
+			}
+		}
+		if len(l.buckets) >= MaxRateBuckets {
+			return false, time.Minute
+		}
+	}
 	if !ok {
 		b = &bucket{tokens: l.perMinute, last: now}
 		l.buckets[key] = b
