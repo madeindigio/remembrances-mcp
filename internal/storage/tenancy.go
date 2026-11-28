@@ -81,6 +81,21 @@ func knnCondition(table, field, param string, k int) string {
 	return exactKNNCondition(field, param, k)
 }
 
+// knnConditionK is knnCondition for a read that over-fetches: the HNSW ef
+// is at least k, so a k above knnEF still searches k candidates.
+func knnConditionK(table, field, param string, k int) string {
+	for _, vi := range migrations.VectorIndexes {
+		if vi.Table == table && vi.Field == field {
+			ef := knnEF
+			if k > ef {
+				ef = k
+			}
+			return fmt.Sprintf("%s <|%d,%d|> $%s", field, k, ef, param)
+		}
+	}
+	return exactKNNCondition(field, param, k)
+}
+
 // exactKNNCondition renders the vector predicate on field against $param: the
 // exact brute-force operator `<|k,COSINE|>`, not the HNSW `<|k,ef|>`.
 //

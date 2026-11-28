@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
+	"github.com/madeindigio/remembrances-mcp/v2/pkg/embedder"
 
 	"github.com/ThinkInAIXYZ/go-mcp/protocol"
 )
@@ -49,8 +50,15 @@ func (tm *ToolManager) saveEventHandler(ctx context.Context, request *protocol.C
 		return nil, fmt.Errorf("failed to generate embedding: empty result")
 	}
 
+	// A long event also gets one vector per search piece
+	// (docs/adr/multi-piece-embeddings.md).
+	pieces, err := embedder.EmbedPieces(ctx, tm.embedder, input.Content, false)
+	if err != nil {
+		return nil, fmt.Errorf(errGenEmbedding, err)
+	}
+
 	// Save event
-	eventID, createdAt, err := tm.storage.SaveEvent(ctx, input.UserID, input.Subject, input.Content, embedding[0], input.Metadata.AsMap())
+	eventID, createdAt, err := storage.SaveEventWithPieces(ctx, tm.storage, input.UserID, input.Subject, input.Content, embedding[0], pieces, input.Metadata.AsMap())
 	if err != nil {
 		return nil, fmt.Errorf("failed to save event: %w", err)
 	}

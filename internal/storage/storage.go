@@ -70,6 +70,9 @@ type VectorResult struct {
 	Metadata   map[string]interface{} `json:"metadata"`
 	CreatedAt  time.Time              `json:"created_at"`
 	UpdatedAt  time.Time              `json:"updated_at"`
+	// PieceIndex is the search piece that gave Similarity, when it came from
+	// a piece of a long memory rather than from its whole-text vector.
+	PieceIndex *int `json:"piece_index,omitempty"`
 }
 
 // Entity represents a graph node
@@ -249,4 +252,42 @@ type FullStorage interface {
 	Storage
 	StatsProvider
 	CodeStorage
+}
+
+// PieceStorage is implemented by storages that keep the search-piece vectors
+// of long memories and events (docs/adr/multi-piece-embeddings.md). pieces
+// holds one vector per piece in text order; nil or empty means the text fits
+// one piece and the call is the plain IndexVector, UpdateVector or SaveEvent.
+type PieceStorage interface {
+	IndexVectorPieces(ctx context.Context, userID, content string, embedding []float32, pieces [][]float32, metadata map[string]interface{}) error
+	UpdateVectorPieces(ctx context.Context, id, userID, content string, embedding []float32, pieces [][]float32, metadata map[string]interface{}) error
+	SaveEventPieces(ctx context.Context, userID, subject, content string, embedding []float32, pieces [][]float32, metadata map[string]interface{}) (string, time.Time, error)
+}
+
+// IndexVectorWithPieces stores a memory with its piece vectors when st keeps
+// pieces, and as a plain IndexVector otherwise (the memory is then found by
+// its whole-text vector only).
+func IndexVectorWithPieces(ctx context.Context, st Storage, userID, content string, embedding []float32, pieces [][]float32, metadata map[string]interface{}) error {
+	if ps, ok := st.(PieceStorage); ok && len(pieces) > 0 {
+		return ps.IndexVectorPieces(ctx, userID, content, embedding, pieces, metadata)
+	}
+	return st.IndexVector(ctx, userID, content, embedding, metadata)
+}
+
+// UpdateVectorWithPieces is UpdateVector with piece vectors. It always goes
+// through UpdateVectorPieces when st keeps pieces, even with none, so the
+// pieces of the previous text are invalidated.
+func UpdateVectorWithPieces(ctx context.Context, st Storage, id, userID, content string, embedding []float32, pieces [][]float32, metadata map[string]interface{}) error {
+	if ps, ok := st.(PieceStorage); ok {
+		return ps.UpdateVectorPieces(ctx, id, userID, content, embedding, pieces, metadata)
+	}
+	return st.UpdateVector(ctx, id, userID, content, embedding, metadata)
+}
+
+// SaveEventWithPieces is SaveEvent with piece vectors.
+func SaveEventWithPieces(ctx context.Context, st Storage, userID, subject, content string, embedding []float32, pieces [][]float32, metadata map[string]interface{}) (string, time.Time, error) {
+	if ps, ok := st.(PieceStorage); ok && len(pieces) > 0 {
+		return ps.SaveEventPieces(ctx, userID, subject, content, embedding, pieces, metadata)
+	}
+	return st.SaveEvent(ctx, userID, subject, content, embedding, metadata)
 }

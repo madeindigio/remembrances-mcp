@@ -848,8 +848,18 @@ func ts(v interface{}) *time.Time {
 // tables because their uniqueness is keyed by project id across the whole
 // datastore; re-index a project in team mode instead. kb_doc (v17) is copied
 // with knowledge_base so an adopted document keeps its tags, links and status
-// rather than turning into a legacy chunk-only document.
-var AdoptTables = []string{"kv_memories", "vector_memories", "knowledge_base", "kb_doc", "events", "entities"}
+// rather than turning into a legacy chunk-only document. vector_pieces (v18)
+// is copied after vector_memories with its memory link pointed at the
+// memory's team copy, so an adopted long memory keeps its piece vectors
+// (docs/adr/multi-piece-embeddings.md); events carry theirs on the row.
+var AdoptTables = []string{"kv_memories", "vector_memories", migrations.VectorPiecesTable, "knowledge_base", "kb_doc", "events", "entities"}
+
+// adoptRemap lists, per table, the record links a team copy must point at
+// the team copy of the linked row rather than at the legacy original. The
+// linked table is adopted first (AdoptTables order) with the same key shape.
+var adoptRemap = map[string]string{
+	migrations.VectorPiecesTable: "\n\t\t\tmemory: type::record('vector_memories', 'adopt_' + <string>record::id($row.memory)),",
+}
 
 // adoptKey renders the deterministic record key of a row's team copy. It is
 // what makes adoption idempotent: a row whose copy exists is skipped.
@@ -922,7 +932,7 @@ func (s *Service) AdoptLegacy(ctx context.Context, allUsers bool) (map[string]in
 		q := fmt.Sprintf(`FOR $row IN (SELECT * FROM %[1]s WHERE `+where+`) {
 	LET $nid = `+adoptKey+`;
 	IF !record::exists($nid) {
-		CREATE $nid CONTENT object::extend(object::remove($row, 'id'), {
+		CREATE $nid CONTENT object::extend(object::remove($row, 'id'), {`+adoptRemap[table]+`
 			org_id: type::record($org),
 			scope: type::record($scope),
 			version: sequence::nextval('`+migrations.ChangeFeedSequence+`'),

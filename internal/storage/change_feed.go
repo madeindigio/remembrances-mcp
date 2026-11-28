@@ -92,9 +92,12 @@ const defaultChangeFeedLimit = 100
 const maxChangeFeedLimit = 1000
 
 // payloadOmitted are the columns stripped from a change payload. Embeddings
-// are hundreds of floats per row and the consumer re-embeds anyway.
+// are hundreds of floats per row and the consumer re-embeds anyway; the same
+// holds for the piece vectors of a long event (v18). The vector_pieces table
+// is not in the feed at all: its rows are derived from the memory text.
 var payloadOmitted = map[string]struct{}{
-	"embedding": {},
+	"embedding":        {},
+	"piece_embeddings": {},
 }
 
 // cursor is the decoded form of the opaque string a client passes back.
