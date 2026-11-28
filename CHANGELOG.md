@@ -1,5 +1,92 @@
 # Changelog
 
+## Unreleased
+
+### Breaking changes
+
+* **kb:** Knowledge-base tool answers change shape; agents that parse them
+  must adapt
+  - `kb_search_documents` returns one result per document by default (its best
+    chunk), with `title`, `tags`, `status`, `doc_created_at`, `doc_updated_at`
+    and `score`; `group_by_document: false` returns chunks as before. Outdated
+    and superseded documents, and documents past `valid_until`, are hidden
+    unless `include_outdated: true`
+  - `kb_get_document` returns the whole document (body without front matter)
+    with its metadata, resolved links and backlinks under `document`, instead
+    of the first chunk. Documents stored before v17 still return their first
+    chunk, marked `legacy: true`
+  - `kb_add_document` and `kb_delete_document` answer in TOON (`file_path`,
+    `origin`, `status`, `tags`, `chunks`, `links`, `warnings`; and `file_path`,
+    `database`, `file_removed`) instead of a plain sentence
+  - `kb_add_document("notes/x")` now stores the document as `notes/x.md`, the
+    same key the watcher uses for the file it writes, instead of indexing it
+    twice. The older key is still found by reads and removed on rewrite or
+    delete
+  - KB search uses SurrealDB's exact cosine operator (`<|k,COSINE|>`) instead
+    of the HNSW index, so that tag, path, date and status filters return
+    complete results. Its cost is linear in the number of chunks of the
+    caller's scopes (about 10 to 60 ms per 3000 chunks measured)
+
+### Features
+
+* **kb:** Document metadata for the knowledge base
+  (`docs/adr/kb-document-metadata.md`)
+  - YAML front matter: `title`, `tags`, `aliases`, `status`, `superseded_by`,
+    `valid_until`, `review_by`, `created`/`created_at`/`date`,
+    `updated`/`updated_at`; unknown keys are kept as `front_matter`. Invalid
+    YAML never rejects a document: it is indexed whole, with a warning. Only
+    the body is embedded, each chunk prefixed with the title
+  - tags normalised on write (lowercase, spaces to `-`), hierarchical with `/`
+    (a filter on `ops` matches `ops/deploy`), filtered with `tags_mode: any|all`
+  - wiki links `[[target]]`, `[[target|label]]`, `[[target#heading]]`, resolved
+    at query time against the path, file name and aliases of visible documents;
+    ties are reported as ambiguous, unresolved targets are wanted documents
+  - document dates `doc_created_at` / `doc_updated_at` from front matter, the
+    file mtime or the write time; `kb_search_documents` gains `since`, `until`
+    (a date-only `until` covers the whole day), `sort: relevance|updated|created`,
+    `recency_half_life_days`, `tags` and `path_prefix`; ties break by path, so
+    the order is deterministic
+  - obsolescence: `status` `active|draft|outdated|superseded`, `valid_until`
+    and `review_by` (results flagged `stale`), with audit fields
+    `outdated_by`, `outdated_at` and `outdated_reason`
+  - virtual documents: `kb_add_document(..., virtual: true)` stores a document
+    in the database only, without a file
+* **kb:** Four new tools
+  - `kb_list_documents`: list by tags, path and dates without content, newest
+    first
+  - `kb_update_document_metadata`: change tags, aliases, title, status,
+    `superseded_by`, `valid_until` or `review_by` without re-embedding; for a
+    file-backed document the file's front matter is rewritten too
+  - `kb_mark_outdated`: mark a document outdated, or superseded by a newer one
+  - `kb_related_documents`: neighbours scored by links (1.0), backlinks (0.9)
+    and shared tags (0.3), or, without a path, the wanted link targets
+* **kb:** The watcher keeps documents in sync without losing tool metadata
+  - a file whose stored content hash matches is skipped, so re-processing a
+    file a tool just rewrote is a no-op
+  - the initial scan removes file-backed documents whose file was deleted
+    while the server was down. It never removes virtual documents, and skips
+    the reconciliation when the KB directory is missing, unreadable or holds no
+    `.md` file, so an unmounted disk does not wipe the knowledge base
+  - files indexed before v17 (no document row) are re-indexed on the next
+    start, which gives them their metadata
+  - a file with front matter but an empty body is stored as a document without
+    chunks, so its metadata, tags and links stay queryable
+* **kb:** In team mode tags and metadata are shared, any member can mark a
+  document outdated (the audit fields record who), and links, backlinks and
+  related lists only resolve inside the caller's scopes
+
+### Migrations
+
+* **storage:** Schema migration v17 adds the `kb_doc` table (one row per
+  document and scope) and optional denormalised fields on the
+  `knowledge_base` chunk rows (`tag_index`, `status`, `valid_until`,
+  `doc_created_at`, `doc_updated_at`, `title`)
+  - DDL only: no existing row is rewritten. Existing documents keep working
+    through their chunk rows and get a `kb_doc` row when the watcher or a tool
+    re-indexes them
+  - legacy documents (no `kb_doc` row) have no tags, status or dates, so tag
+    and date filters do not match them until they are re-indexed
+
 ## [v3.0.0](https://github.com/madeindigio/remembrances-mcp/compare/v2.5.1...v3.0.0) (2026-11-28)
 
 ### Breaking changes
