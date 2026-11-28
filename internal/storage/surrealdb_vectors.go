@@ -243,15 +243,23 @@ func (s *SurrealDBStorage) mergePieceHits(ctx context.Context, t *tenancy, rows 
 			missing = append(missing, id)
 		}
 	}
-	if len(missing) > 0 {
-		sort.Strings(missing)
+	// Record keys, not id strings: type::record is only given a table and
+	// a key, never a string that may not be a record id.
+	var keys []string
+	for _, id := range missing {
+		if key, ok := keyOfTable(id, "vector_memories"); ok {
+			keys = append(keys, key)
+		}
+	}
+	if len(keys) > 0 {
+		sort.Strings(keys)
 		query := fmt.Sprintf(`
 		SELECT id, user_id, content, 0.0 AS similarity, metadata, created_at, updated_at
 		FROM vector_memories
 		%s
 		ORDER BY id
-	`, t.where("id IN $ids.map(|$s| type::record($s))"))
-		res, err := s.query(ctx, query, t.params(map[string]interface{}{"ids": missing}))
+	`, t.where("id IN $keys.map(|$k| type::record('vector_memories', $k))"))
+		res, err := s.query(ctx, query, t.params(map[string]interface{}{"keys": keys}))
 		if err != nil {
 			return nil, fmt.Errorf("failed to read the memories of vector pieces: %w", err)
 		}
