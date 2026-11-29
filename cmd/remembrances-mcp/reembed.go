@@ -194,9 +194,9 @@ func reembedStore(ctx context.Context, st *storage.SurrealDBStorage, emb, codeEm
 	}
 
 	report, err := st.Reembed(ctx, migrations.ReembedOptions{
-		Dimension: dim,
-		BatchSize: o.BatchSize,
-		Embed:     reembedFunc(emb),
+		Dimension:  dim,
+		BatchSize:  o.BatchSize,
+		Embed:      reembedFunc(emb),
 		Pieces:     reembedPiecesFunc(emb),
 		PieceSize:  pieceSize,
 		PieceCount: pieceCount,
