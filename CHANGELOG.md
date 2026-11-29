@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [v3.1.0](https://github.com/madeindigio/remembrances-mcp/compare/v3.0.0...v3.1.0) (2026-11-29)
 
 ### Breaking changes
 
