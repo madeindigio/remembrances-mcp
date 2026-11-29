@@ -51,16 +51,24 @@ jobs:
         with:
           go-version: '1.24.x'
           cache: true
-      - name: Check the prebuilt embedded library is present
+      - name: Fetch the embedded library from the latest surrealdb-embedded release
         # internal/surrealembedded loads the library with purego and dlopen, so
         # `go build` needs nothing, but the tests need the 4.x shared object at
-        # runtime. It ships under internal/embedded/libs/<os>/<arch>/cpu/.
-        # If it ever becomes a release artefact rather than a checked-in file
-        # (a 285 MB staticlib cannot live in git), fetch it here instead.
+        # runtime under internal/embedded/libs/<os>/<arch>/cpu/. It is too big
+        # for git (.gitignore), so it comes from the latest GitHub release of
+        # madeindigio/surrealdb-embedded-golang, checked against SHA256SUMS.
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          lib=internal/embedded/libs/linux/amd64/cpu/libsurrealdb_embedded_rs.so
-          test -f "$lib" || { echo "missing $lib"; exit 1; }
-          echo "found $lib"
+          dir=internal/embedded/libs/linux/amd64/cpu
+          asset=libsurrealdb_embedded_rs-linux-amd64.so.gz
+          mkdir -p "$dir" /tmp/embedded-lib
+          gh release download -R madeindigio/surrealdb-embedded-golang \
+            -p "$asset" -p SHA256SUMS -D /tmp/embedded-lib
+          (cd /tmp/embedded-lib && grep " $asset\$" SHA256SUMS | sha256sum -c -)
+          gunzip -c "/tmp/embedded-lib/$asset" > "$dir/libsurrealdb_embedded_rs.so"
+          gh release view -R madeindigio/surrealdb-embedded-golang --json tagName -q '"release " + .tagName'
+          ls -l "$dir/libsurrealdb_embedded_rs.so"
       - name: SurrealQL dialect probe
         # Executes every statement the migrations emit against the real 4.x
         # parser and executor before the suite runs, so a dialect regression is
