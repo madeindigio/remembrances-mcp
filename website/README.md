@@ -153,6 +153,34 @@ Content is organized by language in the `content/` directory.
 - **Documentation**: Technical documentation
 - **Blog**: News and updates
 
+## Design (Digio design system)
+
+The site uses one dark palette (binary black `#191e25`, soft off-white
+`#e6e2dd`, softcore green `#bcffe9`, transformation violet `#583cff`), thin
+rules and square corners. Docsy is kept as the theme; the redesign lives in
+project overrides:
+
+| Path | What it is |
+| --- | --- |
+| `layouts/home.html` | Home page. The copy is in the front matter of `content/<lang>/_index.md` |
+| `layouts/_partials/navbar.html`, `footer.html`, `sidebar.html` | Navbar, footer and docs sidebar (replace Docsy's) |
+| `layouts/_partials/rm/` | Home and docs pieces: hero animation, layer icons, docs groups, pager, logos |
+| `layouts/docs/list.html`, `single.html` | Docs article with reading-time chip and Previous/Next |
+| `data/docs_nav.yaml` | Docs sidebar groups and Previous/Next order. Unlisted docs pages show under "More" |
+| `assets/scss/_variables_project.scss` | Design tokens and Bootstrap/Docsy variables |
+| `assets/scss/_styles_project.scss` | All project styles, including reduced-motion rules |
+| `assets/js/rm-home.js` | Home tabs, copy buttons and scroll reveal (no dependencies, home only) |
+| `static/fonts/` | Self-hosted GT Ultra Median (headings) and Manrope variable (body) |
+| `static/images/` | Generated SVG imagery and `og-card.png` (1200x630 social card) |
+| `tools/make_images.py` | Regenerates the SVG imagery: `python3 tools/make_images.py static/images` |
+
+New docs section: add its folder name to a group in `data/docs_nav.yaml`.
+The light/dark menu is disabled on purpose: the design has a single dark theme.
+
+To match CI, build locally with Hugo Extended 0.147.0
+(`.github/workflows/deploy-website.yml`), after
+`git submodule update --init website/themes/docsy` and `npm install`.
+
 ## Docker-based Workflow
 
 All Hugo commands run inside Docker containers using the `hugomods/hugo:exts` image, which includes:
