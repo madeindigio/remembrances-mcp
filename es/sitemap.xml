@@ -206,8 +206,14 @@
                 href="https://madeindigio.github.io/remembrances-mcp/es/docs/roadmap/"
                 />
   </url><url>
+    <loc>https://madeindigio.github.io/remembrances-mcp/es/tags/actualizaci%C3%B3n/</loc>
+    <lastmod>2026-11-29T00:00:00+00:00</lastmod>
+  </url><url>
+    <loc>https://madeindigio.github.io/remembrances-mcp/es/tags/base-de-conocimiento/</loc>
+    <lastmod>2026-11-29T00:00:00+00:00</lastmod>
+  </url><url>
     <loc>https://madeindigio.github.io/remembrances-mcp/es/blog/</loc>
-    <lastmod>2026-01-19T00:00:00+00:00</lastmod>
+    <lastmod>2026-11-29T00:00:00+00:00</lastmod>
     <xhtml:link
                 rel="alternate"
                 hreflang="en"
@@ -220,7 +226,7 @@
                 />
   </url><url>
     <loc>https://madeindigio.github.io/remembrances-mcp/es/categories/</loc>
-    <lastmod>2026-01-19T00:00:00+00:00</lastmod>
+    <lastmod>2026-11-29T00:00:00+00:00</lastmod>
     <xhtml:link
                 rel="alternate"
                 hreflang="en"
@@ -230,6 +236,74 @@
                 rel="alternate"
                 hreflang="es"
                 href="https://madeindigio.github.io/remembrances-mcp/es/categories/"
+                />
+  </url><url>
+    <loc>https://madeindigio.github.io/remembrances-mcp/es/tags/modo-equipo/</loc>
+    <lastmod>2026-11-29T00:00:00+00:00</lastmod>
+  </url><url>
+    <loc>https://madeindigio.github.io/remembrances-mcp/es/categories/release/</loc>
+    <lastmod>2026-11-29T00:00:00+00:00</lastmod>
+    <xhtml:link
+                rel="alternate"
+                hreflang="en"
+                href="https://madeindigio.github.io/remembrances-mcp/en/categories/release/"
+                />
+    <xhtml:link
+                rel="alternate"
+                hreflang="es"
+                href="https://madeindigio.github.io/remembrances-mcp/es/categories/release/"
+                />
+  </url><url>
+    <loc>https://madeindigio.github.io/remembrances-mcp/es/tags/release/</loc>
+    <lastmod>2026-11-29T00:00:00+00:00</lastmod>
+    <xhtml:link
+                rel="alternate"
+                hreflang="en"
+                href="https://madeindigio.github.io/remembrances-mcp/en/tags/release/"
+                />
+    <xhtml:link
+                rel="alternate"
+                hreflang="es"
+                href="https://madeindigio.github.io/remembrances-mcp/es/tags/release/"
+                />
+  </url><url>
+    <loc>https://madeindigio.github.io/remembrances-mcp/es/</loc>
+    <lastmod>2026-11-29T00:00:00+00:00</lastmod>
+    <xhtml:link
+                rel="alternate"
+                hreflang="en"
+                href="https://madeindigio.github.io/remembrances-mcp/en/"
+                />
+    <xhtml:link
+                rel="alternate"
+                hreflang="es"
+                href="https://madeindigio.github.io/remembrances-mcp/es/"
+                />
+  </url><url>
+    <loc>https://madeindigio.github.io/remembrances-mcp/es/tags/</loc>
+    <lastmod>2026-11-29T00:00:00+00:00</lastmod>
+    <xhtml:link
+                rel="alternate"
+                hreflang="en"
+                href="https://madeindigio.github.io/remembrances-mcp/en/tags/"
+                />
+    <xhtml:link
+                rel="alternate"
+                hreflang="es"
+                href="https://madeindigio.github.io/remembrances-mcp/es/tags/"
+                />
+  </url><url>
+    <loc>https://madeindigio.github.io/remembrances-mcp/es/blog/2026/release-3.1.0/</loc>
+    <lastmod>2026-11-29T00:00:00+00:00</lastmod>
+    <xhtml:link
+                rel="alternate"
+                hreflang="en"
+                href="https://madeindigio.github.io/remembrances-mcp/en/blog/2026/release-3.1.0/"
+                />
+    <xhtml:link
+                rel="alternate"
+                hreflang="es"
+                href="https://madeindigio.github.io/remembrances-mcp/es/blog/2026/release-3.1.0/"
                 />
   </url><url>
     <loc>https://madeindigio.github.io/remembrances-mcp/es/tags/code-indexing/</loc>
@@ -269,58 +343,6 @@
                 rel="alternate"
                 hreflang="es"
                 href="https://madeindigio.github.io/remembrances-mcp/es/blog/2025/release-1.19.2/"
-                />
-  </url><url>
-    <loc>https://madeindigio.github.io/remembrances-mcp/es/categories/release/</loc>
-    <lastmod>2026-01-19T00:00:00+00:00</lastmod>
-    <xhtml:link
-                rel="alternate"
-                hreflang="en"
-                href="https://madeindigio.github.io/remembrances-mcp/en/categories/release/"
-                />
-    <xhtml:link
-                rel="alternate"
-                hreflang="es"
-                href="https://madeindigio.github.io/remembrances-mcp/es/categories/release/"
-                />
-  </url><url>
-    <loc>https://madeindigio.github.io/remembrances-mcp/es/tags/release/</loc>
-    <lastmod>2026-01-19T00:00:00+00:00</lastmod>
-    <xhtml:link
-                rel="alternate"
-                hreflang="en"
-                href="https://madeindigio.github.io/remembrances-mcp/en/tags/release/"
-                />
-    <xhtml:link
-                rel="alternate"
-                hreflang="es"
-                href="https://madeindigio.github.io/remembrances-mcp/es/tags/release/"
-                />
-  </url><url>
-    <loc>https://madeindigio.github.io/remembrances-mcp/es/</loc>
-    <lastmod>2026-01-19T00:00:00+00:00</lastmod>
-    <xhtml:link
-                rel="alternate"
-                hreflang="en"
-                href="https://madeindigio.github.io/remembrances-mcp/en/"
-                />
-    <xhtml:link
-                rel="alternate"
-                hreflang="es"
-                href="https://madeindigio.github.io/remembrances-mcp/es/"
-                />
-  </url><url>
-    <loc>https://madeindigio.github.io/remembrances-mcp/es/tags/</loc>
-    <lastmod>2026-01-19T00:00:00+00:00</lastmod>
-    <xhtml:link
-                rel="alternate"
-                hreflang="en"
-                href="https://madeindigio.github.io/remembrances-mcp/en/tags/"
-                />
-    <xhtml:link
-                rel="alternate"
-                hreflang="es"
-                href="https://madeindigio.github.io/remembrances-mcp/es/tags/"
                 />
   </url><url>
     <loc>https://madeindigio.github.io/remembrances-mcp/es/tags/update/</loc>
@@ -464,9 +486,6 @@
                 hreflang="es"
                 href="https://madeindigio.github.io/remembrances-mcp/es/blog/2025/why_remembrances_name/"
                 />
-  </url><url>
-    <loc>https://madeindigio.github.io/remembrances-mcp/es/tags/actualizaci%C3%B3n/</loc>
-    <lastmod>2025-12-14T00:00:00+00:00</lastmod>
   </url><url>
     <loc>https://madeindigio.github.io/remembrances-mcp/es/blog/2025/release-1.16.8/</loc>
     <lastmod>2025-12-14T00:00:00+00:00</lastmod>

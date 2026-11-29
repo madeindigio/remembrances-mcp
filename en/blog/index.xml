@@ -6,8 +6,15 @@
     <description>Recent content in Blog on Remembrances</description>
     <generator>Hugo</generator>
     <language>en</language>
-    <lastBuildDate>Mon, 19 Jan 2026 00:00:00 +0000</lastBuildDate>
+    <lastBuildDate>Sun, 29 Nov 2026 00:00:00 +0000</lastBuildDate>
     <atom:link href="https://madeindigio.github.io/remembrances-mcp/en/blog/index.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>Remembrances 3.1: what is new since 1.19</title>
+      <link>https://madeindigio.github.io/remembrances-mcp/en/blog/2026/release-3.1.0/</link>
+      <pubDate>Sun, 29 Nov 2026 00:00:00 +0000</pubDate>
+      <guid>https://madeindigio.github.io/remembrances-mcp/en/blog/2026/release-3.1.0/</guid>
+      <description>&lt;p&gt;It has been a while since our last release post. Remembrances went from 1.19 to&#xA;&lt;strong&gt;3.1&lt;/strong&gt; in that time, and the way your AI agent remembers things changed a lot.&#xA;Here is what you will notice, without the technical details.&lt;/p&gt;&#xA;&lt;h2 id=&#34;share-one-memory-with-your-team&#34;&gt;Share one memory with your team&lt;/h2&gt;&#xA;&lt;p&gt;Until now each person had their own memory. With &lt;strong&gt;team mode&lt;/strong&gt;, your whole team&#xA;can use the same one: what one agent learns on Monday, a teammate&amp;rsquo;s agent can&#xA;use on Tuesday. Everyone signs in with their own key, so you can always see who&#xA;saved what.&lt;/p&gt;</description>
+    </item>
     <item>
       <title>Release 1.19.2</title>
       <link>https://madeindigio.github.io/remembrances-mcp/en/blog/2025/release-1.19.2/</link>

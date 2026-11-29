@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>Base-De-Conocimiento on Remembrances</title>
+    <link>https://madeindigio.github.io/remembrances-mcp/es/tags/base-de-conocimiento/</link>
+    <description>Recent content in Base-De-Conocimiento on Remembrances</description>
+    <generator>Hugo</generator>
+    <language>es</language>
+    <lastBuildDate>Sun, 29 Nov 2026 00:00:00 +0000</lastBuildDate>
+    <atom:link href="https://madeindigio.github.io/remembrances-mcp/es/tags/base-de-conocimiento/index.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>Remembrances 3.1: todo lo nuevo desde la 1.19</title>
+      <link>https://madeindigio.github.io/remembrances-mcp/es/blog/2026/release-3.1.0/</link>
+      <pubDate>Sun, 29 Nov 2026 00:00:00 +0000</pubDate>
+      <guid>https://madeindigio.github.io/remembrances-mcp/es/blog/2026/release-3.1.0/</guid>
+      <description>&lt;p&gt;Hace tiempo que no publicábamos novedades. En este tiempo Remembrances ha pasado&#xA;de la 1.19 a la &lt;strong&gt;3.1&lt;/strong&gt;, y la forma en que tu agente de IA recuerda las cosas ha&#xA;cambiado mucho. Esto es lo que vas a notar, sin entrar en detalles técnicos.&lt;/p&gt;&#xA;&lt;h2 id=&#34;una-sola-memoria-para-todo-el-equipo&#34;&gt;Una sola memoria para todo el equipo&lt;/h2&gt;&#xA;&lt;p&gt;Hasta ahora cada persona tenía su propia memoria. Con el &lt;strong&gt;modo equipo&lt;/strong&gt;, todo&#xA;el equipo puede usar la misma: lo que aprende un agente el lunes, el agente de&#xA;un compañero lo puede usar el martes. Cada persona entra con su propia clave,&#xA;así que siempre se sabe quién guardó qué.&lt;/p&gt;</description>
+    </item>
+  </channel>
+</rss>
