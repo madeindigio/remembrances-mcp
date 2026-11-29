@@ -4,6 +4,30 @@
 
 ### Breaking changes
 
+* **storage:** The vector width now comes from the embedding model, and a
+  store built at another width is refused instead of padded or truncated
+  - at startup the server measures the width with one probe embed (main and
+    code embedders; different widths are refused) and builds a new store at
+    that width. `GOMEM_EMBEDDING_DIMENSION` (`--embedding-dimension`,
+    `embedding-dimension:`) sets it instead, for an embedder that may be
+    unreachable at startup. A failed probe (15 s timeout) falls back to the
+    store's width; a fresh store with the embedder unreachable now refuses to
+    start (`embedding-dimension-probe-failed`): set
+    `GOMEM_EMBEDDING_DIMENSION` to start it anyway
+  - a store whose HNSW indexes are at another width, or whose vector tables
+    disagree, stops startup with `embedding-dimension-mismatch`, both widths
+    and the hint `remembrances-mcp reembed`, or `GOMEM_EMBEDDING_DIMENSION=<stored
+    width>` to keep working at the stored width (vectors truncated or padded,
+    which keeps search quality only for Matryoshka models such as
+    `text-embedding-3`). Before, a model of another width
+    ran against the 768 schema with every vector silently padded or truncated,
+    so searches were meaningless
+  - a vector of the wrong width reaching storage (an override that does not
+    match the model) is still normalised, now logged once with
+    `embedding-width-mismatch` and counted
+  - `migrate`, `repair-v13` and `team` default `--embedding-dimension` to the
+    store's own width (768 for a new store) instead of always 768
+
 * **kb:** Knowledge-base tool answers change shape; agents that parse them
   must adapt
   - `kb_search_documents` returns one result per document by default (its best
@@ -34,6 +58,28 @@
     caller's scopes (about 10 to 60 ms per 3000 chunks measured)
 
 ### Features
+
+* **storage:** Long memories and events are found by their best-matching
+  piece (`docs/adr/multi-piece-embeddings.md`)
+  - `add_vector`, `update_vector` and `save_event` keep the whole-text vector
+    and, for a text longer than one piece (`--chunk-size` / `--chunk-overlap`,
+    800 / 100 bytes by default), one vector per piece: memories in the new
+    `vector_pieces` table, events in `events.piece_embeddings`. A short text
+    is stored exactly as before
+  - `search_vectors` and `search_events` score a memory or event by the best
+    of its whole-text and piece vectors, one result per memory or event with
+    the full text; `search_vectors` results carry `piece_index` when a piece
+    gave the score. Limits hold however many pieces a memory has, and ties
+    break by id
+  - measured with nomic-embed-text-v1.5: a fact at the end of a 3.1k-byte
+    memory scores 0.716 (was 0.382), so it outranks memories that merely
+    share words with the question
+  - updates and deletes invalidate a memory's pieces with the row; pieces carry
+    the memory's tenancy, are adopted with it by `--adopt-legacy`, and stay
+    out of the change feed (event payloads omit `piece_embeddings`)
+  - db-sync deployments store pieces too: the commercial `SyncedStorage` and
+    `MergedStorage` wrappers forward `storage.PieceStorage`. Sync operations
+    carry the memory row only, never pieces
 
 * **kb:** Document metadata for the knowledge base
   (`docs/adr/kb-document-metadata.md`)
@@ -104,7 +150,73 @@
     such as stdio calls of a team-mode server, get virtual documents,
     database-only metadata updates and deletes that keep the file
 
+### Fixes
+
+* **embedder:** Every text is embedded in full; nothing is truncated any more
+  - the GGUF context is sized from the model (its training context, capped by
+    `--gguf-max-tokens` / `GOMEM_GGUF_MAX_TOKENS`, default 2048 tokens)
+    instead of a fixed 384-token context that cut every text at about 405
+    bytes
+  - a text longer than one call takes (exact token count with GGUF, a byte
+    budget for Ollama and OpenAI) is split, its pieces embedded and their
+    vectors averaged, on every write and query path; an over-long piece is
+    refused by the shim (`ErrTooManyTokens`) and split again instead of
+    aborting the process
+  - exact token counts need the rebuilt `libllama_shim` (`make` shim target);
+    with an older shim the GGUF embedder falls back to a 512-token context and
+    a conservative byte budget
+  - the code indexer embeds signatures, docstrings, small symbol bodies and
+    chunk contents whole (it cut them at 900 bytes behind the wrapper), and
+    `reprocess-knowledge-base` and the GGUF example use the same full-text
+    path as the server
+  - batches go to the model in runs it accepts (GGUF takes 10 texts per call),
+    so `save_event` with more than 10 pieces and `reembed` batches no longer
+    fail; a text the model skipped in a batch is retried on its own (and split
+    when too long) instead of being stored as a zero vector, and pieces whose
+    vectors average to nothing fail the call
+
+* **storage:** A memory, event or knowledge base chunk stored with a zero
+  vector (no text, or an empty embedding padded to the width) scores 0 in
+  vector searches; both engines gave it a NONE or NaN cosine that ranked it
+  first
+
+* **storage:** `search_vectors` and `search_documents` return `limit` rows
+  under tenancy and validity filters
+  - the HNSW operator is kept for the tenancy-only vector searches, where it
+    returned exactly k rows in exact order on embedded and remote 4.0.1 even
+    with hundreds of nearer rows unreadable or invalidated; searches with
+    selective extra filters (KB tags, paths, dates, status) use the exact
+    cosine operator. Regression tests pin both on the real engine
+
 ### Migrations
+
+* **storage:** Schema migration v18 adds the `vector_pieces` table (piece
+  vectors of long memories, HNSW at the configured width) and the optional
+  `events.piece_embeddings` field
+  - DDL only: no row is rewritten at startup. Existing long memories and
+    events are found by their whole-text vector until they are saved again
+    or `reembed` builds their pieces
+
+* **cli:** `remembrances-mcp reembed` also builds the search pieces of long
+  memories and events that have none, at the same width too (for stores from
+  before v18), and rebuilds the pieces of rows whose piece count differs from
+  the current `--chunk-size` / `--chunk-overlap` cut; a width change drops
+  and rebuilds them. Resumable, counts only
+
+* **cli:** `remembrances-mcp reembed [--dry-run] [--yes] [--verbose]
+  [--batch-size N]` re-embeds a store at the width of the configured model
+  - reads the server configuration (datastore and model); the server must
+    be stopped and the store at the current schema version (`migrate` first)
+  - per vector table it drops the HNSW index, re-embeds every row from its
+    stored text (memories, events, knowledge base chunks with their title),
+    and defines the index at the new width; code vectors are cleared and the
+    indexed files marked changed, so re-index each code project afterwards
+  - resumable: an interrupted run is refused at startup
+    (`reembed-incomplete`) and the next run continues where it stopped.
+    Output and logs carry table names and counts only
+  - rows without text (a model such as GGUF refuses an empty text) are
+    skipped and counted (`empty-text`); they hold a zero vector at the new
+    width, so they do not block the run or stay pending
 
 * **storage:** Schema migration v17 adds the `kb_doc` table (one row per
   document and scope) and optional denormalised fields on the

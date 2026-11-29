@@ -37,16 +37,18 @@ type Indexer struct {
 }
 
 // NewIndexer creates a new indexer instance
-func NewIndexer(storage storage.FullStorage, embedder embedder.Embedder, config IndexerConfig) *Indexer {
+func NewIndexer(storage storage.FullStorage, emb embedder.Embedder, config IndexerConfig) *Indexer {
 	walkerConfig := treesitter.WalkerConfig{
 		IncludeSourceCode: config.StoreSourceCode,
 		MaxSymbolSize:     config.MaxSourceCodeLength,
 	}
 
 	return &Indexer{
-		config:   config,
-		storage:  storage,
-		embedder: embedder,
+		config:  config,
+		storage: storage,
+		// Code text is embedded in full: a text the model cannot take in
+		// one call is split and averaged, never cut.
+		embedder: embedder.NewFullTextEmbedder(emb, 0),
 		parser:   treesitter.NewParser(),
 		walker:   treesitter.NewASTWalker(walkerConfig),
 		progress: make(map[string]*IndexingProgress),

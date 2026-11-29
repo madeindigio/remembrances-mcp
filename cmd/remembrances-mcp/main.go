@@ -437,8 +437,58 @@ func Main() {
 		defer storageInstance.Close()
 	}
 
+	// The embedders are created before the schema: the schema's vector width
+	// is the width the embedder produces, and a store built at another width
+	// is refused before anything is written to it.
+	embedderInstance, err := embedder.NewEmbedderFromMainConfig(cfg)
+	if err != nil {
+		slog.Error("failed to create embedder", "error", err)
+		os.Exit(1)
+	}
+	// Long memories and events get one vector per search piece of
+	// --chunk-size bytes (docs/adr/multi-piece-embeddings.md).
+	embedder.ConfigurePieces(embedderInstance, cfg.GetChunkSize(), cfg.GetChunkOverlap())
+
+	// Initialize code-specific embedder for code indexing
+	// If a code-specific model is configured, use it; otherwise, use the default embedder
+	var codeEmbedderInstance embedder.Embedder
+	codeEmbedderInstance, err = embedder.NewCodeEmbedderFromMainConfig(cfg)
+	if err != nil {
+		slog.Error("failed to create code embedder", "error", err)
+		os.Exit(1)
+	}
+	distinctCodeEmbedder := codeEmbedderInstance
+	if codeEmbedderInstance == nil {
+		// No code-specific model configured, use default embedder
+		codeEmbedderInstance = embedderInstance
+		slog.Info("Using default embedder for code indexing (no code-specific model configured)")
+	} else {
+		slog.Info("Using specialized code embedder for code indexing")
+	}
+
+	// One width for the whole store: measured with one probe embed, or the
+	// GOMEM_EMBEDDING_DIMENSION override.
+	var storedWidth func(context.Context) (int, error)
+	if sd, ok := storageInstance.(interface {
+		StoredEmbeddingDimension(context.Context) (int, error)
+	}); ok {
+		storedWidth = sd.StoredEmbeddingDimension
+	}
+	dim, dimSource, err := resolveEmbeddingDimension(ctx, cfg.GetEmbeddingDimension(), embedderInstance, distinctCodeEmbedder, storedWidth)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "refusing to start: %v\n", err)
+		os.Exit(1)
+	}
+	storage.SetEmbeddingDimension(dim)
+	slog.Info("Embedding dimension", "dimension", dim, "source", dimSource)
+
 	// Initialize schema
 	if err := storageInstance.InitializeSchema(ctx); err != nil {
+		if errors.Is(err, storage.ErrEmbeddingDimensionMismatch) {
+			// Numbers and a fixed code only, with the way out.
+			fmt.Fprintf(os.Stderr, "refusing to start: %v\n", err)
+			os.Exit(1)
+		}
 		slog.Error("failed to initialize storage schema", "error", err)
 		os.Exit(1)
 	}
@@ -543,29 +593,6 @@ func Main() {
 			srv.RegisterTool(def.Tool, def.Handler)
 		}
 		slog.Info("Team invite tools registered", "team_invites", policy)
-	}
-
-	// Initialize embedder using the main config interface
-	embedderInstance, err := embedder.NewEmbedderFromMainConfig(cfg)
-	if err != nil {
-		slog.Error("failed to create embedder", "error", err)
-		os.Exit(1)
-	}
-
-	// Initialize code-specific embedder for code indexing
-	// If a code-specific model is configured, use it; otherwise, use the default embedder
-	var codeEmbedderInstance embedder.Embedder
-	codeEmbedderInstance, err = embedder.NewCodeEmbedderFromMainConfig(cfg)
-	if err != nil {
-		slog.Error("failed to create code embedder", "error", err)
-		os.Exit(1)
-	}
-	if codeEmbedderInstance == nil {
-		// No code-specific model configured, use default embedder
-		codeEmbedderInstance = embedderInstance
-		slog.Info("Using default embedder for code indexing (no code-specific model configured)")
-	} else {
-		slog.Info("Using specialized code embedder for code indexing")
 	}
 
 	// Knowledge base path validation:

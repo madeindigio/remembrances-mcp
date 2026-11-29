@@ -50,11 +50,14 @@ func main() {
 	}
 
 	// Create embedder
-	emb, err := embedderpkg.NewGGUFEmbedder(modelPath, 0, 32) // 0 threads (auto), 32 GPU layers
+	gguf, err := embedderpkg.NewGGUFEmbedder(modelPath, 0, 32) // 0 threads (auto), 32 GPU layers
 	if err != nil {
 		log.Fatal("Failed to create embedder:", err)
 	}
-	defer emb.Close()
+	defer gguf.Close()
+	// Embed every text in full, as the server does: a text the model cannot
+	// take in one call is split and averaged, never cut.
+	emb := embedderpkg.NewFullTextEmbedder(gguf, gguf.MaxChars())
 
 	fmt.Printf("Scanning knowledge base: %s\n", kbPath)
 

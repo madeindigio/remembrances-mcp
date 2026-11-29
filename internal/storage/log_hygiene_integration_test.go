@@ -17,11 +17,12 @@ import (
 
 // TestRepairMigrationAndDetectionLogsNeverNameLabelsOrgsOrRecords is the log
 // hygiene check for the paths this branch owns: the v13 migration, startup
-// detection, the repair, and the remote result normaliser and decoder they
+// detection, the repair, reembed, and the remote result normaliser and decoder they
 // read through. What those write (logs at every level, the startup notice
 // on stderr, the MCP instructions line) carries counts and fixed codes only.
 // A store with a quarantined label goes through the migration, startup, the
-// repair, a typed remote-normaliser read and a detection that fails; no
+// repair, a typed remote-normaliser read, a detection that fails and a
+// reembed to another width; no
 // label, foreign subject, org id or name, or record id may appear. General
 // storage logging elsewhere is a separate, documented follow-up.
 func TestRepairMigrationAndDetectionLogsNeverNameLabelsOrgsOrRecords(t *testing.T) {
@@ -108,6 +109,31 @@ func TestRepairMigrationAndDetectionLogsNeverNameLabelsOrgsOrRecords(t *testing.
 	}
 	notices = append(notices, StartupNotice())
 
+	// reembed, as `remembrances-mcp reembed` runs it, over a store whose
+	// vectors carry the label in their content.
+	if err := st.IndexVector(bob, "", "zelda-private-label vector content", vec(3), nil); err != nil {
+		t.Fatalf("IndexVector: %v", err)
+	}
+	// A long one, so the pieces pass (v18) runs over the label too.
+	longLabel := strings.Repeat("zelda-private-label long vector content. ", 20)
+	if err := st.IndexVector(bob, "", longLabel, vec(4), nil); err != nil {
+		t.Fatalf("IndexVector: %v", err)
+	}
+	withDimension(t, 384)
+	if _, err := st.PlanReembed(ctx, 384, piecesTestSize); err != nil {
+		t.Fatalf("PlanReembed: %v", err)
+	}
+	if _, err := st.Reembed(ctx, migrations.ReembedOptions{Dimension: 384, Embed: bagEmbed(384),
+		Pieces: bagPiecesFunc(piecesTestSize), PieceSize: piecesTestSize}); err != nil {
+		t.Fatalf("Reembed: %v", err)
+	}
+	if !strings.Contains(logs.String(), "reembed: table done") || !strings.Contains(logs.String(), "reembed: pieces done") {
+		t.Error("reembed did not log; the check would be vacuous")
+	}
+	if err := st.CheckEmbeddingDimension(ctx); err != nil {
+		t.Fatalf("after reembed: %v", err)
+	}
+
 	out := logs.String()
 	if !strings.Contains(out, "label-quarantined") {
 		t.Errorf("the quarantine was not logged at all; the check would be vacuous:\n%s", out)
@@ -118,6 +144,7 @@ func TestRepairMigrationAndDetectionLogsNeverNameLabelsOrgsOrRecords(t *testing.
 	forbidden := []string{
 		"zelda", "bob", "secret-subject-x", "foreignorgx", "foreign-org-name", "legacy_zelda",
 		"kv_memories:", "app_user:", "mem_scope:", "org:", "code_indexing_jobs:",
+		"vector_memories:", "vector_pieces:",
 	}
 	for _, secret := range forbidden {
 		for _, line := range strings.Split(out, "\n") {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -62,6 +63,10 @@ func ChunkText(text string, maxChunkSize, overlap int) []string {
 			}
 		}
 
+		// Never cut inside a UTF-8 sequence: tokenizers may reject invalid
+		// UTF-8. (findWordBreak can match continuation bytes 0x85/0xA0.)
+		end = runeBoundaryAtOrBefore(text, start, end)
+
 		// Detect infinite loop: if end position hasn't changed, force progress
 		if end == lastEnd {
 			// Force move forward by at least maxChunkSize to avoid getting stuck
@@ -69,6 +74,7 @@ func ChunkText(text string, maxChunkSize, overlap int) []string {
 			if end > textLen {
 				end = textLen
 			}
+			end = runeBoundaryAtOrBefore(text, start, end)
 		}
 		lastEnd = end
 
@@ -90,11 +96,34 @@ func ChunkText(text string, maxChunkSize, overlap int) []string {
 		if newStart <= start {
 			newStart = end
 		}
+		for newStart < end && !utf8.RuneStart(text[newStart]) {
+			newStart++
+		}
 
 		start = newStart
 	}
 
 	return chunks
+}
+
+// runeBoundaryAtOrBefore moves end back to the start of a UTF-8 sequence. If
+// that would leave nothing after start, it moves forward instead.
+func runeBoundaryAtOrBefore(text string, start, end int) int {
+	if end >= len(text) {
+		return end
+	}
+	e := end
+	for e > start && !utf8.RuneStart(text[e]) {
+		e--
+	}
+	if e > start {
+		return e
+	}
+	e = end
+	for e < len(text) && !utf8.RuneStart(text[e]) {
+		e++
+	}
+	return e
 }
 
 // findSentenceBreak looks for a sentence terminator (. ! ?) followed by whitespace

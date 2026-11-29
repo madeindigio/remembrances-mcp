@@ -2,6 +2,7 @@ package embedder
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"runtime/debug"
@@ -10,7 +11,20 @@ import (
 	"github.com/madeindigio/remembrances-mcp/v2/internal/llama"
 )
 
+// DefaultGGUFMaxTokens is the default cap on tokens per GGUF embedding call.
+// The context is min(model training context, cap); nomic-embed-text-v1.5 is
+// trained with 2048.
+const DefaultGGUFMaxTokens = 2048
+
+// ggufSpecialTokenReserve is kept free for the BOS/EOS/CLS/SEP tokens the
+// tokenizer adds when the byte budget is used instead of a token count.
+const ggufSpecialTokenReserve = 16
+
 // GGUFEmbedder implements Embedder using local GGUF models via llama.cpp.
+//
+// It embeds exactly the text it is given: nothing is truncated. A text with
+// more tokens than the context holds fails with llama.ErrTooManyTokens (the
+// shim refuses it before decoding); FullTextEmbedder splits such texts.
 type GGUFEmbedder struct {
 	model     *llama.Model
 	modelPath string
@@ -18,10 +32,12 @@ type GGUFEmbedder struct {
 	threads   int
 	gpuLayers int
 
-	// Dynamic limits based on model configuration
-	maxTokens     int // Maximum tokens the model can handle (from UBatchSize)
-	maxChars      int // Maximum characters (calculated from maxTokens)
-	charsPerToken int // Conservative char-to-token ratio (default: 2)
+	// maxTokens is the context size: the most tokens one call takes.
+	maxTokens int
+	// maxChars is a byte budget that always fits in maxTokens without
+	// counting tokens (a tokenizer emits at most one token per byte, plus
+	// special tokens). Used when the shim cannot count tokens.
+	maxChars int
 
 	mu sync.Mutex // Protects access to the model/context
 }
@@ -31,98 +47,127 @@ type GGUFConfig struct {
 	ModelPath string // Path to the GGUF model file
 	Threads   int    // Threads to use (<=0 uses a reasonable default)
 	GPULayers int    // GPU layers to offload (0 = CPU only)
+	// MaxTokens caps tokens per call; <=0 reads GOMEM_GGUF_MAX_TOKENS, then
+	// falls back to DefaultGGUFMaxTokens.
+	MaxTokens int
 }
 
-// NewGGUFEmbedder creates a new GGUFEmbedder.
+// NewGGUFEmbedder creates a new GGUFEmbedder with the default token cap
+// (GOMEM_GGUF_MAX_TOKENS when set).
 func NewGGUFEmbedder(modelPath string, threads, gpuLayers int) (*GGUFEmbedder, error) {
-	if modelPath == "" {
+	return NewGGUFEmbedderFromConfig(GGUFConfig{ModelPath: modelPath, Threads: threads, GPULayers: gpuLayers})
+}
+
+// resolveGGUFMaxTokens returns the configured cap, the env override or the default.
+func resolveGGUFMaxTokens(configured int) int {
+	if configured > 0 {
+		return configured
+	}
+	if v := getEnvInt("GOMEM_GGUF_MAX_TOKENS", 0); v > 0 {
+		return v
+	}
+	return DefaultGGUFMaxTokens
+}
+
+// NewGGUFEmbedderFromConfig creates a GGUF embedder from a config struct.
+func NewGGUFEmbedderFromConfig(cfg GGUFConfig) (*GGUFEmbedder, error) {
+	if cfg.ModelPath == "" {
 		return nil, fmt.Errorf("model path is required")
 	}
 
+	threads := cfg.Threads
 	if threads <= 0 {
 		threads = 8
 	}
+	maxTokensCap := resolveGGUFMaxTokens(cfg.MaxTokens)
 
-	model, err := llama.LoadModel(context.Background(), modelPath, llama.Options{
+	// Context, batch and ubatch are all min(n_ctx_train, cap): a non-causal
+	// embedding model must see the whole sequence in one ubatch.
+	model, err := llama.LoadModel(context.Background(), cfg.ModelPath, llama.Options{
 		Threads:      threads,
 		ThreadsBatch: threads,
-		GPULayers:    gpuLayers,
-		ContextSize:  384, // Reduced from 512 for safety
-		BatchSize:    384, // Reduced from 512 for safety
-		UBatchSize:   384, // CRITICAL: Must be >= n_tokens in any single call
+		GPULayers:    cfg.GPULayers,
+		MaxTokens:    uint32(maxTokensCap),
 		Pooling:      llama.PoolingMean,
 		Attention:    llama.AttentionNonCausal,
 		Normalize:    2,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to load GGUF model from %s: %w", modelPath, err)
+		return nil, fmt.Errorf("failed to load GGUF model from %s: %w", cfg.ModelPath, err)
 	}
 
-	// Get dynamic limits from the model
-	ubatchSize := model.UBatchSize()
-	if ubatchSize == 0 {
-		ubatchSize = 384 // Fallback to safe default (reduced from 512)
-	}
-
-	// ULTRA conservative char-to-token ratio for code and special characters
-	// Many programming tokens can be 1:1 or worse (e.g., "}", "{", "->")
-	// Use 1.5:1 ratio to be extra safe
-	charsPerToken := 1
-
-	// Calculate max tokens with LARGE safety margin (leave ~30% margin)
-	// This accounts for tokenizer overhead and special tokens
-	maxTokens := int(ubatchSize) - int(float64(ubatchSize)*0.30)
-	if maxTokens <= 0 {
-		maxTokens = 270 // Fallback (384 * 0.70)
-	}
-
-	// Calculate max chars based on conservative ratio
-	// For 384 ubatch: 270 tokens * 1.5 chars/token = 405 chars max
-	maxChars := int(float64(maxTokens) * 1.5)
-	if maxChars > 450 {
-		maxChars = 450 // Hard cap for extreme safety
+	maxTokens := int(model.UBatchSize())
+	maxChars := maxTokens - ggufSpecialTokenReserve
+	if maxChars < 1 {
+		maxChars = 1
 	}
 
 	embedder := &GGUFEmbedder{
-		model:         model,
-		modelPath:     modelPath,
-		dimension:     0, // Detected on first call
-		threads:       threads,
-		gpuLayers:     gpuLayers,
-		maxTokens:     maxTokens,
-		maxChars:      maxChars,
-		charsPerToken: charsPerToken,
+		model:     model,
+		modelPath: cfg.ModelPath,
+		dimension: model.Dimension(),
+		threads:   threads,
+		gpuLayers: cfg.GPULayers,
+		maxTokens: maxTokens,
+		maxChars:  maxChars,
 	}
 
-	// Log the dynamic limits for debugging
-	slog.Info("GGUF embedder initialized with dynamic limits",
-		"ubatch_size", ubatchSize,
-		"max_tokens", maxTokens,
-		"max_chars", maxChars,
-		"chars_per_token", charsPerToken,
-		"model_path", modelPath)
+	slog.Info("GGUF embedder initialized",
+		"context_tokens", maxTokens,
+		"train_context_tokens", model.NCtxTrain(),
+		"max_tokens_cap", maxTokensCap,
+		"token_counting", model.CanCountTokens(),
+		"dimension", embedder.dimension)
 
 	return embedder, nil
 }
 
-// NewGGUFEmbedderFromConfig creates a GGUF embedder from a config struct.
-func NewGGUFEmbedderFromConfig(cfg GGUFConfig) (*GGUFEmbedder, error) {
-	return NewGGUFEmbedder(cfg.ModelPath, cfg.Threads, cfg.GPULayers)
-}
+// ggufMaxBatch is the most texts one EmbedDocuments call processes at a
+// time. Larger calls are processed in runs of this size.
+const ggufMaxBatch = 10
 
-// EmbedDocuments generates embeddings for a batch of texts.
-// This function continues processing even if individual embeddings fail.
+// MaxBatch reports the batch size EmbedDocuments works in (BatchLimiter), so
+// FullTextEmbedder sends at most this many texts per call.
+func (g *GGUFEmbedder) MaxBatch() int { return ggufMaxBatch }
+
+// EmbedDocuments generates embeddings for a batch of texts, in runs of
+// MaxBatch. Individual failures leave a nil entry (FullTextEmbedder retries
+// those one by one); the call fails only when every text fails.
 func (g *GGUFEmbedder) EmbedDocuments(ctx context.Context, texts []string) ([][]float32, error) {
 	if len(texts) == 0 {
 		return [][]float32{}, nil
 	}
-
-	// Limit batch size to prevent memory exhaustion
-	const maxBatchSize = 10
-	if len(texts) > maxBatchSize {
-		return nil, fmt.Errorf("batch size %d exceeds maximum allowed %d", len(texts), maxBatchSize)
+	if len(texts) <= ggufMaxBatch {
+		return g.embedBatch(ctx, texts)
 	}
+	result := make([][]float32, 0, len(texts))
+	allFailed := true
+	var lastErr error
+	for start := 0; start < len(texts); start += ggufMaxBatch {
+		end := start + ggufMaxBatch
+		if end > len(texts) {
+			end = len(texts)
+		}
+		vecs, err := g.embedBatch(ctx, texts[start:end])
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			lastErr = err
+			vecs = make([][]float32, end-start)
+		} else {
+			allFailed = false
+		}
+		result = append(result, vecs...)
+	}
+	if allFailed {
+		return nil, lastErr
+	}
+	return result, nil
+}
 
+// embedBatch embeds at most ggufMaxBatch texts sequentially.
+func (g *GGUFEmbedder) embedBatch(ctx context.Context, texts []string) ([][]float32, error) {
 	result := make([][]float32, len(texts))
 	var lastError error
 	failedCount := 0
@@ -138,18 +183,9 @@ func (g *GGUFEmbedder) EmbedDocuments(ctx context.Context, texts []string) ([][]
 
 		if text == "" {
 			slog.Warn("Empty text at index, skipping", "index", i)
+			lastError = fmt.Errorf("text cannot be empty")
 			failedCount++
 			continue
-		}
-
-		// CRITICAL: Limit text length to prevent token overflow
-		// Use dynamic limit based on model's actual UBatchSize
-		if len(text) > g.maxChars {
-			slog.Warn("Text exceeds limit, truncating",
-				"index", i,
-				"original_length", len(text),
-				"truncated_to", g.maxChars)
-			text = text[:g.maxChars]
 		}
 
 		embedding, err := g.embedSingle(ctx, text)
@@ -192,23 +228,11 @@ func (g *GGUFEmbedder) EmbedQuery(ctx context.Context, text string) ([]float32, 
 		return nil, fmt.Errorf("text cannot be empty")
 	}
 
-	originalLength := len(text)
-
-	// CRITICAL: Limit text length to prevent token overflow
-	// Use dynamic limit based on model's actual UBatchSize
-	if len(text) > g.maxChars {
-		slog.Warn("Query text exceeds limit, truncating",
-			"original_length", originalLength,
-			"truncated_to", g.maxChars)
-		text = text[:g.maxChars]
-	}
-
 	embedding, err := g.embedSingle(ctx, text)
 	if err != nil {
 		slog.Error("Failed to embed query",
 			"error", err,
-			"text_length", len(text),
-			"original_length", originalLength)
+			"text_length", len(text))
 		return nil, err
 	}
 
@@ -235,42 +259,33 @@ func (g *GGUFEmbedder) embedSingle(ctx context.Context, text string) (embeddings
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
-	// Verificar contexto
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	default:
 	}
 
-	// Validación exhaustiva antes de llamar a C
 	if len(text) == 0 {
 		return nil, fmt.Errorf("empty text provided")
 	}
 
-	if len(text) > g.maxChars {
-		slog.Warn("Text exceeds maxChars limit, this should not happen",
-			"text_length", len(text),
-			"max_chars", g.maxChars)
-		text = text[:g.maxChars]
-	}
-
-	// Validación del modelo
 	if g.model == nil {
 		return nil, fmt.Errorf("model is nil")
 	}
 
-	// Llamada al modelo con manejo de error
 	embeddings, err = g.model.Embed(ctx, text, g.threads)
 	if err != nil {
+		if errors.Is(err, llama.ErrTooManyTokens) {
+			// Expected for long texts: FullTextEmbedder splits and retries.
+			return nil, fmt.Errorf("failed to generate embeddings: %w", err)
+		}
 		slog.Error("Failed to generate embeddings",
 			"error", err,
 			"text_length", len(text),
-			"max_chars", g.maxChars,
 			"max_tokens", g.maxTokens)
 		return nil, fmt.Errorf("failed to generate embeddings: %w", err)
 	}
 
-	// Detectar dimensión en la primera llamada
 	if g.dimension == 0 && len(embeddings) > 0 {
 		g.dimension = len(embeddings)
 	}
@@ -294,19 +309,32 @@ func (g *GGUFEmbedder) Dimension() int {
 	return g.dimension
 }
 
-// MaxTokens returns the maximum number of tokens this embedder can handle
+// MaxTokens returns the context size: the most tokens one call can take.
 func (g *GGUFEmbedder) MaxTokens() int {
 	return g.maxTokens
 }
 
-// MaxChars returns the maximum number of characters this embedder can handle
+// TokenLimit is MaxTokens; it lets FullTextEmbedder size pieces by tokens.
+func (g *GGUFEmbedder) TokenLimit() int {
+	return g.maxTokens
+}
+
+// MaxChars returns a byte length that always fits in one call without
+// counting tokens (MaxTokens minus room for special tokens).
 func (g *GGUFEmbedder) MaxChars() int {
 	return g.maxChars
 }
 
-// CharsPerToken returns the conservative char-to-token ratio used
-func (g *GGUFEmbedder) CharsPerToken() int {
-	return g.charsPerToken
+// CountTokens returns how many tokens text produces with the model's
+// tokenizer. It fails with llama.ErrTokenCountUnsupported on an older shim.
+func (g *GGUFEmbedder) CountTokens(text string) (int, error) {
+	g.mu.Lock()
+	model := g.model
+	g.mu.Unlock()
+	if model == nil {
+		return 0, fmt.Errorf("model is nil")
+	}
+	return model.CountTokens(text)
 }
 
 // Close releases model resources.

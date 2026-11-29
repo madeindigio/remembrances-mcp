@@ -190,12 +190,16 @@ struct llama_context * llama_init_from_model(struct llama_model * model, struct 
 void llama_free(struct llama_context * ctx);
 
 int32_t llama_model_n_embd(const struct llama_model * model);
+int32_t llama_model_n_ctx_train(const struct llama_model * model);
 const struct llama_vocab * llama_model_get_vocab(const struct llama_model * model);
 
 int32_t llama_tokenize(const struct llama_vocab * vocab, const char * text, int32_t text_len, llama_token * tokens, int32_t n_tokens_max, bool add_special, bool parse_special);
 
 struct llama_batch llama_batch_get_one(llama_token * tokens, int32_t n_tokens);
 int32_t llama_decode(struct llama_context * ctx, struct llama_batch batch);
+
+uint32_t llama_n_ctx(const struct llama_context * ctx);
+uint32_t llama_n_ubatch(const struct llama_context * ctx);
 
 void llama_set_n_threads(struct llama_context * ctx, int32_t n_threads, int32_t n_threads_batch);
 

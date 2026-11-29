@@ -51,36 +51,11 @@ const kbDocColumns = "id, org_id, scope, file_path, slug, slugs, title, tags, ta
 	"valid_until, review_by, outdated_by, outdated_at, outdated_reason, doc_created_at, doc_updated_at, origin, " +
 	"front_matter, metadata, content_hash, links, link_slugs, chunk_count, created_by, updated_by, created_at, updated_at"
 
-// kbKNNCondition is the vector predicate of SearchKBDocuments.
-//
-// It is the exact brute-force operator `<|k,COSINE|>`, not the HNSW
-// `<|k,ef|>` knnCondition renders, because SearchKBDocuments always combines
-// the vector predicate with other conditions (tenancy, tags, path, dates,
-// status). Probed on SurrealDB 4.0.1 with 3000 chunk rows of which 5 carry
-// a given tag (embedded unless noted):
-//
-//   - `embedding <|3,150|> $q AND tag_index CONTAINSANY [...]` returned the
-//     three tagged rows, but the same conditions in the other order returned
-//     one, and with an index on tag_index the planner served the tag index
-//     and returned one;
-//   - `<|3,150|>` with a `string::starts_with(...)` condition matched by
-//     hundreds of rows returned two;
-//   - `<|k,COSINE|>` with the same conditions returned exactly k rows, the
-//     same set as a full `ORDER BY similarity` scan, in every order, on the
-//     embedded engine and on a remote server;
-//   - on that (deliberately tie-heavy) data set the unfiltered `<|5,150|>`
-//     returned rows of similarity 0 while rows of 0.89 existed, embedded
-//     and remote.
-//
-// The HNSW operator filters inside its candidate list, so a selective
-// condition starves it; the brute-force operator applies the conditions
-// first. The cost is a cosine per live row of the caller's scopes (about
-// 10 to 60 ms per 3000 rows in the probe), which a knowledge base of
-// documents affords; a store with very many chunks would want an HNSW path
-// for unfiltered queries. For the same reason knowledge_base gets no index
-// on tag_index.
+// kbKNNCondition is the vector predicate of SearchKBDocuments: the exact
+// operator, for the reasons exactKNNCondition documents. For the same reason
+// knowledge_base gets no index on tag_index.
 func kbKNNCondition(k int) string {
-	return fmt.Sprintf("embedding <|%d,COSINE|> $query_embedding", k)
+	return exactKNNCondition("embedding", "query_embedding", k)
 }
 
 // ---------------------------------------------------------------------------
@@ -643,12 +618,12 @@ func (s *SurrealDBStorage) SearchKBDocuments(ctx context.Context, q KBSearchQuer
 	query := fmt.Sprintf(`
 		SELECT scope, file_path, source_file, chunk_index, content, title, status, valid_until,
 		       doc_created_at, doc_updated_at, created_at, updated_at,
-		       vector::similarity::cosine(embedding, $query_embedding) AS similarity
+		       %s AS similarity
 		FROM knowledge_base
 		%s
 		ORDER BY similarity DESC
 		LIMIT %d
-	`, t.where(append([]string{kbKNNCondition(fetch)}, conds...)...), fetch)
+	`, zeroSafeCosine("embedding", "query_embedding"), t.where(append([]string{kbKNNCondition(fetch)}, conds...)...), fetch)
 	rows, err := s.kbRows(ctx, query, t.params(own))
 	if err != nil {
 		return nil, kbErr("search", err)

@@ -60,19 +60,72 @@ const livePredicate = scopePredicate + " AND valid_to = NONE"
 // build parameters are, and matches the EFC the indexes are built with.
 const knnEF = 150
 
-// knnCondition renders the KNN predicate on table.field against $param.
+// knnCondition renders the HNSW KNN predicate on table.field against $param,
+// for searches whose only other conditions are the tenancy and valid_to
+// equalities (search_vectors, search_documents).
 //
 // The HNSW spelling `<|k,ef|>` is used only on a field migrations.VectorIndexes
 // declares an index for: SurrealDB 4 refuses it on a field without an HNSW
-// index ("needs an HNSW or DiskANN index"), and 3.3 silently returns no rows,
-// which is worse. Any other field gets the brute-force `<|k,COSINE|>` form,
-// which both majors run without an index.
+// index ("needs an HNSW or DiskANN index"). Any other field gets the exact
+// form. With the tenancy and valid_to conditions alone, HNSW returned exactly
+// k rows in exact order on embedded and remote 4.0.1, including when hundreds
+// of nearer rows were unreadable or invalidated
+// (knn_limit_integration_test.go pins it); searches with selective extra
+// conditions use exactKNNCondition instead (see below).
 func knnCondition(table, field, param string, k int) string {
 	for _, vi := range migrations.VectorIndexes {
 		if vi.Table == table && vi.Field == field {
 			return fmt.Sprintf("%s <|%d,%d|> $%s", field, k, knnEF, param)
 		}
 	}
+	return exactKNNCondition(field, param, k)
+}
+
+// knnConditionK is knnCondition for a read that over-fetches: the HNSW ef
+// is at least k, so a k above knnEF still searches k candidates.
+func knnConditionK(table, field, param string, k int) string {
+	for _, vi := range migrations.VectorIndexes {
+		if vi.Table == table && vi.Field == field {
+			ef := knnEF
+			if k > ef {
+				ef = k
+			}
+			return fmt.Sprintf("%s <|%d,%d|> $%s", field, k, ef, param)
+		}
+	}
+	return exactKNNCondition(field, param, k)
+}
+
+// exactKNNCondition renders the vector predicate on field against $param: the
+// exact brute-force operator `<|k,COSINE|>`, not the HNSW `<|k,ef|>`.
+//
+// Every vector read combines the predicate with other conditions (tenancy and
+// valid_to always; tags, path, dates and status in SearchKBDocuments), and on
+// SurrealDB 4.0.1 the HNSW operator filters inside its candidate list, so a
+// selective condition starves it and the query returns fewer than k rows.
+// Probed with 3000 chunk rows of which 5 carry a given tag (embedded unless
+// noted):
+//
+//   - `embedding <|3,150|> $q AND tag_index CONTAINSANY [...]` returned the
+//     three tagged rows, but the same conditions in the other order returned
+//     one, and with an index on tag_index the planner served the tag index
+//     and returned one;
+//   - `<|3,150|>` with a `string::starts_with(...)` condition matched by
+//     hundreds of rows returned two;
+//   - `<|k,COSINE|>` with the same conditions returned exactly k rows, the
+//     same set as a full `ORDER BY similarity` scan, in every order, on the
+//     embedded engine and on a remote server;
+//   - on that (deliberately tie-heavy) data set the unfiltered `<|5,150|>`
+//     returned rows of similarity 0 while rows of 0.89 existed, embedded
+//     and remote.
+//
+// The brute-force operator applies the conditions first. search_vectors and
+// search_documents, whose only conditions are the tenancy and valid_to
+// equalities, did not show the starvation and keep HNSW (knnCondition). The cost is a cosine per live row of the caller's scopes
+// (about 10 to 60 ms per 3000 rows in the probe); a store with very many rows
+// would want an HNSW path for unfiltered queries. Both majors run the
+// operator with or without an index.
+func exactKNNCondition(field, param string, k int) string {
 	return fmt.Sprintf("%s <|%d,COSINE|> $%s", field, k, param)
 }
 

@@ -43,6 +43,13 @@ type EventSearchResult struct {
 // SaveEvent stores a new event with embedding for semantic search, in the
 // caller's write scope.
 func (s *SurrealDBStorage) SaveEvent(ctx context.Context, userID, subject, content string, embedding []float32, metadata map[string]interface{}) (string, time.Time, error) {
+	return s.SaveEventPieces(ctx, userID, subject, content, embedding, nil, metadata)
+}
+
+// SaveEventPieces is SaveEvent with the search-piece vectors of a long event,
+// stored on the row in piece_embeddings (docs/adr/multi-piece-embeddings.md).
+// With no pieces the row is exactly what SaveEvent writes.
+func (s *SurrealDBStorage) SaveEventPieces(ctx context.Context, userID, subject, content string, embedding []float32, pieces [][]float32, metadata map[string]interface{}) (string, time.Time, error) {
 	t, err := s.scope(ctx, userID)
 	if err != nil {
 		return "", time.Time{}, err
@@ -51,17 +58,27 @@ func (s *SurrealDBStorage) SaveEvent(ctx context.Context, userID, subject, conte
 		metadata = map[string]interface{}{}
 	}
 
+	pieceField := ""
+	var pieceVecs [][]float64
+	if len(pieces) > 0 {
+		pieceField = "\n\t\t\t" + migrations.EventPieceField + ": $piece_embeddings,"
+		pieceVecs = make([][]float64, len(pieces))
+		for i, p := range pieces {
+			pieceVecs[i] = normalizeEmbedding(p)
+		}
+	}
+
 	query := fmt.Sprintf(`
 		CREATE events CONTENT {
 			%suser_id: $user_id,
 			subject: $subject,
 			content: $content,
-			embedding: $embedding,
+			embedding: $embedding,%s
 			metadata: $metadata,
 			created_at: time::now(),
 			content_hash: %s
 		} RETURN id, created_at
-	`, t.contentFields(), migrations.ContentHashSurrealExpr("$content"))
+	`, t.contentFields(), pieceField, migrations.ContentHashSurrealExpr("$content"))
 
 	params := t.params(map[string]interface{}{
 		"subject": subject,
@@ -72,6 +89,9 @@ func (s *SurrealDBStorage) SaveEvent(ctx context.Context, userID, subject, conte
 		"metadata":  metadata,
 		"user_id":   t.Principal().LegacyUserID,
 	})
+	if pieceVecs != nil {
+		params["piece_embeddings"] = pieceVecs
+	}
 
 	result, err := s.query(ctx, query, params)
 	if err != nil {
@@ -123,6 +143,12 @@ const (
 	// bm25Normalised is search::score(1) saturated to [0,1).
 	bm25Normalised = "(search::score(1) / (search::score(1) + 1))"
 )
+
+// eventsCosine is an event's semantic similarity to $query_embedding: the
+// best of its whole-text vector and its piece vectors (v18). An event
+// without pieces scores its whole-text cosine, as before.
+var eventsCosine = "math::max(array::concat([" + zeroSafeCosine("embedding", "query_embedding") + "], " +
+	"array::map(piece_embeddings ?? [], |$e| " + zeroSafeCosine("$e", "query_embedding") + ")))"
 
 // SearchEvents performs hybrid search on events with temporal filtering,
 // restricted to the caller's visible scopes.
@@ -201,13 +227,13 @@ func (s *SurrealDBStorage) SearchEvents(ctx context.Context, params EventSearchP
 		query = fmt.Sprintf(`
 			SELECT 
 				id, user_id, subject, content, metadata, created_at,
-				(%s * %g + vector::similarity::cosine(embedding, $query_embedding) * %g) AS relevance
+				(%s * %g + %s * %g) AS relevance
 			FROM events
 			%s
-			AND (content @1@ $text_query OR vector::similarity::cosine(embedding, $query_embedding) > %g)
-			ORDER BY relevance DESC
+			AND (content @1@ $text_query OR %s > %g)
+			ORDER BY relevance DESC, id
 			LIMIT $limit
-		`, bm25Normalised, eventsLexicalWeight, eventsSemanticWeight, whereClause, eventsCosineFloor)
+		`, bm25Normalised, eventsLexicalWeight, eventsCosine, eventsSemanticWeight, whereClause, eventsCosine, eventsCosineFloor)
 	} else if hasTextOnly {
 		// Text-only search using BM25
 		queryParams["text_query"] = params.Query
@@ -229,12 +255,12 @@ func (s *SurrealDBStorage) SearchEvents(ctx context.Context, params EventSearchP
 		query = fmt.Sprintf(`
 			SELECT 
 				id, user_id, subject, content, metadata, created_at,
-				vector::similarity::cosine(embedding, $query_embedding) AS relevance
+				%s AS relevance
 			FROM events
 			%s
-			ORDER BY relevance DESC
+			ORDER BY relevance DESC, id
 			LIMIT $limit
-		`, whereClause)
+		`, eventsCosine, whereClause)
 	} else {
 		// No search query - just filter and order by recency
 		query = fmt.Sprintf(`

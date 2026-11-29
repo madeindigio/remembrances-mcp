@@ -50,6 +50,10 @@ type Config struct {
 	GGUFModelPath string `mapstructure:"gguf-model-path"`
 	GGUFThreads   int    `mapstructure:"gguf-threads"`
 	GGUFGPULayers int    `mapstructure:"gguf-gpu-layers"`
+	// GGUFMaxTokens caps the tokens one GGUF embedding call takes; the context
+	// is min(model training context, this). Longer texts are split and their
+	// piece vectors averaged, never truncated. Env: GOMEM_GGUF_MAX_TOKENS.
+	GGUFMaxTokens int `mapstructure:"gguf-max-tokens"`
 	// Ollama configuration
 	OllamaURL   string `mapstructure:"ollama-url"`
 	OllamaModel string `mapstructure:"ollama-model"`
@@ -63,6 +67,11 @@ type Config struct {
 	CodeGGUFModelPath string `mapstructure:"code-gguf-model-path"`
 	CodeOllamaModel   string `mapstructure:"code-ollama-model"`
 	CodeOpenAIModel   string `mapstructure:"code-openai-model"`
+	// EmbeddingDimension overrides the vector width. 0, the default, makes
+	// the server measure it from the embedder at startup (one probe embed).
+	// Set it when the embedder may be unreachable at startup; it must match
+	// what the model produces. Env: GOMEM_EMBEDDING_DIMENSION.
+	EmbeddingDimension int `mapstructure:"embedding-dimension"`
 	// Chunking configuration for embeddings
 	ChunkSize    int    `mapstructure:"chunk-size"`
 	ChunkOverlap int    `mapstructure:"chunk-overlap"`
@@ -173,6 +182,7 @@ func Load() (*Config, error) {
 	pflag.String("gguf-model-path", "", "Path to GGUF model file for local embeddings")
 	pflag.Int("gguf-threads", 0, "Number of threads for GGUF model (0 = auto-detect)")
 	pflag.Int("gguf-gpu-layers", 0, "Number of GPU layers for GGUF model (0 = CPU only)")
+	pflag.Int("gguf-max-tokens", 2048, "Maximum tokens per GGUF embedding call, capped by the model's training context; longer texts are split, never truncated (env GOMEM_GGUF_MAX_TOKENS)")
 	pflag.String("ollama-url", "http://localhost:11434", "URL for the Ollama server")
 	pflag.String("ollama-model", "", "Ollama model to use for embeddings")
 	pflag.String("openai-key", "", "OpenAI API key")
@@ -182,6 +192,7 @@ func Load() (*Config, error) {
 	pflag.String("code-gguf-model-path", "", "Path to GGUF model for code embeddings (e.g., CodeRankEmbed)")
 	pflag.String("code-ollama-model", "", "Ollama model to use for code embeddings (e.g., jina/jina-embeddings-v2-base-code)")
 	pflag.String("code-openai-model", "", "OpenAI model to use for code embeddings")
+	pflag.Int("embedding-dimension", 0, "Embedding vector width; 0 (default) measures it from the embedder at startup (env GOMEM_EMBEDDING_DIMENSION)")
 	pflag.Int("chunk-size", 800, "Maximum chunk size in characters for text splitting (default: 800)")
 	pflag.Int("chunk-overlap", 100, "Overlap between chunks in characters (default: 100)")
 	pflag.String("log", "", "Path to the log file (logs will be written to both stdout and file)")
@@ -387,6 +398,11 @@ func (c *Config) GetGGUFGPULayers() int {
 	return c.GGUFGPULayers
 }
 
+// GetGGUFMaxTokens returns the per-call token cap for GGUF embeddings.
+func (c *Config) GetGGUFMaxTokens() int {
+	return c.GGUFMaxTokens
+}
+
 // GetOllamaURL returns the Ollama server URL.
 func (c *Config) GetOllamaURL() string {
 	return c.OllamaURL
@@ -442,6 +458,15 @@ func (c *Config) GetCodeOpenAIModel() string {
 // HasCodeSpecificEmbedder returns true if a code-specific embedding model is configured.
 func (c *Config) HasCodeSpecificEmbedder() bool {
 	return c.CodeGGUFModelPath != "" || c.CodeOllamaModel != "" || c.CodeOpenAIModel != ""
+}
+
+// GetEmbeddingDimension returns the configured embedding width override, 0
+// when the width is to be measured from the embedder.
+func (c *Config) GetEmbeddingDimension() int {
+	if c.EmbeddingDimension < 0 {
+		return 0
+	}
+	return c.EmbeddingDimension
 }
 
 // GetChunkSize returns the chunk size for text splitting.

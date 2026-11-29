@@ -78,12 +78,12 @@ func (s *SurrealDBStorage) SearchDocuments(ctx context.Context, queryEmbedding [
 
 	query := fmt.Sprintf(`
 		SELECT id, user_id, file_path, content, embedding, metadata, created_at, updated_at,
-		       vector::similarity::cosine(embedding, $query_embedding) AS similarity
+		       %s AS similarity
 		FROM knowledge_base
 		%s
 		ORDER BY similarity DESC
 		LIMIT %d
-	`, t.where(knnCondition("knowledge_base", "embedding", "query_embedding", limit)), limit)
+	`, zeroSafeCosine("embedding", "query_embedding"), t.where(knnCondition("knowledge_base", "embedding", "query_embedding", limit)), limit)
 
 	result, err := s.query(ctx, query, t.params(map[string]interface{}{
 		"query_embedding": normalizeEmbedding(queryEmbedding),

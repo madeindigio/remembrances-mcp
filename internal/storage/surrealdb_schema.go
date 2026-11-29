@@ -38,6 +38,15 @@ func (s *SurrealDBStorage) InitializeSchema(ctx context.Context) error {
 		return fmt.Errorf("failed to get current schema version: %w", err)
 	}
 
+	// Refuse a store built at another embedding width before anything is
+	// written to it: a migration would render the configured width into new
+	// field types next to indexes at the old one, and every write would be
+	// padded or truncated into the wrong space. Re-embedding is the
+	// operator-run `remembrances-mcp reembed`.
+	if err := s.checkEmbeddingDimension(ctx, currentVersion); err != nil {
+		return err
+	}
+
 	// Run migrations if needed
 	targetVersion := TargetSchemaVersion
 	if currentVersion < targetVersion {
@@ -365,6 +374,8 @@ func (s *SurrealDBStorage) applyMigration(ctx context.Context, version int) erro
 		migration = migrations.NewV16EngineVersion(s.db)
 	case 17:
 		migration = migrations.NewV17KBDoc(s.db)
+	case 18:
+		migration = migrations.NewV18MemoryPieces(s.db)
 	default:
 		return fmt.Errorf("unknown migration version: %d", version)
 	}

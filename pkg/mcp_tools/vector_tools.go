@@ -7,6 +7,9 @@ import (
 	"log/slog"
 
 	"github.com/ThinkInAIXYZ/go-mcp/protocol"
+
+	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
+	"github.com/madeindigio/remembrances-mcp/v2/pkg/embedder"
 )
 
 // Vector tool definitions
@@ -59,7 +62,14 @@ func (tm *ToolManager) addVectorHandler(ctx context.Context, request *protocol.C
 		return nil, fmt.Errorf(errGenEmbedding, err)
 	}
 
-	err = tm.storage.IndexVector(ctx, input.UserID, input.Content, embedding, input.Metadata.AsMap())
+	// A long memory also gets one vector per search piece, so it is found
+	// by its best-matching piece (docs/adr/multi-piece-embeddings.md).
+	pieces, err := embedder.EmbedPieces(ctx, tm.embedder, input.Content, true)
+	if err != nil {
+		return nil, fmt.Errorf(errGenEmbedding, err)
+	}
+
+	err = storage.IndexVectorWithPieces(ctx, tm.storage, input.UserID, input.Content, embedding, pieces, input.Metadata.AsMap())
 	if err != nil {
 		return nil, fmt.Errorf("failed to add remembrance: %w", err)
 	}
@@ -132,7 +142,12 @@ func (tm *ToolManager) updateVectorHandler(ctx context.Context, request *protoco
 		return nil, fmt.Errorf(errGenEmbedding, err)
 	}
 
-	err = tm.storage.UpdateVector(ctx, input.ID, input.UserID, input.Content, embedding, input.Metadata.AsMap())
+	pieces, err := embedder.EmbedPieces(ctx, tm.embedder, input.Content, true)
+	if err != nil {
+		return nil, fmt.Errorf(errGenEmbedding, err)
+	}
+
+	err = storage.UpdateVectorWithPieces(ctx, tm.storage, input.ID, input.UserID, input.Content, embedding, pieces, input.Metadata.AsMap())
 	if err != nil {
 		return nil, fmt.Errorf("failed to update remembrance: %w", err)
 	}

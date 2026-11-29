@@ -399,16 +399,17 @@ func TestContentHashMatchesTheSurrealExpression(t *testing.T) {
 	}
 }
 
-// TestKNNUsesHNSWOnlyWhereAnIndexExists pins the KNN guard: the ef spelling on
-// an indexed field, the brute-force distance spelling everywhere else.
-func TestKNNUsesHNSWOnlyWhereAnIndexExists(t *testing.T) {
+// TestKNNConditionForms pins both vector predicates: the HNSW `<|k,ef|>` one
+// only on a field with an HNSW index (SurrealDB 4 refuses it elsewhere), the
+// exact `<|k,COSINE|>` one otherwise and for searches with selective filters.
+func TestKNNConditionForms(t *testing.T) {
 	if got, want := knnCondition("vector_memories", "embedding", "q", 5), fmt.Sprintf("embedding <|5,%d|> $q", knnEF); got != want {
 		t.Errorf("indexed field: got %q, want %q", got, want)
 	}
-	if got, want := knnCondition("knowledge_base", "embedding", "q", 3), fmt.Sprintf("embedding <|3,%d|> $q", knnEF); got != want {
-		t.Errorf("indexed field: got %q, want %q", got, want)
-	}
-	if got, want := knnCondition("vector_memories", "other", "q", 5), "other <|5,COSINE|> $q"; got != want {
+	if got, want := knnCondition("no_such_table", "embedding", "q", 5), "embedding <|5,COSINE|> $q"; got != want {
 		t.Errorf("unindexed field: got %q, want %q", got, want)
+	}
+	if got, want := exactKNNCondition("embedding", "q", 5), "embedding <|5,COSINE|> $q"; got != want {
+		t.Errorf("exact: got %q, want %q", got, want)
 	}
 }

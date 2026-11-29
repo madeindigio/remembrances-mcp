@@ -38,13 +38,30 @@ void rm_llama_free(struct llama_context * ctx);
 
 int32_t rm_llama_model_n_embd(const struct llama_model * model);
 
+// Returned by rm_llama_embed_text when the tokenized text does not fit in one
+// ubatch (or the context). Nothing is decoded; the caller should split the text.
+#define RM_LLAMA_ERR_TOO_MANY_TOKENS (-7)
+
+// Context length the model was trained with (0 if unknown).
+// Added after the first shim release: Go resolves it optionally.
+int32_t rm_llama_model_n_ctx_train(const struct llama_model * model);
+
+// Number of tokens text produces with the model's tokenizer, or a negative
+// error code. Added after the first shim release: Go resolves it optionally.
+int32_t rm_llama_tokenize_count(
+    const struct llama_model * model,
+    const char * text,
+    bool add_special,
+    bool parse_special);
+
 // Generates a normalized embedding for the provided UTF-8 text.
 //
 // normalize:
 //   0 = no normalization (raw output)
 //   2 = L2 normalize (matches llama.cpp examples common_embd_normalize(..., 2))
 //
-// Returns 0 on success; non-zero on failure.
+// Returns 0 on success; non-zero on failure. RM_LLAMA_ERR_TOO_MANY_TOKENS
+// means the text needs more tokens than one ubatch holds.
 int32_t rm_llama_embed_text(
     struct llama_context * ctx,
     const struct llama_model * model,
