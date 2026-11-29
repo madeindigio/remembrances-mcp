@@ -75,18 +75,19 @@ jobs:
       fail-fast: false
       matrix:
         surrealdb: ['v4.0']
-    services:
-      surrealdb:
-        image: surrealdb/surrealdb:${{ matrix.surrealdb }}
-        ports:
-          - 8000:8000
-        options: >-
-          --health-cmd "/surreal is-ready"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
     steps:
       - uses: actions/checkout@v4
+      # A service container cannot take a command, and the image runs
+      # `surreal` without one (prints the help and exits), so the server
+      # is started here.
+      - name: Start SurrealDB
+        run: |
+          docker run -d --name surrealdb -p 8000:8000 surrealdb/surrealdb:${{ matrix.surrealdb }} start --user root --pass root memory
+          for i in $(seq 1 30); do
+            docker exec surrealdb /surreal is-ready >/dev/null 2>&1 && exit 0
+            sleep 1
+          done
+          docker logs surrealdb; exit 1
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24.x'
@@ -105,18 +106,19 @@ jobs:
   remote-3x-refused:
     name: remote surrealdb v3.3 is refused
     runs-on: ubuntu-latest
-    services:
-      surrealdb:
-        image: surrealdb/surrealdb:v3.3
-        ports:
-          - 8000:8000
-        options: >-
-          --health-cmd "/surreal is-ready"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
     steps:
       - uses: actions/checkout@v4
+      # A service container cannot take a command, and the image runs
+      # `surreal` without one (prints the help and exits), so the server
+      # is started here.
+      - name: Start SurrealDB
+        run: |
+          docker run -d --name surrealdb -p 8000:8000 surrealdb/surrealdb:v3.3 start --user root --pass root memory
+          for i in $(seq 1 30); do
+            docker exec surrealdb /surreal is-ready >/dev/null 2>&1 && exit 0
+            sleep 1
+          done
+          docker logs surrealdb; exit 1
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24.x'
