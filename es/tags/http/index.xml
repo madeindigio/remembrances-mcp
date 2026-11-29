@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>Http on Remembrances</title>
+    <link>https://madeindigio.github.io/remembrances-mcp/es/tags/http/</link>
+    <description>Recent content in Http on Remembrances</description>
+    <generator>Hugo</generator>
+    <language>es</language>
+    <lastBuildDate>Sat, 20 Dec 2025 00:00:00 +0000</lastBuildDate>
+    <atom:link href="https://madeindigio.github.io/remembrances-mcp/es/tags/http/index.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>Lanzamiento 1.17.1</title>
+      <link>https://madeindigio.github.io/remembrances-mcp/es/blog/2025/release-1.17.1/</link>
+      <pubDate>Sat, 20 Dec 2025 00:00:00 +0000</pubDate>
+      <guid>https://madeindigio.github.io/remembrances-mcp/es/blog/2025/release-1.17.1/</guid>
+      <description>&lt;p&gt;¡La versión &lt;strong&gt;1.17.1&lt;/strong&gt; de Remembrances-MCP ya está disponible! Esta actualización introduce una nueva funcionalidad importante para comunicación HTTP y varias mejoras en el proceso de instalación.&lt;/p&gt;&#xA;&lt;h2 id=&#34;novedades&#34;&gt;Novedades&lt;/h2&gt;&#xA;&lt;h3 id=&#34;soporte-para-modo-http-con-streaming&#34;&gt;Soporte para Modo HTTP con Streaming&lt;/h3&gt;&#xA;&lt;p&gt;La característica estrella de este lanzamiento es el &lt;strong&gt;modo HTTP con streaming&lt;/strong&gt;, que permite comunicación en tiempo real mediante el protocolo HTTP. Esto habilita:&lt;/p&gt;&#xA;&lt;ul&gt;&#xA;&lt;li&gt;&lt;strong&gt;Respuestas en tiempo real:&lt;/strong&gt; Obtén resultados progresivos mientras se generan, sin esperar respuestas completas&lt;/li&gt;&#xA;&lt;li&gt;&lt;strong&gt;Mejor integración:&lt;/strong&gt; Integración más sencilla con aplicaciones web y clientes basados en HTTP&lt;/li&gt;&#xA;&lt;li&gt;&lt;strong&gt;Experiencia de usuario mejorada:&lt;/strong&gt; Visualiza resultados mientras se transmiten, perfecto para operaciones de larga duración&lt;/li&gt;&#xA;&lt;/ul&gt;&#xA;&lt;p&gt;Para usar el modo HTTP con streaming, simplemente configura el puerto apropiado en tu configuración. El sistema manejará automáticamente el streaming sin el problema del carácter &amp;lsquo;:&amp;rsquo; que existía en implementaciones tempranas.&lt;/p&gt;</description>
+    </item>
+  </channel>
+</rss>

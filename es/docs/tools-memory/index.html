@@ -1,0 +1,423 @@
+<!doctype html>
+<html itemscope itemtype="http://schema.org/WebPage" lang="es" class="no-js">
+  <head>
+    <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+
+<link rel="alternate" type="application/rss&#43;xml" href="https://madeindigio.github.io/remembrances-mcp/es/docs/tools-memory/index.xml">
+<meta name="robots" content="index, follow">
+
+
+<link rel="shortcut icon" href="/remembrances-mcp/favicons/favicon.ico" >
+<link rel="apple-touch-icon" href="/remembrances-mcp/favicons/apple-touch-icon-180x180.png" sizes="180x180">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/favicon-16x16.png" sizes="16x16">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/favicon-32x32.png" sizes="32x32">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-36x36.png" sizes="36x36">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-48x48.png" sizes="48x48">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-72x72.png" sizes="72x72">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-96x96.png" sizes="96x96">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-144x144.png" sizes="144x144">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-192x192.png" sizes="192x192">
+
+<title>Herramientas de Memoria | Remembrances</title>
+<meta name="description" content="Sistema de memoria de 3 capas: facts, vectors y graph">
+<meta property="og:url" content="https://madeindigio.github.io/remembrances-mcp/es/docs/tools-memory/">
+  <meta property="og:site_name" content="Remembrances">
+  <meta property="og:title" content="Herramientas de Memoria">
+  <meta property="og:description" content="Sistema de memoria de 3 capas: facts, vectors y graph">
+  <meta property="og:locale" content="es">
+  <meta property="og:type" content="website">
+    <meta property="og:image" content="https://madeindigio.github.io/remembrances-mcp/images/og-card.png">
+
+  <meta itemprop="name" content="Herramientas de Memoria">
+  <meta itemprop="description" content="Sistema de memoria de 3 capas: facts, vectors y graph">
+  <meta itemprop="wordCount" content="662">
+  <meta itemprop="image" content="https://madeindigio.github.io/remembrances-mcp/images/og-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://madeindigio.github.io/remembrances-mcp/images/og-card.png">
+  <meta name="twitter:title" content="Herramientas de Memoria">
+  <meta name="twitter:description" content="Sistema de memoria de 3 capas: facts, vectors y graph">
+<link rel="preload" href="/remembrances-mcp/scss/main.min.a8c2987fc82e43f236ff9ffdec84dd5db7106aafc588a07bbeedb75674b05cfb.css" as="style" integrity="sha256-qMKYf8guQ/I2/5/97ITdXbcQaq/FiKB7vu23VnSwXPs=" crossorigin="anonymous">
+<link href="/remembrances-mcp/scss/main.min.a8c2987fc82e43f236ff9ffdec84dd5db7106aafc588a07bbeedb75674b05cfb.css" rel="stylesheet" integrity="sha256-qMKYf8guQ/I2/5/97ITdXbcQaq/FiKB7vu23VnSwXPs=" crossorigin="anonymous">
+<script
+  src="https://code.jquery.com/jquery-3.7.1.min.js"
+  integrity="sha512-v2CJ7UaYy4JwqLDIrZUI/4hqeoQieOmAZNXBeQyjo21dadnwR+8ZaIJVT8EE2iyI61OV8e6M8PP2/4hpQINQ/g=="
+  crossorigin="anonymous"></script>
+<script defer
+  src="https://unpkg.com/lunr@2.3.9/lunr.min.js"
+  integrity="sha384-203J0SNzyqHby3iU6hzvzltrWi/M41wOP5Gu+BiJMz5nwKykbkUx8Kp7iti0Lpli"
+  crossorigin="anonymous"></script>
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#191e25">
+<link rel="icon" type="image/svg+xml" href="/remembrances-mcp/favicons/favicon.svg">
+<link rel="preload" href="/remembrances-mcp/fonts/gt-ultra-median-regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/remembrances-mcp/fonts/manrope-variable-latin.woff2" as="font" type="font/woff2" crossorigin>
+<script>document.documentElement.classList.add('rm-js');</script>
+
+  </head>
+  <body class="td-section">
+    <header>
+      <a class="rm-skip" href="#content">Saltar al contenido</a>
+<nav class="rm-nav" aria-label="Principal">
+  <div class="rm-navbar">
+    <a class="rm-brand" href="/remembrances-mcp/es/"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="24" height="24" aria-hidden="true" focusable="false" class="rm-mark"><circle cx="20" cy="32" r="12" fill="none" stroke="#e6e2dd" stroke-width="4"/><rect x="40" y="18" width="4" height="28" fill="#e6e2dd"/><circle cx="52" cy="32" r="4" fill="#bcffe9"/></svg>
+<span class="rm-brand__name">remembrances</span>
+    </a>
+    <div class="rm-navlinks">
+      <a href="/remembrances-mcp/es/">Inicio</a>
+      <a href="/remembrances-mcp/es/docs/">Docs</a>
+      <a href="/remembrances-mcp/es/docs/tools-memory/" class="cur" aria-current="page">Herramientas</a>
+      <a href="/remembrances-mcp/es/docs/team-mode/">Modo equipo</a>
+      <a href="/remembrances-mcp/es/blog/">Blog</a>
+      <a href="/remembrances-mcp/es/about/">Acerca de</a>
+      </div>
+    <div class="rm-lang" role="group" aria-label="Idioma">
+      <a href="/remembrances-mcp/en/docs/tools-memory/" hreflang="en" lang="en" title="English">EN</a>
+        <span aria-hidden="true">·</span><span class="rm-lang__cur" lang="es" title="Español">ES</span>
+        </div>
+    <div class="rm-search"><div class="td-search td-search--offline">
+  <div class="td-search__icon"></div>
+  <input
+    type="search"
+    class="td-search__input form-control"
+    placeholder="Buscar"
+    aria-label="Buscar"
+    autocomplete="off"
+    
+    data-offline-search-index-json-src="/remembrances-mcp/offline-search-index.c6db26cee5fa1e80fc8507dfe5a8808a.json"
+    data-offline-search-base-href="/"
+    data-offline-search-max-results="10"
+  >
+</div></div>
+  </div>
+</nav>
+
+    </header>
+    <div class="container-fluid td-outer">
+      <div class="td-main" data-bs-spy="scroll" data-bs-target=".td-toc" data-bs-root-margin="0px 0px -10%">
+        <div class="row flex-xl-nowrap">
+          <aside class="col-12 col-md-3 col-xl-2 td-sidebar d-print-none">
+            <div class="rm-side">
+  <button class="rm-side__toggle d-md-none" type="button" data-bs-toggle="collapse" data-bs-target="#rm-side-nav" aria-controls="rm-side-nav" aria-expanded="false">Menú de la documentación</button>
+  <nav class="rm-side__nav collapse d-md-block" id="rm-side-nav" aria-label="Documentación">
+    <div class="rm-side__group">
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/">Documentación</a>
+      </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Primeros pasos</span>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/getting-started/">Primeros Pasos</a>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/ai-clients-setup/">Clientes AI</a>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/how-to-use/">Sistema de Ayuda</a>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/examples/">Ejemplos</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Herramientas de memoria</span>
+        <a class="rm-side__link cur" href="/remembrances-mcp/es/docs/tools-memory/" aria-current="page">Memory Tools</a>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/tools-events/">Events Tools</a>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/events/">Ref: Events</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Base de conocimiento</span>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/tools-kb/">KB Tools</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Código</span>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/tools-code/">Code Tools</a>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/code-indexing/">Ref: Code Indexing</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Operación</span>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/configuration/">Configuración</a>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/gguf-models/">Modelos GGUF</a>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/surrealdb/">SurrealDB 4</a>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/team-mode/">Modo equipo</a>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/troubleshooting/">Troubleshooting</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Proyecto</span>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/roadmap/">Roadmap</a>
+        </div>
+      </nav>
+</div>
+
+          </aside>
+          <aside class="d-none d-xl-block col-xl-2 td-sidebar-toc d-print-none">
+            <div class="td-page-meta ms-2 pb-1 pt-2 mb-0">
+
+</div>
+
+            <div class="td-toc" data-proofer-ignore>
+<div class="td-toc-title">
+      <span class="td-toc-title__text">En esta página</span>
+      <a class="td-toc-title__link" title="Inicio de la página" href="#"></a>
+    </div>
+    <nav id="TableOfContents">
+  <ul>
+    <li><a href="#las-tres-capas-de-memoria">Las Tres Capas de Memoria</a>
+      <ul>
+        <li><a href="#1-capa-clave-valor-facts">1. Capa Clave-Valor (Facts)</a></li>
+        <li><a href="#2-capa-vectorialrag-vectors">2. Capa Vectorial/RAG (Vectors)</a></li>
+        <li><a href="#3-capa-de-grafos-graph">3. Capa de Grafos (Graph)</a></li>
+      </ul>
+    </li>
+    <li><a href="#herramientas-adicionales">Herramientas Adicionales</a>
+      <ul>
+        <li><a href="#búsqueda-híbrida">Búsqueda Híbrida</a></li>
+        <li><a href="#contexto-de-sesión">Contexto de Sesión</a></li>
+      </ul>
+    </li>
+    <li><a href="#prompts-recomendados">Prompts Recomendados</a>
+      <ul>
+        <li><a href="#capa-facts-clave-valor">Capa Facts (Clave-Valor)</a></li>
+        <li><a href="#capa-vectors-semántica">Capa Vectors (Semántica)</a></li>
+        <li><a href="#capa-graph-relaciones">Capa Graph (Relaciones)</a></li>
+        <li><a href="#búsqueda-híbrida-1">Búsqueda Híbrida</a></li>
+      </ul>
+    </li>
+    <li><a href="#mejores-prácticas">Mejores Prácticas</a>
+      <ul>
+        <li><a href="#selección-de-capa">Selección de Capa</a></li>
+        <li><a href="#user-id">User ID</a></li>
+        <li><a href="#organización-de-datos">Organización de Datos</a></li>
+      </ul>
+    </li>
+    <li><a href="#casos-de-uso-comunes">Casos de Uso Comunes</a>
+      <ul>
+        <li><a href="#gestión-de-configuración">Gestión de Configuración</a></li>
+        <li><a href="#memoria-de-conversación">Memoria de Conversación</a></li>
+        <li><a href="#mapeo-de-conocimiento">Mapeo de Conocimiento</a></li>
+        <li><a href="#seguimiento-de-aprendizajes">Seguimiento de Aprendizajes</a></li>
+      </ul>
+    </li>
+    <li><a href="#búsqueda-híbrida-avanzada">Búsqueda Híbrida Avanzada</a></li>
+    <li><a href="#ver-más">Ver Más</a></li>
+  </ul>
+</nav>
+  </div>
+
+            <div class="taxonomy taxonomy-terms-cloud taxo-categories">
+      <h5 class="taxonomy-title">Categories</h5>
+      <ul class="taxonomy-terms">
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/categories/historia/" data-taxonomy-term="historia"><span class="taxonomy-label">Historia</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/categories/release/" data-taxonomy-term="release"><span class="taxonomy-label">Release</span><span class="taxonomy-count">5</span></a></li>
+        </ul>
+    </div>
+  <div class="taxonomy taxonomy-terms-cloud taxo-tags">
+      <h5 class="taxonomy-title">Tags</h5>
+      <ul class="taxonomy-terms">
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/actualizaci%C3%B3n/" data-taxonomy-term="actualizaci%C3%B3n"><span class="taxonomy-label">Actualización</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/anuncio/" data-taxonomy-term="anuncio"><span class="taxonomy-label">Anuncio</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/bugfix/" data-taxonomy-term="bugfix"><span class="taxonomy-label">Bugfix</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/changelog/" data-taxonomy-term="changelog"><span class="taxonomy-label">Changelog</span><span class="taxonomy-count">3</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/code-indexing/" data-taxonomy-term="code-indexing"><span class="taxonomy-label">Code-Indexing</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/correcciones/" data-taxonomy-term="correcciones"><span class="taxonomy-label">Correcciones</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/embeddings/" data-taxonomy-term="embeddings"><span class="taxonomy-label">Embeddings</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/events/" data-taxonomy-term="events"><span class="taxonomy-label">Events</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/features/" data-taxonomy-term="features"><span class="taxonomy-label">Features</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/historia/" data-taxonomy-term="historia"><span class="taxonomy-label">Historia</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/http/" data-taxonomy-term="http"><span class="taxonomy-label">Http</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/languages/" data-taxonomy-term="languages"><span class="taxonomy-label">Languages</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/nombre/" data-taxonomy-term="nombre"><span class="taxonomy-label">Nombre</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/origen/" data-taxonomy-term="origen"><span class="taxonomy-label">Origen</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/release/" data-taxonomy-term="release"><span class="taxonomy-label">Release</span><span class="taxonomy-count">9</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/stability/" data-taxonomy-term="stability"><span class="taxonomy-label">Stability</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/streaming/" data-taxonomy-term="streaming"><span class="taxonomy-label">Streaming</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/update/" data-taxonomy-term="update"><span class="taxonomy-label">Update</span><span class="taxonomy-count">3</span></a></li>
+        </ul>
+    </div>
+  
+
+          </aside>
+          <main class="col-12 col-md-9 col-xl-8 ps-md-5" role="main">
+            
+  
+
+            <nav aria-label="breadcrumb" class="td-breadcrumbs">
+  <ol class="breadcrumb">
+  <li class="breadcrumb-item">
+    <a href="/remembrances-mcp/es/docs/">Documentación</a></li>
+  <li class="breadcrumb-item active" aria-current="page">
+    Memory Tools</li>
+  </ol>
+</nav><div class="td-content" id="content">
+  <h1>Herramientas de Memoria</h1>
+  <div class="lead">Sistema de memoria de 3 capas: facts, vectors y graph</div>
+  <header class="article-meta">
+    
+<div class="rm-chips">
+      <span class="rm-chip">4 minutos de lectura</span>
+    </div>
+    </header>
+  <p>El sistema de memoria de Remembrances proporciona tres capas complementarias de almacenamiento, cada una optimizada para diferentes tipos de datos y patrones de acceso.</p>
+<h2 id="las-tres-capas-de-memoria">Las Tres Capas de Memoria</h2>
+<h3 id="1-capa-clave-valor-facts">1. Capa Clave-Valor (Facts)</h3>
+<p>Almacenamiento simple de pares clave-valor para recuperación exacta.</p>
+<p><strong>Herramientas:</strong></p>
+<ul>
+<li><code>save_fact</code>: Guardar un fact clave-valor</li>
+<li><code>get_fact</code>: Recuperar un fact por clave exacta</li>
+<li><code>list_facts</code>: Listar todos los facts de un usuario</li>
+<li><code>delete_fact</code>: Eliminar un fact específico</li>
+</ul>
+<p><strong>Cuándo usar:</strong> Configuraciones, preferencias, datos estructurados con claves conocidas.</p>
+<h3 id="2-capa-vectorialrag-vectors">2. Capa Vectorial/RAG (Vectors)</h3>
+<p>Almacena contenido con embeddings para búsqueda por similitud semántica.</p>
+<p><strong>Herramientas:</strong></p>
+<ul>
+<li><code>add_vector</code>: Añadir contenido con embedding automático</li>
+<li><code>search_vectors</code>: Buscar por similitud semántica</li>
+<li><code>update_vector</code>: Actualizar contenido y regenerar embedding</li>
+<li><code>delete_vector</code>: Eliminar una entrada vectorial</li>
+</ul>
+<p><strong>Cuándo usar:</strong> Notas, ideas, contenido que buscarás por significado.</p>
+<h3 id="3-capa-de-grafos-graph">3. Capa de Grafos (Graph)</h3>
+<p>Crea entidades y relaciones para datos estructurados con conexiones.</p>
+<p><strong>Herramientas:</strong></p>
+<ul>
+<li><code>create_entity</code>: Crear una entidad tipada (persona, proyecto, concepto)</li>
+<li><code>create_relationship</code>: Vincular dos entidades</li>
+<li><code>traverse_graph</code>: Explorar conexiones entre entidades</li>
+<li><code>get_entity</code>: Obtener detalles de una entidad por ID</li>
+</ul>
+<p><strong>Cuándo usar:</strong> Entidades con relaciones (personas, proyectos, conceptos).</p>
+<h2 id="herramientas-adicionales">Herramientas Adicionales</h2>
+<h3 id="búsqueda-híbrida">Búsqueda Híbrida</h3>
+<ul>
+<li><code>hybrid_search</code>: Busca simultáneamente en las tres capas de memoria</li>
+<li><code>get_stats</code>: Obtiene estadísticas de uso de memoria</li>
+</ul>
+<h3 id="contexto-de-sesión">Contexto de Sesión</h3>
+<ul>
+<li><code>to_remember</code>: Almacena contexto importante para sesiones futuras</li>
+<li><code>last_to_remember</code>: Recupera contexto almacenado y actividad reciente</li>
+</ul>
+<h2 id="prompts-recomendados">Prompts Recomendados</h2>
+<h3 id="capa-facts-clave-valor">Capa Facts (Clave-Valor)</h3>
+<pre tabindex="0"><code>Guarda la preferencia del usuario para el tema oscuro
+</code></pre><pre tabindex="0"><code>Almacena la configuración de la API key para el servicio de email
+</code></pre><pre tabindex="0"><code>Recupera todas las configuraciones del proyecto actual
+</code></pre><pre tabindex="0"><code>¿Cuál es el valor guardado para la clave &#34;database_connection&#34;?
+</code></pre><h3 id="capa-vectors-semántica">Capa Vectors (Semántica)</h3>
+<pre tabindex="0"><code>Guarda esta nota sobre la reunión de planificación del sprint
+</code></pre><pre tabindex="0"><code>Busca información relacionada con optimización de rendimiento de base de datos
+</code></pre><pre tabindex="0"><code>Encuentra todas las notas sobre arquitectura de microservicios
+</code></pre><pre tabindex="0"><code>Actualiza la nota anterior sobre el módulo de autenticación con esta nueva información
+</code></pre><h3 id="capa-graph-relaciones">Capa Graph (Relaciones)</h3>
+<pre tabindex="0"><code>Crea una entidad de tipo &#34;persona&#34; para Ana García, desarrolladora senior
+</code></pre><pre tabindex="0"><code>Establece una relación &#34;trabaja_en&#34; entre Ana García y el proyecto Ecommerce
+</code></pre><pre tabindex="0"><code>Muéstrame todas las personas que trabajan en el proyecto Ecommerce
+</code></pre><pre tabindex="0"><code>Encuentra todas las conexiones del proyecto API Gateway (hasta 2 niveles)
+</code></pre><h3 id="búsqueda-híbrida-1">Búsqueda Híbrida</h3>
+<pre tabindex="0"><code>Busca todo lo relacionado con &#34;autenticación OAuth&#34; en todas las capas de memoria
+</code></pre><pre tabindex="0"><code>Encuentra información sobre el desarrollador Juan y sus proyectos
+</code></pre><h2 id="mejores-prácticas">Mejores Prácticas</h2>
+<h3 id="selección-de-capa">Selección de Capa</h3>
+<p><strong>Usa Facts cuando:</strong></p>
+<ul>
+<li>Necesitas recuperación exacta por clave</li>
+<li>Los datos son simples pares clave-valor</li>
+<li>Conoces la clave exacta que necesitas buscar</li>
+<li>Ejemplos: configuraciones, flags, contadores</li>
+</ul>
+<p><strong>Usa Vectors cuando:</strong></p>
+<ul>
+<li>Buscarás por significado, no por clave exacta</li>
+<li>El contenido es texto libre (notas, descripciones)</li>
+<li>Quieres encontrar contenido similar</li>
+<li>Ejemplos: notas de reunión, aprendizajes, ideas</li>
+</ul>
+<p><strong>Usa Graph cuando:</strong></p>
+<ul>
+<li>Los datos tienen relaciones significativas</li>
+<li>Necesitas navegar conexiones</li>
+<li>La estructura es importante</li>
+<li>Ejemplos: personas y proyectos, conceptos relacionados, dependencias</li>
+</ul>
+<h3 id="user-id">User ID</h3>
+<p><strong>Nota importante:</strong> Si no estás seguro qué <code>user_id</code> usar, utiliza el nombre del proyecto actual como user_id. Esto permite organizar la memoria por proyecto o contexto.</p>
+<h3 id="organización-de-datos">Organización de Datos</h3>
+<ul>
+<li><strong>Nomenclatura consistente</strong>: Usa convenciones claras para claves y tipos de entidad</li>
+<li><strong>Metadatos útiles</strong>: Añade metadatos que faciliten filtrado y organización</li>
+<li><strong>Limpieza regular</strong>: Elimina datos obsoletos para mantener la memoria eficiente</li>
+</ul>
+<h2 id="casos-de-uso-comunes">Casos de Uso Comunes</h2>
+<h3 id="gestión-de-configuración">Gestión de Configuración</h3>
+<pre tabindex="0"><code>Guarda la URL del servidor de staging como &#34;staging_server_url&#34;
+Guarda el timeout de la API como &#34;api_timeout&#34; con valor 30
+</code></pre><h3 id="memoria-de-conversación">Memoria de Conversación</h3>
+<pre tabindex="0"><code>Guarda esta decisión importante sobre la arquitectura del sistema
+Busca lo que discutimos sobre el sistema de caché
+</code></pre><h3 id="mapeo-de-conocimiento">Mapeo de Conocimiento</h3>
+<pre tabindex="0"><code>Crea una entidad &#34;proyecto&#34; llamada &#34;Sistema de Facturación&#34;
+Crea una entidad &#34;persona&#34; para el líder técnico María Rodríguez
+Relaciona a María Rodríguez con Sistema de Facturación como &#34;líder_técnico&#34;
+Muéstrame todos los proyectos liderados por María
+</code></pre><h3 id="seguimiento-de-aprendizajes">Seguimiento de Aprendizajes</h3>
+<pre tabindex="0"><code>Guarda este aprendizaje sobre patrones de diseño en Go
+Busca lo que aprendí sobre concurrencia
+</code></pre><h2 id="búsqueda-híbrida-avanzada">Búsqueda Híbrida Avanzada</h2>
+<p>La búsqueda híbrida combina las tres capas:</p>
+<pre tabindex="0"><code>hybrid_search({
+  &#34;query&#34;: &#34;microservicios&#34;,
+  &#34;user_id&#34;: &#34;proyecto-ecommerce&#34;,
+  &#34;limit&#34;: 10
+})
+</code></pre><p>Esto buscará:</p>
+<ul>
+<li><strong>Facts</strong> con claves que contengan &ldquo;microservicios&rdquo;</li>
+<li><strong>Vectors</strong> semánticamente similares a &ldquo;microservicios&rdquo;</li>
+<li><strong>Entidades</strong> del graph relacionadas con &ldquo;microservicios&rdquo;</li>
+</ul>
+<h2 id="ver-más">Ver Más</h2>
+<p>Para documentación detallada de cada herramienta, usa el sistema de ayuda:</p>
+<pre tabindex="0"><code>how_to_use(&#34;memory&#34;)
+how_to_use(&#34;save_fact&#34;)
+how_to_use(&#34;add_vector&#34;)
+how_to_use(&#34;create_entity&#34;)
+how_to_use(&#34;hybrid_search&#34;)
+</code></pre>
+  <div class="section-index">
+    
+    
+    </div>
+<nav class="rm-pager" aria-label="Anterior / Siguiente">
+  <a class="rm-pager__link" href="/remembrances-mcp/es/docs/examples/" rel="prev"><span>Anterior</span><strong>Ejemplos</strong></a>
+    <a class="rm-pager__link rm-pager__link--next" href="/remembrances-mcp/es/docs/tools-events/" rel="next"><span>Siguiente</span><strong>Events Tools</strong></a>
+    </nav>
+</div>
+
+          </main>
+        </div>
+      </div>
+      <footer class="rm-footer d-print-none">
+  <div class="rm-footer__inner">
+    <a class="rm-footer__brand" href="https://digio.es" rel="noopener"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 56" width="108" height="56" class="rm-digio" role="img" aria-label="Digio"><title>Digio</title>
+<path fill="currentColor" transform="translate(80.611 15.786) scale(1.00191 0.99997)" d="M27.3366 13.8072C27.3366 21.7435 21.3396 27.6143 13.6683 27.6143C5.99696 27.6143 0 21.6921 0 13.8072C0 5.92225 6.14218 0 13.6683 0C21.1944 0 27.3366 5.81941 27.3366 13.8072ZM5.46731 13.8072C5.46731 18.9066 9.06378 22.4206 13.6683 22.4206C18.2728 22.4206 21.8692 18.9066 21.8692 13.8072C21.8692 8.70768 18.2301 5.19376 13.6683 5.19376C9.10649 5.19376 5.46731 8.70768 5.46731 13.8072Z"/>
+<path fill="currentColor" transform="translate(40.165 15.786) scale(1.00191 0.99997)" d="M27.3366 13.8072C27.3366 21.7435 21.3396 27.6143 13.6683 27.6143C5.99696 27.6143 0 21.6921 0 13.8072C0 5.92225 6.14218 0 13.6683 0C21.1944 0 27.3366 5.81941 27.3366 13.8072ZM5.46731 13.8072C5.46731 18.9066 9.06378 22.4206 13.6683 22.4206C18.2728 22.4206 21.8692 18.9066 21.8692 13.8072C21.8692 8.70768 18.2301 5.19376 13.6683 5.19376C9.10649 5.19376 5.46731 8.70768 5.46731 13.8072Z"/>
+<path fill="currentColor" transform="translate(0.000 15.786) scale(1.00191 0.99997)" d="M27.3366 13.8072C27.3366 21.7435 21.3396 27.6143 13.6683 27.6143C5.99696 27.6143 0 21.6921 0 13.8072C0 5.92225 6.14218 0 13.6683 0C21.1944 0 27.3366 5.81941 27.3366 13.8072ZM5.46731 13.8072C5.46731 18.9066 9.06378 22.4206 13.6683 22.4206C18.2728 22.4206 21.8692 18.9066 21.8692 13.8072C21.8692 8.70768 18.2301 5.19376 13.6683 5.19376C9.10649 5.19376 5.46731 8.70768 5.46731 13.8072Z"/>
+<path fill="currentColor" transform="translate(71.690 16.363) scale(1.00102 0.99989)" d="M5.41605 0H0V26.4573H5.41605V0Z"/>
+<path fill="currentColor" transform="translate(31.493 16.363) scale(1.00302 0.99989)" d="M5.41605 0H0V26.4573H5.41605V0Z"/>
+<path fill="currentColor" transform="translate(62.122 16.363) scale(1.00102 0.99989)" d="M5.41605 0H0V34.2479H5.41605V0Z"/>
+<path fill="currentColor" transform="translate(43.708 50.607) scale(1.00211 1.00036)" d="M18.3753 0H0V5.39088H18.3753V0Z"/>
+<path fill="currentColor" transform="translate(21.913 0.000) scale(1.00102 0.99998)" d="M5.41605 0H0V42.8185H5.41605V0Z"/>
+</svg>
+<span>Made in Digio</span>
+    </a>
+    <nav class="rm-footer__links" aria-label="Pie de página">
+      <a href="/remembrances-mcp/es/docs/">Docs</a>
+      <a href="https://github.com/madeindigio/remembrances-mcp" rel="noopener">GitHub</a>
+      <a href="https://github.com/madeindigio/remembrances-mcp/releases" rel="noopener">Versiones</a>
+      <a href="https://github.com/madeindigio/remembrances-mcp/blob/main/LICENSE.txt" rel="noopener">Licencia</a>
+      <a href="https://digio.es/privacidad" rel="noopener">Privacidad</a>
+    </nav>
+  </div>
+</footer>
+
+    </div>
+    <script src="/remembrances-mcp/js/main.min.d276dabb71aa4f31fbb7db73dc85ce6a5f5a12ef3b165a1440b0fb2541a30584.js" integrity="sha256-0nbau3GqTzH7t9tz3IXOal9aEu87FloUQLD7JUGjBYQ=" crossorigin="anonymous"></script>
+<script defer src="/remembrances-mcp/js/click-to-copy.min.73478a7d4807698aed7e355eb23f9890ca18fea3158604c8471746d046702bad.js" integrity="sha256-c0eKfUgHaYrtfjVesj&#43;YkMoY/qMVhgTIRxdG0EZwK60=" crossorigin="anonymous"></script>
+<script src='/remembrances-mcp/js/tabpane-persist.js'></script>
+
+  </body>
+</html>

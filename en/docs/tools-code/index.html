@@ -1,0 +1,485 @@
+<!doctype html>
+<html itemscope itemtype="http://schema.org/WebPage" lang="en" class="no-js">
+  <head>
+    <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+
+<link rel="alternate" type="application/rss&#43;xml" href="https://madeindigio.github.io/remembrances-mcp/en/docs/tools-code/index.xml">
+<meta name="robots" content="index, follow">
+
+
+<link rel="shortcut icon" href="/remembrances-mcp/favicons/favicon.ico" >
+<link rel="apple-touch-icon" href="/remembrances-mcp/favicons/apple-touch-icon-180x180.png" sizes="180x180">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/favicon-16x16.png" sizes="16x16">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/favicon-32x32.png" sizes="32x32">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-36x36.png" sizes="36x36">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-48x48.png" sizes="48x48">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-72x72.png" sizes="72x72">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-96x96.png" sizes="96x96">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-144x144.png" sizes="144x144">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-192x192.png" sizes="192x192">
+
+<title>Code Indexing Tools | Remembrances</title>
+<meta name="description" content="Source code indexing and semantic search">
+<meta property="og:url" content="https://madeindigio.github.io/remembrances-mcp/en/docs/tools-code/">
+  <meta property="og:site_name" content="Remembrances">
+  <meta property="og:title" content="Code Indexing Tools">
+  <meta property="og:description" content="Source code indexing and semantic search">
+  <meta property="og:locale" content="en">
+  <meta property="og:type" content="website">
+    <meta property="og:image" content="https://madeindigio.github.io/remembrances-mcp/images/og-card.png">
+
+  <meta itemprop="name" content="Code Indexing Tools">
+  <meta itemprop="description" content="Source code indexing and semantic search">
+  <meta itemprop="wordCount" content="652">
+  <meta itemprop="image" content="https://madeindigio.github.io/remembrances-mcp/images/og-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://madeindigio.github.io/remembrances-mcp/images/og-card.png">
+  <meta name="twitter:title" content="Code Indexing Tools">
+  <meta name="twitter:description" content="Source code indexing and semantic search">
+<link rel="preload" href="/remembrances-mcp/scss/main.min.a8c2987fc82e43f236ff9ffdec84dd5db7106aafc588a07bbeedb75674b05cfb.css" as="style" integrity="sha256-qMKYf8guQ/I2/5/97ITdXbcQaq/FiKB7vu23VnSwXPs=" crossorigin="anonymous">
+<link href="/remembrances-mcp/scss/main.min.a8c2987fc82e43f236ff9ffdec84dd5db7106aafc588a07bbeedb75674b05cfb.css" rel="stylesheet" integrity="sha256-qMKYf8guQ/I2/5/97ITdXbcQaq/FiKB7vu23VnSwXPs=" crossorigin="anonymous">
+<script
+  src="https://code.jquery.com/jquery-3.7.1.min.js"
+  integrity="sha512-v2CJ7UaYy4JwqLDIrZUI/4hqeoQieOmAZNXBeQyjo21dadnwR+8ZaIJVT8EE2iyI61OV8e6M8PP2/4hpQINQ/g=="
+  crossorigin="anonymous"></script>
+<script defer
+  src="https://unpkg.com/lunr@2.3.9/lunr.min.js"
+  integrity="sha384-203J0SNzyqHby3iU6hzvzltrWi/M41wOP5Gu+BiJMz5nwKykbkUx8Kp7iti0Lpli"
+  crossorigin="anonymous"></script>
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#191e25">
+<link rel="icon" type="image/svg+xml" href="/remembrances-mcp/favicons/favicon.svg">
+<link rel="preload" href="/remembrances-mcp/fonts/gt-ultra-median-regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/remembrances-mcp/fonts/manrope-variable-latin.woff2" as="font" type="font/woff2" crossorigin>
+<script>document.documentElement.classList.add('rm-js');</script>
+
+  </head>
+  <body class="td-section">
+    <header>
+      <a class="rm-skip" href="#content">Skip to content</a>
+<nav class="rm-nav" aria-label="Main">
+  <div class="rm-navbar">
+    <a class="rm-brand" href="/remembrances-mcp/en/"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="24" height="24" aria-hidden="true" focusable="false" class="rm-mark"><circle cx="20" cy="32" r="12" fill="none" stroke="#e6e2dd" stroke-width="4"/><rect x="40" y="18" width="4" height="28" fill="#e6e2dd"/><circle cx="52" cy="32" r="4" fill="#bcffe9"/></svg>
+<span class="rm-brand__name">remembrances</span>
+    </a>
+    <div class="rm-navlinks">
+      <a href="/remembrances-mcp/en/">Home</a>
+      <a href="/remembrances-mcp/en/docs/" class="cur">Docs</a>
+      <a href="/remembrances-mcp/en/docs/tools-memory/">Tools</a>
+      <a href="/remembrances-mcp/en/docs/team-mode/">Team mode</a>
+      <a href="/remembrances-mcp/en/blog/">Blog</a>
+      <a href="/remembrances-mcp/en/about/">About</a>
+      </div>
+    <div class="rm-lang" role="group" aria-label="Language">
+      <span class="rm-lang__cur" lang="en" title="English">EN</span>
+        <span aria-hidden="true">·</span><a href="/remembrances-mcp/es/docs/tools-code/" hreflang="es" lang="es" title="Español">ES</a>
+        </div>
+    <div class="rm-search"><div class="td-search td-search--offline">
+  <div class="td-search__icon"></div>
+  <input
+    type="search"
+    class="td-search__input form-control"
+    placeholder="Search this site…"
+    aria-label="Search this site…"
+    autocomplete="off"
+    
+    data-offline-search-index-json-src="/remembrances-mcp/offline-search-index.c6db26cee5fa1e80fc8507dfe5a8808a.json"
+    data-offline-search-base-href="/"
+    data-offline-search-max-results="10"
+  >
+</div></div>
+  </div>
+</nav>
+
+    </header>
+    <div class="container-fluid td-outer">
+      <div class="td-main" data-bs-spy="scroll" data-bs-target=".td-toc" data-bs-root-margin="0px 0px -10%">
+        <div class="row flex-xl-nowrap">
+          <aside class="col-12 col-md-3 col-xl-2 td-sidebar d-print-none">
+            <div class="rm-side">
+  <button class="rm-side__toggle d-md-none" type="button" data-bs-toggle="collapse" data-bs-target="#rm-side-nav" aria-controls="rm-side-nav" aria-expanded="false">Documentation menu</button>
+  <nav class="rm-side__nav collapse d-md-block" id="rm-side-nav" aria-label="Documentation">
+    <div class="rm-side__group">
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/">Documentation</a>
+      </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Getting started</span>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/getting-started/">Getting Started</a>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/ai-clients-setup/">AI Clients Setup</a>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/how-to-use/">Help System</a>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/examples/">Examples</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Memory tools</span>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/tools-memory/">Memory Tools</a>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/tools-events/">Events Tools</a>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/events/">Ref: Events</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Knowledge base</span>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/tools-kb/">KB Tools</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Code</span>
+        <a class="rm-side__link cur" href="/remembrances-mcp/en/docs/tools-code/" aria-current="page">Code Tools</a>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/code-indexing/">Ref: Code Indexing</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Operate</span>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/configuration/">Configuration</a>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/gguf-models/">GGUF Models</a>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/surrealdb/">SurrealDB 4</a>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/team-mode/">Team Mode</a>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/troubleshooting/">Troubleshooting</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Project</span>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/roadmap/">Roadmap</a>
+        </div>
+      </nav>
+</div>
+
+          </aside>
+          <aside class="d-none d-xl-block col-xl-2 td-sidebar-toc d-print-none">
+            <div class="td-page-meta ms-2 pb-1 pt-2 mb-0">
+
+</div>
+
+            <div class="td-toc" data-proofer-ignore>
+<div class="td-toc-title">
+      <span class="td-toc-title__text">On this page</span>
+      <a class="td-toc-title__link" title="Top of page" href="#"></a>
+    </div>
+    <nav id="TableOfContents">
+  <ul>
+    <li><a href="#tool-categories">Tool Categories</a>
+      <ul>
+        <li><a href="#indexing-tools">Indexing Tools</a></li>
+        <li><a href="#search-tools">Search Tools</a></li>
+        <li><a href="#manipulation-tools">Manipulation Tools</a></li>
+      </ul>
+    </li>
+    <li><a href="#recommended-prompts">Recommended Prompts</a>
+      <ul>
+        <li><a href="#for-indexing-projects">For Indexing Projects</a></li>
+        <li><a href="#for-searching-code-semantic-search">For Searching Code (Semantic Search)</a></li>
+        <li><a href="#for-finding-specific-symbols">For Finding Specific Symbols</a></li>
+        <li><a href="#for-hybrid-search">For Hybrid Search</a></li>
+        <li><a href="#for-code-manipulation">For Code Manipulation</a></li>
+      </ul>
+    </li>
+    <li><a href="#typical-workflow">Typical Workflow</a>
+      <ul>
+        <li><a href="#1-index-project">1. Index Project</a></li>
+        <li><a href="#2-explore-structure">2. Explore Structure</a></li>
+        <li><a href="#3-search-and-navigate">3. Search and Navigate</a></li>
+        <li><a href="#4-modify-and-update">4. Modify and Update</a></li>
+      </ul>
+    </li>
+    <li><a href="#supported-languages">Supported Languages</a></li>
+    <li><a href="#best-practices">Best Practices</a>
+      <ul>
+        <li><a href="#project-organization">Project Organization</a></li>
+        <li><a href="#efficient-searches">Efficient Searches</a></li>
+        <li><a href="#keeping-index-updated">Keeping Index Updated</a></li>
+      </ul>
+    </li>
+    <li><a href="#specialized-embedding-models">Specialized Embedding Models</a></li>
+    <li><a href="#see-more">See More</a></li>
+  </ul>
+</nav>
+  </div>
+
+            <div class="taxonomy taxonomy-terms-cloud taxo-categories">
+      <h5 class="taxonomy-title">Categories</h5>
+      <ul class="taxonomy-terms">
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/categories/history/" data-taxonomy-term="history"><span class="taxonomy-label">History</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/categories/release/" data-taxonomy-term="release"><span class="taxonomy-label">Release</span><span class="taxonomy-count">5</span></a></li>
+        </ul>
+    </div>
+  <div class="taxonomy taxonomy-terms-cloud taxo-tags">
+      <h5 class="taxonomy-title">Tags</h5>
+      <ul class="taxonomy-terms">
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/announcement/" data-taxonomy-term="announcement"><span class="taxonomy-label">Announcement</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/bugfix/" data-taxonomy-term="bugfix"><span class="taxonomy-label">Bugfix</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/changelog/" data-taxonomy-term="changelog"><span class="taxonomy-label">Changelog</span><span class="taxonomy-count">3</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/code-indexing/" data-taxonomy-term="code-indexing"><span class="taxonomy-label">Code-Indexing</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/embeddings/" data-taxonomy-term="embeddings"><span class="taxonomy-label">Embeddings</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/events/" data-taxonomy-term="events"><span class="taxonomy-label">Events</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/features/" data-taxonomy-term="features"><span class="taxonomy-label">Features</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/history/" data-taxonomy-term="history"><span class="taxonomy-label">History</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/http/" data-taxonomy-term="http"><span class="taxonomy-label">Http</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/languages/" data-taxonomy-term="languages"><span class="taxonomy-label">Languages</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/name/" data-taxonomy-term="name"><span class="taxonomy-label">Name</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/origin/" data-taxonomy-term="origin"><span class="taxonomy-label">Origin</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/release/" data-taxonomy-term="release"><span class="taxonomy-label">Release</span><span class="taxonomy-count">9</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/stability/" data-taxonomy-term="stability"><span class="taxonomy-label">Stability</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/streaming/" data-taxonomy-term="streaming"><span class="taxonomy-label">Streaming</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/update/" data-taxonomy-term="update"><span class="taxonomy-label">Update</span><span class="taxonomy-count">5</span></a></li>
+        </ul>
+    </div>
+  
+
+          </aside>
+          <main class="col-12 col-md-9 col-xl-8 ps-md-5" role="main">
+            
+  
+
+            <nav aria-label="breadcrumb" class="td-breadcrumbs">
+  <ol class="breadcrumb">
+  <li class="breadcrumb-item">
+    <a href="/remembrances-mcp/en/docs/">Documentation</a></li>
+  <li class="breadcrumb-item active" aria-current="page">
+    Code Tools</li>
+  </ol>
+</nav><div class="td-content" id="content">
+  <h1>Code Indexing Tools</h1>
+  <div class="lead">Source code indexing and semantic search</div>
+  <header class="article-meta">
+    
+<div class="rm-chips">
+      <span class="rm-chip">4 minute read</span>
+    </div>
+    </header>
+  <p>Code tools enable indexing entire projects for semantic search, intelligent navigation, and code manipulation using AST analysis with Tree-sitter.</p>
+<h2 id="tool-categories">Tool Categories</h2>
+<h3 id="indexing-tools">Indexing Tools</h3>
+<p>Manage code project indexing:</p>
+<ul>
+<li><code>code_index_project</code>: Start indexing a project (async execution)</li>
+<li><code>code_index_status</code>: Check indexing job progress</li>
+<li><code>code_list_projects</code>: List all indexed projects</li>
+<li><code>code_delete_project</code>: Remove a project and its data</li>
+<li><code>code_reindex_file</code>: Update index for a specific file</li>
+<li><code>code_get_project_stats</code>: Get project statistics</li>
+<li><code>code_get_file_symbols</code>: List symbols in a specific file</li>
+</ul>
+<h3 id="search-tools">Search Tools</h3>
+<p>Find code using different methods:</p>
+<ul>
+<li><code>code_get_symbols_overview</code>: Get high-level file structure (use first!)</li>
+<li><code>code_find_symbol</code>: Find by name or path pattern</li>
+<li><code>code_search_symbols_semantic</code>: Natural language search</li>
+<li><code>code_search_pattern</code>: Text/regex pattern search</li>
+<li><code>code_find_references</code>: Find symbol usages</li>
+<li><code>code_hybrid_search</code>: Combined semantic + pattern search</li>
+</ul>
+<h3 id="manipulation-tools">Manipulation Tools</h3>
+<p>Modify source code:</p>
+<ul>
+<li><code>code_replace_symbol</code>: Replace a symbol&rsquo;s entire body</li>
+<li><code>code_insert_after_symbol</code>: Add code after a symbol</li>
+<li><code>code_insert_before_symbol</code>: Add code before a symbol</li>
+<li><code>code_delete_symbol</code>: Remove a symbol from file</li>
+</ul>
+<h2 id="recommended-prompts">Recommended Prompts</h2>
+<h3 id="for-indexing-projects">For Indexing Projects</h3>
+<pre tabindex="0"><code>Index the project at /path/to/project with name &#34;my-project&#34;
+</code></pre><pre tabindex="0"><code>Index only Go and TypeScript files from the project at /src/backend
+</code></pre><pre tabindex="0"><code>What&#39;s the indexing status of project &#34;api-service&#34;?
+</code></pre><pre tabindex="0"><code>Show me statistics for project &#34;frontend-app&#34;
+</code></pre><h3 id="for-searching-code-semantic-search">For Searching Code (Semantic Search)</h3>
+<pre tabindex="0"><code>Find code that handles user authentication and session management
+</code></pre><pre tabindex="0"><code>Search for functions related to form data validation
+</code></pre><pre tabindex="0"><code>Where&#39;s the code that processes credit card payments?
+</code></pre><pre tabindex="0"><code>Find implementations of error handling for database operations
+</code></pre><h3 id="for-finding-specific-symbols">For Finding Specific Symbols</h3>
+<pre tabindex="0"><code>Find the definition of the UserService class
+</code></pre><pre tabindex="0"><code>Search for the authenticate method in the auth module
+</code></pre><pre tabindex="0"><code>Show me all symbols in file src/services/payment.go
+</code></pre><pre tabindex="0"><code>Find where the validateToken function is used
+</code></pre><h3 id="for-hybrid-search">For Hybrid Search</h3>
+<pre tabindex="0"><code>Search for &#34;authentication&#34; using hybrid search (semantic + text pattern)
+</code></pre><pre tabindex="0"><code>Find code related to cache that contains the word &#34;redis&#34;
+</code></pre><h3 id="for-code-manipulation">For Code Manipulation</h3>
+<pre tabindex="0"><code>Replace the login method with this new implementation: [code]
+</code></pre><pre tabindex="0"><code>Insert this new function after the validateUser method
+</code></pre><pre tabindex="0"><code>Delete the obsolete oldAuthentication method
+</code></pre><h2 id="typical-workflow">Typical Workflow</h2>
+<h3 id="1-index-project">1. Index Project</h3>
+<pre tabindex="0"><code>Index the backend project at /home/user/projects/api
+</code></pre><p>Wait for indexing to complete:</p>
+<pre tabindex="0"><code>Check indexing status for project &#34;api&#34;
+</code></pre><h3 id="2-explore-structure">2. Explore Structure</h3>
+<p>First get an overview of the file:</p>
+<pre tabindex="0"><code>Show me the structure of file src/auth/handler.go
+</code></pre><p>Then search for specific code:</p>
+<pre tabindex="0"><code>Find functions related to JWT in project api
+</code></pre><h3 id="3-search-and-navigate">3. Search and Navigate</h3>
+<p>Semantic search by concept:</p>
+<pre tabindex="0"><code>Search for code that implements email validation
+</code></pre><p>Or search by specific name:</p>
+<pre tabindex="0"><code>Find the processPayment function
+</code></pre><p>Find usages:</p>
+<pre tabindex="0"><code>Where is the sendEmail function called?
+</code></pre><h3 id="4-modify-and-update">4. Modify and Update</h3>
+<p>Make changes:</p>
+<pre tabindex="0"><code>Replace the validateInput method with: [new code]
+</code></pre><p>Update the index:</p>
+<pre tabindex="0"><code>Re-index file src/validation/input.go
+</code></pre><h2 id="supported-languages">Supported Languages</h2>
+<p>The system supports 14+ languages without additional configuration:</p>
+<table>
+  <thead>
+      <tr>
+          <th>Language</th>
+          <th>Extensions</th>
+          <th>Extracted Symbols</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td>Go</td>
+          <td><code>.go</code></td>
+          <td>functions, methods, structs, interfaces</td>
+      </tr>
+      <tr>
+          <td>TypeScript</td>
+          <td><code>.ts</code>, <code>.tsx</code></td>
+          <td>classes, functions, methods, interfaces</td>
+      </tr>
+      <tr>
+          <td>JavaScript</td>
+          <td><code>.js</code>, <code>.jsx</code>, <code>.mjs</code></td>
+          <td>classes, functions, methods</td>
+      </tr>
+      <tr>
+          <td>Python</td>
+          <td><code>.py</code></td>
+          <td>classes, functions, methods</td>
+      </tr>
+      <tr>
+          <td>Java</td>
+          <td><code>.java</code></td>
+          <td>classes, methods, interfaces</td>
+      </tr>
+      <tr>
+          <td>C#</td>
+          <td><code>.cs</code></td>
+          <td>classes, methods, interfaces</td>
+      </tr>
+      <tr>
+          <td>Rust</td>
+          <td><code>.rs</code></td>
+          <td>functions, structs, traits</td>
+      </tr>
+      <tr>
+          <td>C/C++</td>
+          <td><code>.c</code>, <code>.h</code>, <code>.cpp</code>, <code>.hpp</code></td>
+          <td>functions, structs, classes</td>
+      </tr>
+      <tr>
+          <td>Ruby</td>
+          <td><code>.rb</code></td>
+          <td>classes, modules, methods</td>
+      </tr>
+      <tr>
+          <td>PHP</td>
+          <td><code>.php</code></td>
+          <td>classes, functions, methods</td>
+      </tr>
+      <tr>
+          <td>Swift</td>
+          <td><code>.swift</code></td>
+          <td>classes, structs, protocols</td>
+      </tr>
+      <tr>
+          <td>Kotlin</td>
+          <td><code>.kt</code></td>
+          <td>classes, functions, interfaces</td>
+      </tr>
+  </tbody>
+</table>
+<h2 id="best-practices">Best Practices</h2>
+<h3 id="project-organization">Project Organization</h3>
+<ul>
+<li>Index related codebases as separate projects</li>
+<li>Use descriptive project names for easy identification</li>
+<li>Include only the languages you actively work with</li>
+</ul>
+<h3 id="efficient-searches">Efficient Searches</h3>
+<p><strong>For conceptual search:</strong></p>
+<pre tabindex="0"><code>Search for functions that handle data caching
+Find code related to form validation
+</code></pre><p><strong>For specific symbols:</strong></p>
+<pre tabindex="0"><code>Find the UserRepository class
+Search for the findById method
+</code></pre><p><strong>For code exploration:</strong></p>
+<pre tabindex="0"><code>Show me the structure of auth/service.go
+List all symbols in payment/processor.ts
+</code></pre><h3 id="keeping-index-updated">Keeping Index Updated</h3>
+<ul>
+<li>The indexer detects changes automatically if watching is enabled</li>
+<li>For manual updates, use <code>code_reindex_file</code> after significant changes</li>
+<li>Re-index the entire project if you&rsquo;ve made major structural changes</li>
+</ul>
+<h2 id="specialized-embedding-models">Specialized Embedding Models</h2>
+<p>For optimal code search results, configure a specialized model:</p>
+<p><strong>Recommended models:</strong></p>
+<ul>
+<li>GGUF: <code>coderankembed.Q4_K_M.gguf</code> - CodeRankEmbed optimized for code</li>
+<li>Ollama: <code>jina/jina-embeddings-v2-base-code</code> - Jina Code Embeddings</li>
+<li>OpenAI: <code>text-embedding-3-large</code> - Also works well for code</li>
+</ul>
+<p><strong>Configuration:</strong></p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="c1"># General model + code-specific model</span>
+</span></span><span class="line"><span class="cl"><span class="nb">export</span> <span class="nv">GOMEM_GGUF_MODEL_PATH</span><span class="o">=</span><span class="s2">&#34;/path/to/nomic-embed-text-v1.5.Q4_K_M.gguf&#34;</span>
+</span></span><span class="line"><span class="cl"><span class="nb">export</span> <span class="nv">GOMEM_CODE_GGUF_MODEL_PATH</span><span class="o">=</span><span class="s2">&#34;/path/to/coderankembed.Q4_K_M.gguf&#34;</span>
+</span></span></code></pre></div><p>See the <a href="/en/docs/configuration/">Configuration</a> section for more details.</p>
+<h2 id="see-more">See More</h2>
+<p>For detailed documentation of each tool:</p>
+<pre tabindex="0"><code>how_to_use(&#34;code&#34;)
+how_to_use(&#34;code_index_project&#34;)
+how_to_use(&#34;code_search_symbols_semantic&#34;)
+how_to_use(&#34;code_find_symbol&#34;)
+how_to_use(&#34;code_hybrid_search&#34;)
+</code></pre><p>Also check:</p>
+<ul>
+<li><a href="/en/docs/code-indexing/">Code Indexing</a> - Complete user guide</li>
+</ul>
+
+  <div class="section-index">
+    
+    
+    </div>
+<nav class="rm-pager" aria-label="Previous / Next">
+  <a class="rm-pager__link" href="/remembrances-mcp/en/docs/tools-kb/" rel="prev"><span>Previous</span><strong>KB Tools</strong></a>
+    <a class="rm-pager__link rm-pager__link--next" href="/remembrances-mcp/en/docs/code-indexing/" rel="next"><span>Next</span><strong>Ref: Code Indexing</strong></a>
+    </nav>
+</div>
+
+          </main>
+        </div>
+      </div>
+      <footer class="rm-footer d-print-none">
+  <div class="rm-footer__inner">
+    <a class="rm-footer__brand" href="https://digio.es" rel="noopener"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 56" width="108" height="56" class="rm-digio" role="img" aria-label="Digio"><title>Digio</title>
+<path fill="currentColor" transform="translate(80.611 15.786) scale(1.00191 0.99997)" d="M27.3366 13.8072C27.3366 21.7435 21.3396 27.6143 13.6683 27.6143C5.99696 27.6143 0 21.6921 0 13.8072C0 5.92225 6.14218 0 13.6683 0C21.1944 0 27.3366 5.81941 27.3366 13.8072ZM5.46731 13.8072C5.46731 18.9066 9.06378 22.4206 13.6683 22.4206C18.2728 22.4206 21.8692 18.9066 21.8692 13.8072C21.8692 8.70768 18.2301 5.19376 13.6683 5.19376C9.10649 5.19376 5.46731 8.70768 5.46731 13.8072Z"/>
+<path fill="currentColor" transform="translate(40.165 15.786) scale(1.00191 0.99997)" d="M27.3366 13.8072C27.3366 21.7435 21.3396 27.6143 13.6683 27.6143C5.99696 27.6143 0 21.6921 0 13.8072C0 5.92225 6.14218 0 13.6683 0C21.1944 0 27.3366 5.81941 27.3366 13.8072ZM5.46731 13.8072C5.46731 18.9066 9.06378 22.4206 13.6683 22.4206C18.2728 22.4206 21.8692 18.9066 21.8692 13.8072C21.8692 8.70768 18.2301 5.19376 13.6683 5.19376C9.10649 5.19376 5.46731 8.70768 5.46731 13.8072Z"/>
+<path fill="currentColor" transform="translate(0.000 15.786) scale(1.00191 0.99997)" d="M27.3366 13.8072C27.3366 21.7435 21.3396 27.6143 13.6683 27.6143C5.99696 27.6143 0 21.6921 0 13.8072C0 5.92225 6.14218 0 13.6683 0C21.1944 0 27.3366 5.81941 27.3366 13.8072ZM5.46731 13.8072C5.46731 18.9066 9.06378 22.4206 13.6683 22.4206C18.2728 22.4206 21.8692 18.9066 21.8692 13.8072C21.8692 8.70768 18.2301 5.19376 13.6683 5.19376C9.10649 5.19376 5.46731 8.70768 5.46731 13.8072Z"/>
+<path fill="currentColor" transform="translate(71.690 16.363) scale(1.00102 0.99989)" d="M5.41605 0H0V26.4573H5.41605V0Z"/>
+<path fill="currentColor" transform="translate(31.493 16.363) scale(1.00302 0.99989)" d="M5.41605 0H0V26.4573H5.41605V0Z"/>
+<path fill="currentColor" transform="translate(62.122 16.363) scale(1.00102 0.99989)" d="M5.41605 0H0V34.2479H5.41605V0Z"/>
+<path fill="currentColor" transform="translate(43.708 50.607) scale(1.00211 1.00036)" d="M18.3753 0H0V5.39088H18.3753V0Z"/>
+<path fill="currentColor" transform="translate(21.913 0.000) scale(1.00102 0.99998)" d="M5.41605 0H0V42.8185H5.41605V0Z"/>
+</svg>
+<span>Made in Digio</span>
+    </a>
+    <nav class="rm-footer__links" aria-label="Footer">
+      <a href="/remembrances-mcp/en/docs/">Docs</a>
+      <a href="https://github.com/madeindigio/remembrances-mcp" rel="noopener">GitHub</a>
+      <a href="https://github.com/madeindigio/remembrances-mcp/releases" rel="noopener">Releases</a>
+      <a href="https://github.com/madeindigio/remembrances-mcp/blob/main/LICENSE.txt" rel="noopener">License</a>
+      <a href="https://digio.es/privacidad" rel="noopener">Privacy</a>
+    </nav>
+  </div>
+</footer>
+
+    </div>
+    <script src="/remembrances-mcp/js/main.min.d276dabb71aa4f31fbb7db73dc85ce6a5f5a12ef3b165a1440b0fb2541a30584.js" integrity="sha256-0nbau3GqTzH7t9tz3IXOal9aEu87FloUQLD7JUGjBYQ=" crossorigin="anonymous"></script>
+<script defer src="/remembrances-mcp/js/click-to-copy.min.73478a7d4807698aed7e355eb23f9890ca18fea3158604c8471746d046702bad.js" integrity="sha256-c0eKfUgHaYrtfjVesj&#43;YkMoY/qMVhgTIRxdG0EZwK60=" crossorigin="anonymous"></script>
+<script src='/remembrances-mcp/js/tabpane-persist.js'></script>
+
+  </body>
+</html>

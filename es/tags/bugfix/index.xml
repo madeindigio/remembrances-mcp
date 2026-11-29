@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>Bugfix on Remembrances</title>
+    <link>https://madeindigio.github.io/remembrances-mcp/es/tags/bugfix/</link>
+    <description>Recent content in Bugfix on Remembrances</description>
+    <generator>Hugo</generator>
+    <language>es</language>
+    <lastBuildDate>Sat, 20 Dec 2025 00:00:00 +0000</lastBuildDate>
+    <atom:link href="https://madeindigio.github.io/remembrances-mcp/es/tags/bugfix/index.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>Lanzamiento 1.17.3</title>
+      <link>https://madeindigio.github.io/remembrances-mcp/es/blog/2025/release-1.17.3/</link>
+      <pubDate>Sat, 20 Dec 2025 00:00:00 +0000</pubDate>
+      <guid>https://madeindigio.github.io/remembrances-mcp/es/blog/2025/release-1.17.3/</guid>
+      <description>&lt;p&gt;¡La versión &lt;strong&gt;1.17.3&lt;/strong&gt; de Remembrances-MCP ya está disponible! Este es un lanzamiento enfocado en estabilidad que aborda problemas importantes de compatibilidad y registro de eventos.&lt;/p&gt;&#xA;&lt;h2 id=&#34;correcciones&#34;&gt;Correcciones&lt;/h2&gt;&#xA;&lt;h3 id=&#34;gestión-de-sesiones-mejorada-en-modo-http-con-streaming&#34;&gt;Gestión de Sesiones Mejorada en Modo HTTP con Streaming&lt;/h3&gt;&#xA;&lt;p&gt;Hemos mejorado el modo HTTP con streaming con mejor manejo de sesiones:&lt;/p&gt;&#xA;&lt;ul&gt;&#xA;&lt;li&gt;&lt;strong&gt;Mejor registro:&lt;/strong&gt; Los problemas de falta de sesión ahora se registran correctamente en modo HTTP con streaming, facilitando el diagnóstico de problemas de conexión&lt;/li&gt;&#xA;&lt;li&gt;&lt;strong&gt;Depuración mejorada:&lt;/strong&gt; Mayor visibilidad del ciclo de vida de las sesiones ayuda a resolver problemas de integración&lt;/li&gt;&#xA;&lt;/ul&gt;&#xA;&lt;h3 id=&#34;compatibilidad-mejorada-con-clientes-mcp&#34;&gt;Compatibilidad Mejorada con Clientes MCP&lt;/h3&gt;&#xA;&lt;p&gt;Corregido un problema crítico que afectaba a algunos clientes MCP:&lt;/p&gt;</description>
+    </item>
+  </channel>
+</rss>

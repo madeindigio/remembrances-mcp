@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>Languages on Remembrances</title>
+    <link>https://madeindigio.github.io/remembrances-mcp/es/tags/languages/</link>
+    <description>Recent content in Languages on Remembrances</description>
+    <generator>Hugo</generator>
+    <language>es</language>
+    <lastBuildDate>Mon, 19 Jan 2026 00:00:00 +0000</lastBuildDate>
+    <atom:link href="https://madeindigio.github.io/remembrances-mcp/es/tags/languages/index.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>Lanzamiento 1.19.2</title>
+      <link>https://madeindigio.github.io/remembrances-mcp/es/blog/2025/release-1.19.2/</link>
+      <pubDate>Mon, 19 Jan 2026 00:00:00 +0000</pubDate>
+      <guid>https://madeindigio.github.io/remembrances-mcp/es/blog/2025/release-1.19.2/</guid>
+      <description>&lt;p&gt;¡La versión &lt;strong&gt;1.19.2&lt;/strong&gt; de Remembrances-MCP ya está disponible! Este lanzamiento amplía el soporte de lenguajes para indexación de código y mejora la estabilidad.&lt;/p&gt;&#xA;&lt;h2 id=&#34;novedades&#34;&gt;Novedades&lt;/h2&gt;&#xA;&lt;h3 id=&#34;soporte-ampliado-de-lenguajes-para-indexación-de-código&#34;&gt;Soporte Ampliado de Lenguajes para Indexación de Código&lt;/h3&gt;&#xA;&lt;p&gt;Remembrances-MCP ahora comprende e indexa código en aún más lenguajes y frameworks:&lt;/p&gt;&#xA;&lt;ul&gt;&#xA;&lt;li&gt;&lt;strong&gt;Svelte:&lt;/strong&gt; Soporte completo para componentes Svelte, permitiendo mejor comprensión de código en proyectos basados en Svelte&lt;/li&gt;&#xA;&lt;li&gt;&lt;strong&gt;MDX:&lt;/strong&gt; Indexa y busca archivos MDX, perfecto para flujos de trabajo de documentación como código&lt;/li&gt;&#xA;&lt;li&gt;&lt;strong&gt;Markdown:&lt;/strong&gt; Soporte mejorado para archivos Markdown estándar&lt;/li&gt;&#xA;&lt;li&gt;&lt;strong&gt;Vue:&lt;/strong&gt; Soporte completo de componentes Vue.js para mejor navegación de proyectos&lt;/li&gt;&#xA;&lt;li&gt;&lt;strong&gt;Lua:&lt;/strong&gt; Soporte para scripts Lua, ideal para sistemas embebidos y desarrollo de juegos&lt;/li&gt;&#xA;&lt;/ul&gt;&#xA;&lt;p&gt;Estas adiciones hacen de Remembrances-MCP una herramienta más versátil para proyectos multi-lenguaje y stacks de desarrollo web moderno.&lt;/p&gt;</description>
+    </item>
+  </channel>
+</rss>

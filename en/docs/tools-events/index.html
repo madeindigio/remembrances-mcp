@@ -1,0 +1,494 @@
+<!doctype html>
+<html itemscope itemtype="http://schema.org/WebPage" lang="en" class="no-js">
+  <head>
+    <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+
+<link rel="alternate" type="application/rss&#43;xml" href="https://madeindigio.github.io/remembrances-mcp/en/docs/tools-events/index.xml">
+<meta name="robots" content="index, follow">
+
+
+<link rel="shortcut icon" href="/remembrances-mcp/favicons/favicon.ico" >
+<link rel="apple-touch-icon" href="/remembrances-mcp/favicons/apple-touch-icon-180x180.png" sizes="180x180">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/favicon-16x16.png" sizes="16x16">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/favicon-32x32.png" sizes="32x32">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-36x36.png" sizes="36x36">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-48x48.png" sizes="48x48">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-72x72.png" sizes="72x72">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-96x96.png" sizes="96x96">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-144x144.png" sizes="144x144">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-192x192.png" sizes="192x192">
+
+<title>Events Tools | Remembrances</title>
+<meta name="description" content="Temporal event storage and hybrid search">
+<meta property="og:url" content="https://madeindigio.github.io/remembrances-mcp/en/docs/tools-events/">
+  <meta property="og:site_name" content="Remembrances">
+  <meta property="og:title" content="Events Tools">
+  <meta property="og:description" content="Temporal event storage and hybrid search">
+  <meta property="og:locale" content="en">
+  <meta property="og:type" content="website">
+    <meta property="og:image" content="https://madeindigio.github.io/remembrances-mcp/images/og-card.png">
+
+  <meta itemprop="name" content="Events Tools">
+  <meta itemprop="description" content="Temporal event storage and hybrid search">
+  <meta itemprop="wordCount" content="726">
+  <meta itemprop="image" content="https://madeindigio.github.io/remembrances-mcp/images/og-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://madeindigio.github.io/remembrances-mcp/images/og-card.png">
+  <meta name="twitter:title" content="Events Tools">
+  <meta name="twitter:description" content="Temporal event storage and hybrid search">
+<link rel="preload" href="/remembrances-mcp/scss/main.min.a8c2987fc82e43f236ff9ffdec84dd5db7106aafc588a07bbeedb75674b05cfb.css" as="style" integrity="sha256-qMKYf8guQ/I2/5/97ITdXbcQaq/FiKB7vu23VnSwXPs=" crossorigin="anonymous">
+<link href="/remembrances-mcp/scss/main.min.a8c2987fc82e43f236ff9ffdec84dd5db7106aafc588a07bbeedb75674b05cfb.css" rel="stylesheet" integrity="sha256-qMKYf8guQ/I2/5/97ITdXbcQaq/FiKB7vu23VnSwXPs=" crossorigin="anonymous">
+<script
+  src="https://code.jquery.com/jquery-3.7.1.min.js"
+  integrity="sha512-v2CJ7UaYy4JwqLDIrZUI/4hqeoQieOmAZNXBeQyjo21dadnwR+8ZaIJVT8EE2iyI61OV8e6M8PP2/4hpQINQ/g=="
+  crossorigin="anonymous"></script>
+<script defer
+  src="https://unpkg.com/lunr@2.3.9/lunr.min.js"
+  integrity="sha384-203J0SNzyqHby3iU6hzvzltrWi/M41wOP5Gu+BiJMz5nwKykbkUx8Kp7iti0Lpli"
+  crossorigin="anonymous"></script>
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#191e25">
+<link rel="icon" type="image/svg+xml" href="/remembrances-mcp/favicons/favicon.svg">
+<link rel="preload" href="/remembrances-mcp/fonts/gt-ultra-median-regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/remembrances-mcp/fonts/manrope-variable-latin.woff2" as="font" type="font/woff2" crossorigin>
+<script>document.documentElement.classList.add('rm-js');</script>
+
+  </head>
+  <body class="td-section">
+    <header>
+      <a class="rm-skip" href="#content">Skip to content</a>
+<nav class="rm-nav" aria-label="Main">
+  <div class="rm-navbar">
+    <a class="rm-brand" href="/remembrances-mcp/en/"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="24" height="24" aria-hidden="true" focusable="false" class="rm-mark"><circle cx="20" cy="32" r="12" fill="none" stroke="#e6e2dd" stroke-width="4"/><rect x="40" y="18" width="4" height="28" fill="#e6e2dd"/><circle cx="52" cy="32" r="4" fill="#bcffe9"/></svg>
+<span class="rm-brand__name">remembrances</span>
+    </a>
+    <div class="rm-navlinks">
+      <a href="/remembrances-mcp/en/">Home</a>
+      <a href="/remembrances-mcp/en/docs/" class="cur">Docs</a>
+      <a href="/remembrances-mcp/en/docs/tools-memory/">Tools</a>
+      <a href="/remembrances-mcp/en/docs/team-mode/">Team mode</a>
+      <a href="/remembrances-mcp/en/blog/">Blog</a>
+      <a href="/remembrances-mcp/en/about/">About</a>
+      </div>
+    <div class="rm-lang" role="group" aria-label="Language">
+      <span class="rm-lang__cur" lang="en" title="English">EN</span>
+        <span aria-hidden="true">·</span><a href="/remembrances-mcp/es/docs/tools-events/" hreflang="es" lang="es" title="Español">ES</a>
+        </div>
+    <div class="rm-search"><div class="td-search td-search--offline">
+  <div class="td-search__icon"></div>
+  <input
+    type="search"
+    class="td-search__input form-control"
+    placeholder="Search this site…"
+    aria-label="Search this site…"
+    autocomplete="off"
+    
+    data-offline-search-index-json-src="/remembrances-mcp/offline-search-index.c6db26cee5fa1e80fc8507dfe5a8808a.json"
+    data-offline-search-base-href="/"
+    data-offline-search-max-results="10"
+  >
+</div></div>
+  </div>
+</nav>
+
+    </header>
+    <div class="container-fluid td-outer">
+      <div class="td-main" data-bs-spy="scroll" data-bs-target=".td-toc" data-bs-root-margin="0px 0px -10%">
+        <div class="row flex-xl-nowrap">
+          <aside class="col-12 col-md-3 col-xl-2 td-sidebar d-print-none">
+            <div class="rm-side">
+  <button class="rm-side__toggle d-md-none" type="button" data-bs-toggle="collapse" data-bs-target="#rm-side-nav" aria-controls="rm-side-nav" aria-expanded="false">Documentation menu</button>
+  <nav class="rm-side__nav collapse d-md-block" id="rm-side-nav" aria-label="Documentation">
+    <div class="rm-side__group">
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/">Documentation</a>
+      </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Getting started</span>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/getting-started/">Getting Started</a>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/ai-clients-setup/">AI Clients Setup</a>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/how-to-use/">Help System</a>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/examples/">Examples</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Memory tools</span>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/tools-memory/">Memory Tools</a>
+        <a class="rm-side__link cur" href="/remembrances-mcp/en/docs/tools-events/" aria-current="page">Events Tools</a>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/events/">Ref: Events</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Knowledge base</span>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/tools-kb/">KB Tools</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Code</span>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/tools-code/">Code Tools</a>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/code-indexing/">Ref: Code Indexing</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Operate</span>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/configuration/">Configuration</a>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/gguf-models/">GGUF Models</a>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/surrealdb/">SurrealDB 4</a>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/team-mode/">Team Mode</a>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/troubleshooting/">Troubleshooting</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Project</span>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/roadmap/">Roadmap</a>
+        </div>
+      </nav>
+</div>
+
+          </aside>
+          <aside class="d-none d-xl-block col-xl-2 td-sidebar-toc d-print-none">
+            <div class="td-page-meta ms-2 pb-1 pt-2 mb-0">
+
+</div>
+
+            <div class="td-toc" data-proofer-ignore>
+<div class="td-toc-title">
+      <span class="td-toc-title__text">On this page</span>
+      <a class="td-toc-title__link" title="Top of page" href="#"></a>
+    </div>
+    <nav id="TableOfContents">
+  <ul>
+    <li><a href="#available-tools">Available Tools</a>
+      <ul>
+        <li><a href="#save_event">save_event</a></li>
+        <li><a href="#search_events">search_events</a></li>
+      </ul>
+    </li>
+    <li><a href="#key-features">Key Features</a></li>
+    <li><a href="#recommended-subject-patterns">Recommended Subject Patterns</a></li>
+    <li><a href="#recommended-prompts">Recommended Prompts</a>
+      <ul>
+        <li><a href="#for-saving-events">For Saving Events</a></li>
+        <li><a href="#for-searching-events">For Searching Events</a></li>
+      </ul>
+    </li>
+    <li><a href="#temporal-queries">Temporal Queries</a>
+      <ul>
+        <li><a href="#absolute-dates-rfc3339-format">Absolute Dates (RFC3339 format)</a></li>
+        <li><a href="#relative-ranges-mutually-exclusive">Relative Ranges (mutually exclusive)</a></li>
+      </ul>
+    </li>
+    <li><a href="#hybrid-search">Hybrid Search</a></li>
+    <li><a href="#common-use-cases">Common Use Cases</a>
+      <ul>
+        <li><a href="#1-conversation-history">1. Conversation History</a></li>
+        <li><a href="#2-build-logs">2. Build Logs</a></li>
+        <li><a href="#3-security-auditing">3. Security Auditing</a></li>
+        <li><a href="#4-error-tracking">4. Error Tracking</a></li>
+        <li><a href="#5-project-milestones">5. Project Milestones</a></li>
+      </ul>
+    </li>
+    <li><a href="#best-practices">Best Practices</a>
+      <ul>
+        <li><a href="#subject-organization">Subject Organization</a></li>
+        <li><a href="#useful-metadata">Useful Metadata</a></li>
+        <li><a href="#efficient-searches">Efficient Searches</a></li>
+      </ul>
+    </li>
+    <li><a href="#workflow-integration">Workflow Integration</a>
+      <ul>
+        <li><a href="#cicd-pipeline">CI/CD Pipeline</a></li>
+        <li><a href="#application-debugging">Application Debugging</a></li>
+        <li><a href="#usage-analysis">Usage Analysis</a></li>
+      </ul>
+    </li>
+    <li><a href="#see-more">See More</a></li>
+  </ul>
+</nav>
+  </div>
+
+            <div class="taxonomy taxonomy-terms-cloud taxo-categories">
+      <h5 class="taxonomy-title">Categories</h5>
+      <ul class="taxonomy-terms">
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/categories/history/" data-taxonomy-term="history"><span class="taxonomy-label">History</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/categories/release/" data-taxonomy-term="release"><span class="taxonomy-label">Release</span><span class="taxonomy-count">5</span></a></li>
+        </ul>
+    </div>
+  <div class="taxonomy taxonomy-terms-cloud taxo-tags">
+      <h5 class="taxonomy-title">Tags</h5>
+      <ul class="taxonomy-terms">
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/announcement/" data-taxonomy-term="announcement"><span class="taxonomy-label">Announcement</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/bugfix/" data-taxonomy-term="bugfix"><span class="taxonomy-label">Bugfix</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/changelog/" data-taxonomy-term="changelog"><span class="taxonomy-label">Changelog</span><span class="taxonomy-count">3</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/code-indexing/" data-taxonomy-term="code-indexing"><span class="taxonomy-label">Code-Indexing</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/embeddings/" data-taxonomy-term="embeddings"><span class="taxonomy-label">Embeddings</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/events/" data-taxonomy-term="events"><span class="taxonomy-label">Events</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/features/" data-taxonomy-term="features"><span class="taxonomy-label">Features</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/history/" data-taxonomy-term="history"><span class="taxonomy-label">History</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/http/" data-taxonomy-term="http"><span class="taxonomy-label">Http</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/languages/" data-taxonomy-term="languages"><span class="taxonomy-label">Languages</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/name/" data-taxonomy-term="name"><span class="taxonomy-label">Name</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/origin/" data-taxonomy-term="origin"><span class="taxonomy-label">Origin</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/release/" data-taxonomy-term="release"><span class="taxonomy-label">Release</span><span class="taxonomy-count">9</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/stability/" data-taxonomy-term="stability"><span class="taxonomy-label">Stability</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/streaming/" data-taxonomy-term="streaming"><span class="taxonomy-label">Streaming</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/update/" data-taxonomy-term="update"><span class="taxonomy-label">Update</span><span class="taxonomy-count">5</span></a></li>
+        </ul>
+    </div>
+  
+
+          </aside>
+          <main class="col-12 col-md-9 col-xl-8 ps-md-5" role="main">
+            
+  
+
+            <nav aria-label="breadcrumb" class="td-breadcrumbs">
+  <ol class="breadcrumb">
+  <li class="breadcrumb-item">
+    <a href="/remembrances-mcp/en/docs/">Documentation</a></li>
+  <li class="breadcrumb-item active" aria-current="page">
+    Events Tools</li>
+  </ol>
+</nav><div class="td-content" id="content">
+  <h1>Events Tools</h1>
+  <div class="lead">Temporal event storage and hybrid search</div>
+  <header class="article-meta">
+    
+<div class="rm-chips">
+      <span class="rm-chip">4 minute read</span>
+    </div>
+    </header>
+  <p>The events system provides temporal storage for logs, conversations, auditing, and historical data with hybrid search (text + semantic).</p>
+<h2 id="available-tools">Available Tools</h2>
+<h3 id="save_event">save_event</h3>
+<p>Store an event with automatic timestamp and semantic categorization by subject.</p>
+<h3 id="search_events">search_events</h3>
+<p>Query events using hybrid search (BM25 + vector similarity) with temporal filtering.</p>
+<h2 id="key-features">Key Features</h2>
+<ul>
+<li><strong>Automatic timestamps</strong>: Each event is timestamped at creation</li>
+<li><strong>Categorization by subject</strong>: Organize events with descriptive subject patterns</li>
+<li><strong>Hybrid search</strong>: Combines text search (BM25) with semantic search (vectors)</li>
+<li><strong>Temporal filtering</strong>: Query events by absolute dates or relative ranges</li>
+<li><strong>Flexible metadata</strong>: Add additional context via JSON metadata</li>
+</ul>
+<h2 id="recommended-subject-patterns">Recommended Subject Patterns</h2>
+<p>Use descriptive patterns to categorize your events:</p>
+<table>
+  <thead>
+      <tr>
+          <th>Pattern</th>
+          <th>Use</th>
+          <th>Example</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td><code>conversation:session_id</code></td>
+          <td>Conversation logs</td>
+          <td><code>conversation:chat_001</code></td>
+      </tr>
+      <tr>
+          <td><code>log:category</code></td>
+          <td>Application logs</td>
+          <td><code>log:build</code>, <code>log:deploy</code></td>
+      </tr>
+      <tr>
+          <td><code>audit:action</code></td>
+          <td>Audit events</td>
+          <td><code>audit:file_modified</code></td>
+      </tr>
+      <tr>
+          <td><code>milestone:name</code></td>
+          <td>Project milestones</td>
+          <td><code>milestone:v1.0_released</code></td>
+      </tr>
+      <tr>
+          <td><code>error:type</code></td>
+          <td>Error events</td>
+          <td><code>error:runtime</code>, <code>error:validation</code></td>
+      </tr>
+  </tbody>
+</table>
+<h2 id="recommended-prompts">Recommended Prompts</h2>
+<h3 id="for-saving-events">For Saving Events</h3>
+<p><strong>Conversation logs:</strong></p>
+<pre tabindex="0"><code>Save this conversation with subject &#34;conversation:session_123&#34;
+</code></pre><pre tabindex="0"><code>Record this user message in the current conversation
+</code></pre><p><strong>Application logs:</strong></p>
+<pre tabindex="0"><code>Save this build log with subject &#34;log:build&#34; and metadata status: &#34;success&#34;
+</code></pre><pre tabindex="0"><code>Record production deployment event with current timestamp
+</code></pre><p><strong>Auditing:</strong></p>
+<pre tabindex="0"><code>Save an audit event: user modified config.yaml file
+</code></pre><pre tabindex="0"><code>Record admin user&#39;s system access with subject &#34;audit:login&#34;
+</code></pre><p><strong>Errors:</strong></p>
+<pre tabindex="0"><code>Save this validation error with subject &#34;error:validation&#34;
+</code></pre><pre tabindex="0"><code>Record database connection error with full stack trace
+</code></pre><h3 id="for-searching-events">For Searching Events</h3>
+<p><strong>By semantic content:</strong></p>
+<pre tabindex="0"><code>Search for events related to authentication errors
+</code></pre><pre tabindex="0"><code>Find conversations about production deployment
+</code></pre><p><strong>By subject:</strong></p>
+<pre tabindex="0"><code>Show me all events of type &#34;log:build&#34;
+</code></pre><pre tabindex="0"><code>Retrieve conversation with session_id &#34;chat_001&#34;
+</code></pre><p><strong>By time range:</strong></p>
+<pre tabindex="0"><code>Search for errors from the last 24 hours
+</code></pre><pre tabindex="0"><code>Show me all build events from the last 7 days
+</code></pre><pre tabindex="0"><code>Find audit events from the last month
+</code></pre><p><strong>By absolute dates:</strong></p>
+<pre tabindex="0"><code>Search for events between 2025-01-01 and 2025-01-31
+</code></pre><pre tabindex="0"><code>Show me deploy logs since January 15th
+</code></pre><p><strong>Combined search:</strong></p>
+<pre tabindex="0"><code>Search for &#34;error:runtime&#34; events from the last 48 hours mentioning &#34;database&#34;
+</code></pre><pre tabindex="0"><code>Find conversations about microservices from the last week
+</code></pre><h2 id="temporal-queries">Temporal Queries</h2>
+<h3 id="absolute-dates-rfc3339-format">Absolute Dates (RFC3339 format)</h3>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">{</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;from_date&#34;</span><span class="p">:</span> <span class="s2">&#34;2025-01-01T00:00:00Z&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;to_date&#34;</span><span class="p">:</span> <span class="s2">&#34;2025-12-31T23:59:59Z&#34;</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span>
+</span></span></code></pre></div><h3 id="relative-ranges-mutually-exclusive">Relative Ranges (mutually exclusive)</h3>
+<p>Choose <strong>one</strong> of these parameters:</p>
+<ul>
+<li><code>last_hours: 24</code> - Last 24 hours</li>
+<li><code>last_days: 7</code> - Last 7 days</li>
+<li><code>last_months: 3</code> - Last 3 months</li>
+</ul>
+<h2 id="hybrid-search">Hybrid Search</h2>
+<p>When you provide a query, the system performs hybrid search:</p>
+<ol>
+<li><strong>BM25 text matching (50% weight)</strong> - Finds events containing search terms</li>
+<li><strong>Vector similarity (50% weight)</strong> - Finds semantically related events</li>
+</ol>
+<p>This ensures finding both exact matches and related content.</p>
+<h2 id="common-use-cases">Common Use Cases</h2>
+<h3 id="1-conversation-history">1. Conversation History</h3>
+<p><strong>Save:</strong></p>
+<pre tabindex="0"><code>Save each message with subject=&#34;conversation:session_123&#34;
+</code></pre><p><strong>Retrieve:</strong></p>
+<pre tabindex="0"><code>Search for all events with subject &#34;conversation:session_123&#34;
+</code></pre><h3 id="2-build-logs">2. Build Logs</h3>
+<p><strong>Save:</strong></p>
+<pre tabindex="0"><code>Record build event with subject=&#34;log:build&#34; and metadata {status: &#34;success&#34;, duration: 45}
+</code></pre><p><strong>Query:</strong></p>
+<pre tabindex="0"><code>Search for failed builds from the last week
+Show me all build events for project X
+</code></pre><h3 id="3-security-auditing">3. Security Auditing</h3>
+<p><strong>Save:</strong></p>
+<pre tabindex="0"><code>Record user access with subject=&#34;audit:user_login&#34; and metadata {user: &#34;admin&#34;, ip: &#34;192.168.1.10&#34;}
+</code></pre><p><strong>Query:</strong></p>
+<pre tabindex="0"><code>Search for all admin user accesses in January
+Find audit events related to file modifications
+</code></pre><h3 id="4-error-tracking">4. Error Tracking</h3>
+<p><strong>Save:</strong></p>
+<pre tabindex="0"><code>Save error with subject=&#34;error:database&#34; and full stack trace
+</code></pre><p><strong>Query:</strong></p>
+<pre tabindex="0"><code>Search for database errors from the last 48 hours
+Find all &#34;runtime&#34; type errors from the last month
+</code></pre><h3 id="5-project-milestones">5. Project Milestones</h3>
+<p><strong>Save:</strong></p>
+<pre tabindex="0"><code>Record milestone with subject=&#34;milestone:v2.0_released&#34; and metadata {version: &#34;2.0.0&#34;, features: [...]}
+</code></pre><p><strong>Query:</strong></p>
+<pre tabindex="0"><code>Show me all project milestones
+Search for releases from the last 6 months
+</code></pre><h2 id="best-practices">Best Practices</h2>
+<h3 id="subject-organization">Subject Organization</h3>
+<ul>
+<li>Use consistent conventions (namespace:identifier)</li>
+<li>Group related events with same prefix</li>
+<li>Include unique identifiers when relevant</li>
+<li>Keep subjects descriptive but concise</li>
+</ul>
+<h3 id="useful-metadata">Useful Metadata</h3>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">{</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;user_id&#34;</span><span class="p">:</span> <span class="s2">&#34;admin&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;action&#34;</span><span class="p">:</span> <span class="s2">&#34;file_edit&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;file_path&#34;</span><span class="p">:</span> <span class="s2">&#34;/config/app.yaml&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;status&#34;</span><span class="p">:</span> <span class="s2">&#34;success&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;duration_ms&#34;</span><span class="p">:</span> <span class="mi">150</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span>
+</span></span></code></pre></div><ul>
+<li>Include relevant context for future filtering</li>
+<li>Use consistent data types</li>
+<li>Add information that facilitates debugging</li>
+<li>Don&rsquo;t duplicate information from subject or content</li>
+</ul>
+<h3 id="efficient-searches">Efficient Searches</h3>
+<p><strong>Specific:</strong></p>
+<pre tabindex="0"><code>Search for exact events using subject and time range
+</code></pre><p><strong>Exploratory:</strong></p>
+<pre tabindex="0"><code>Use semantic search to find related events
+</code></pre><p><strong>Combined:</strong></p>
+<pre tabindex="0"><code>Combine subject + query + time range for maximum precision
+</code></pre><h2 id="workflow-integration">Workflow Integration</h2>
+<h3 id="cicd-pipeline">CI/CD Pipeline</h3>
+<pre tabindex="0"><code># During build
+Save build start event
+Save test results with metrics
+Save successful deployment event
+
+# For analysis
+Search for failed builds from last week
+Find production deployments from last month
+</code></pre><h3 id="application-debugging">Application Debugging</h3>
+<pre tabindex="0"><code># During execution
+Save errors with full stack trace
+Record important warnings
+
+# For debugging
+Search for errors related to module X
+Find warnings before the error occurred
+</code></pre><h3 id="usage-analysis">Usage Analysis</h3>
+<pre tabindex="0"><code># Activity tracking
+Save user action events
+Record performance metrics
+
+# For analysis
+Search for usage patterns in last month
+Find actions by specific user
+</code></pre><h2 id="see-more">See More</h2>
+<p>For detailed documentation of each tool:</p>
+<pre tabindex="0"><code>how_to_use(&#34;events&#34;)
+how_to_use(&#34;save_event&#34;)
+how_to_use(&#34;search_events&#34;)
+</code></pre><p>Also check the <a href="/en/docs/events/">Events</a> documentation for more technical details.</p>
+
+  <div class="section-index">
+    
+    
+    </div>
+<nav class="rm-pager" aria-label="Previous / Next">
+  <a class="rm-pager__link" href="/remembrances-mcp/en/docs/tools-memory/" rel="prev"><span>Previous</span><strong>Memory Tools</strong></a>
+    <a class="rm-pager__link rm-pager__link--next" href="/remembrances-mcp/en/docs/events/" rel="next"><span>Next</span><strong>Ref: Events</strong></a>
+    </nav>
+</div>
+
+          </main>
+        </div>
+      </div>
+      <footer class="rm-footer d-print-none">
+  <div class="rm-footer__inner">
+    <a class="rm-footer__brand" href="https://digio.es" rel="noopener"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 56" width="108" height="56" class="rm-digio" role="img" aria-label="Digio"><title>Digio</title>
+<path fill="currentColor" transform="translate(80.611 15.786) scale(1.00191 0.99997)" d="M27.3366 13.8072C27.3366 21.7435 21.3396 27.6143 13.6683 27.6143C5.99696 27.6143 0 21.6921 0 13.8072C0 5.92225 6.14218 0 13.6683 0C21.1944 0 27.3366 5.81941 27.3366 13.8072ZM5.46731 13.8072C5.46731 18.9066 9.06378 22.4206 13.6683 22.4206C18.2728 22.4206 21.8692 18.9066 21.8692 13.8072C21.8692 8.70768 18.2301 5.19376 13.6683 5.19376C9.10649 5.19376 5.46731 8.70768 5.46731 13.8072Z"/>
+<path fill="currentColor" transform="translate(40.165 15.786) scale(1.00191 0.99997)" d="M27.3366 13.8072C27.3366 21.7435 21.3396 27.6143 13.6683 27.6143C5.99696 27.6143 0 21.6921 0 13.8072C0 5.92225 6.14218 0 13.6683 0C21.1944 0 27.3366 5.81941 27.3366 13.8072ZM5.46731 13.8072C5.46731 18.9066 9.06378 22.4206 13.6683 22.4206C18.2728 22.4206 21.8692 18.9066 21.8692 13.8072C21.8692 8.70768 18.2301 5.19376 13.6683 5.19376C9.10649 5.19376 5.46731 8.70768 5.46731 13.8072Z"/>
+<path fill="currentColor" transform="translate(0.000 15.786) scale(1.00191 0.99997)" d="M27.3366 13.8072C27.3366 21.7435 21.3396 27.6143 13.6683 27.6143C5.99696 27.6143 0 21.6921 0 13.8072C0 5.92225 6.14218 0 13.6683 0C21.1944 0 27.3366 5.81941 27.3366 13.8072ZM5.46731 13.8072C5.46731 18.9066 9.06378 22.4206 13.6683 22.4206C18.2728 22.4206 21.8692 18.9066 21.8692 13.8072C21.8692 8.70768 18.2301 5.19376 13.6683 5.19376C9.10649 5.19376 5.46731 8.70768 5.46731 13.8072Z"/>
+<path fill="currentColor" transform="translate(71.690 16.363) scale(1.00102 0.99989)" d="M5.41605 0H0V26.4573H5.41605V0Z"/>
+<path fill="currentColor" transform="translate(31.493 16.363) scale(1.00302 0.99989)" d="M5.41605 0H0V26.4573H5.41605V0Z"/>
+<path fill="currentColor" transform="translate(62.122 16.363) scale(1.00102 0.99989)" d="M5.41605 0H0V34.2479H5.41605V0Z"/>
+<path fill="currentColor" transform="translate(43.708 50.607) scale(1.00211 1.00036)" d="M18.3753 0H0V5.39088H18.3753V0Z"/>
+<path fill="currentColor" transform="translate(21.913 0.000) scale(1.00102 0.99998)" d="M5.41605 0H0V42.8185H5.41605V0Z"/>
+</svg>
+<span>Made in Digio</span>
+    </a>
+    <nav class="rm-footer__links" aria-label="Footer">
+      <a href="/remembrances-mcp/en/docs/">Docs</a>
+      <a href="https://github.com/madeindigio/remembrances-mcp" rel="noopener">GitHub</a>
+      <a href="https://github.com/madeindigio/remembrances-mcp/releases" rel="noopener">Releases</a>
+      <a href="https://github.com/madeindigio/remembrances-mcp/blob/main/LICENSE.txt" rel="noopener">License</a>
+      <a href="https://digio.es/privacidad" rel="noopener">Privacy</a>
+    </nav>
+  </div>
+</footer>
+
+    </div>
+    <script src="/remembrances-mcp/js/main.min.d276dabb71aa4f31fbb7db73dc85ce6a5f5a12ef3b165a1440b0fb2541a30584.js" integrity="sha256-0nbau3GqTzH7t9tz3IXOal9aEu87FloUQLD7JUGjBYQ=" crossorigin="anonymous"></script>
+<script defer src="/remembrances-mcp/js/click-to-copy.min.73478a7d4807698aed7e355eb23f9890ca18fea3158604c8471746d046702bad.js" integrity="sha256-c0eKfUgHaYrtfjVesj&#43;YkMoY/qMVhgTIRxdG0EZwK60=" crossorigin="anonymous"></script>
+<script src='/remembrances-mcp/js/tabpane-persist.js'></script>
+
+  </body>
+</html>

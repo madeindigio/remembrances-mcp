@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>Stability on Remembrances</title>
+    <link>https://madeindigio.github.io/remembrances-mcp/en/tags/stability/</link>
+    <description>Recent content in Stability on Remembrances</description>
+    <generator>Hugo</generator>
+    <language>en</language>
+    <lastBuildDate>Sat, 20 Dec 2025 00:00:00 +0000</lastBuildDate>
+    <atom:link href="https://madeindigio.github.io/remembrances-mcp/en/tags/stability/index.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>Release 1.17.3</title>
+      <link>https://madeindigio.github.io/remembrances-mcp/en/blog/2025/release-1.17.3/</link>
+      <pubDate>Sat, 20 Dec 2025 00:00:00 +0000</pubDate>
+      <guid>https://madeindigio.github.io/remembrances-mcp/en/blog/2025/release-1.17.3/</guid>
+      <description>&lt;p&gt;Version &lt;strong&gt;1.17.3&lt;/strong&gt; of Remembrances-MCP is now available! This is a stability-focused release that addresses important compatibility and logging issues.&lt;/p&gt;&#xA;&lt;h2 id=&#34;whats-fixed&#34;&gt;What&amp;rsquo;s Fixed&lt;/h2&gt;&#xA;&lt;h3 id=&#34;improved-session-management-in-streamable-http-mode&#34;&gt;Improved Session Management in Streamable HTTP Mode&lt;/h3&gt;&#xA;&lt;p&gt;We&amp;rsquo;ve enhanced the streamable HTTP mode with better session handling:&lt;/p&gt;&#xA;&lt;ul&gt;&#xA;&lt;li&gt;&lt;strong&gt;Better logging:&lt;/strong&gt; Lack of session issues are now properly logged in streamable HTTP mode, making it easier to diagnose connection problems&lt;/li&gt;&#xA;&lt;li&gt;&lt;strong&gt;Improved debugging:&lt;/strong&gt; Enhanced visibility into session lifecycle helps troubleshoot integration issues&lt;/li&gt;&#xA;&lt;/ul&gt;&#xA;&lt;h3 id=&#34;enhanced-mcp-client-compatibility&#34;&gt;Enhanced MCP Client Compatibility&lt;/h3&gt;&#xA;&lt;p&gt;Fixed a critical issue that affected some MCP clients:&lt;/p&gt;</description>
+    </item>
+  </channel>
+</rss>

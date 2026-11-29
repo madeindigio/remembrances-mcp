@@ -1,0 +1,1303 @@
+<!doctype html>
+<html itemscope itemtype="http://schema.org/WebPage" lang="es" class="no-js">
+  <head>
+    <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+
+<link rel="alternate" type="application/rss&#43;xml" href="https://madeindigio.github.io/remembrances-mcp/es/docs/tools-kb/index.xml">
+<meta name="robots" content="index, follow">
+
+
+<link rel="shortcut icon" href="/remembrances-mcp/favicons/favicon.ico" >
+<link rel="apple-touch-icon" href="/remembrances-mcp/favicons/apple-touch-icon-180x180.png" sizes="180x180">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/favicon-16x16.png" sizes="16x16">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/favicon-32x32.png" sizes="32x32">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-36x36.png" sizes="36x36">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-48x48.png" sizes="48x48">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-72x72.png" sizes="72x72">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-96x96.png" sizes="96x96">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-144x144.png" sizes="144x144">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-192x192.png" sizes="192x192">
+
+<title>Herramientas de Base de Conocimiento | Remembrances</title>
+<meta name="description" content="Documentos markdown con búsqueda semántica, front matter, etiquetas, enlaces wiki, fechas y obsolescencia">
+<meta property="og:url" content="https://madeindigio.github.io/remembrances-mcp/es/docs/tools-kb/">
+  <meta property="og:site_name" content="Remembrances">
+  <meta property="og:title" content="Herramientas de Base de Conocimiento">
+  <meta property="og:description" content="Documentos markdown con búsqueda semántica, front matter, etiquetas, enlaces wiki, fechas y obsolescencia">
+  <meta property="og:locale" content="es">
+  <meta property="og:type" content="website">
+    <meta property="og:image" content="https://madeindigio.github.io/remembrances-mcp/images/og-card.png">
+
+  <meta itemprop="name" content="Herramientas de Base de Conocimiento">
+  <meta itemprop="description" content="Documentos markdown con búsqueda semántica, front matter, etiquetas, enlaces wiki, fechas y obsolescencia">
+  <meta itemprop="wordCount" content="4752">
+  <meta itemprop="image" content="https://madeindigio.github.io/remembrances-mcp/images/og-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://madeindigio.github.io/remembrances-mcp/images/og-card.png">
+  <meta name="twitter:title" content="Herramientas de Base de Conocimiento">
+  <meta name="twitter:description" content="Documentos markdown con búsqueda semántica, front matter, etiquetas, enlaces wiki, fechas y obsolescencia">
+<link rel="preload" href="/remembrances-mcp/scss/main.min.a8c2987fc82e43f236ff9ffdec84dd5db7106aafc588a07bbeedb75674b05cfb.css" as="style" integrity="sha256-qMKYf8guQ/I2/5/97ITdXbcQaq/FiKB7vu23VnSwXPs=" crossorigin="anonymous">
+<link href="/remembrances-mcp/scss/main.min.a8c2987fc82e43f236ff9ffdec84dd5db7106aafc588a07bbeedb75674b05cfb.css" rel="stylesheet" integrity="sha256-qMKYf8guQ/I2/5/97ITdXbcQaq/FiKB7vu23VnSwXPs=" crossorigin="anonymous">
+<script
+  src="https://code.jquery.com/jquery-3.7.1.min.js"
+  integrity="sha512-v2CJ7UaYy4JwqLDIrZUI/4hqeoQieOmAZNXBeQyjo21dadnwR+8ZaIJVT8EE2iyI61OV8e6M8PP2/4hpQINQ/g=="
+  crossorigin="anonymous"></script>
+<script defer
+  src="https://unpkg.com/lunr@2.3.9/lunr.min.js"
+  integrity="sha384-203J0SNzyqHby3iU6hzvzltrWi/M41wOP5Gu+BiJMz5nwKykbkUx8Kp7iti0Lpli"
+  crossorigin="anonymous"></script>
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#191e25">
+<link rel="icon" type="image/svg+xml" href="/remembrances-mcp/favicons/favicon.svg">
+<link rel="preload" href="/remembrances-mcp/fonts/gt-ultra-median-regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/remembrances-mcp/fonts/manrope-variable-latin.woff2" as="font" type="font/woff2" crossorigin>
+<script>document.documentElement.classList.add('rm-js');</script>
+
+  </head>
+  <body class="td-section">
+    <header>
+      <a class="rm-skip" href="#content">Saltar al contenido</a>
+<nav class="rm-nav" aria-label="Principal">
+  <div class="rm-navbar">
+    <a class="rm-brand" href="/remembrances-mcp/es/"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="24" height="24" aria-hidden="true" focusable="false" class="rm-mark"><circle cx="20" cy="32" r="12" fill="none" stroke="#e6e2dd" stroke-width="4"/><rect x="40" y="18" width="4" height="28" fill="#e6e2dd"/><circle cx="52" cy="32" r="4" fill="#bcffe9"/></svg>
+<span class="rm-brand__name">remembrances</span>
+    </a>
+    <div class="rm-navlinks">
+      <a href="/remembrances-mcp/es/">Inicio</a>
+      <a href="/remembrances-mcp/es/docs/" class="cur">Docs</a>
+      <a href="/remembrances-mcp/es/docs/tools-memory/">Herramientas</a>
+      <a href="/remembrances-mcp/es/docs/team-mode/">Modo equipo</a>
+      <a href="/remembrances-mcp/es/blog/">Blog</a>
+      <a href="/remembrances-mcp/es/about/">Acerca de</a>
+      </div>
+    <div class="rm-lang" role="group" aria-label="Idioma">
+      <a href="/remembrances-mcp/en/docs/tools-kb/" hreflang="en" lang="en" title="English">EN</a>
+        <span aria-hidden="true">·</span><span class="rm-lang__cur" lang="es" title="Español">ES</span>
+        </div>
+    <div class="rm-search"><div class="td-search td-search--offline">
+  <div class="td-search__icon"></div>
+  <input
+    type="search"
+    class="td-search__input form-control"
+    placeholder="Buscar"
+    aria-label="Buscar"
+    autocomplete="off"
+    
+    data-offline-search-index-json-src="/remembrances-mcp/offline-search-index.c6db26cee5fa1e80fc8507dfe5a8808a.json"
+    data-offline-search-base-href="/"
+    data-offline-search-max-results="10"
+  >
+</div></div>
+  </div>
+</nav>
+
+    </header>
+    <div class="container-fluid td-outer">
+      <div class="td-main" data-bs-spy="scroll" data-bs-target=".td-toc" data-bs-root-margin="0px 0px -10%">
+        <div class="row flex-xl-nowrap">
+          <aside class="col-12 col-md-3 col-xl-2 td-sidebar d-print-none">
+            <div class="rm-side">
+  <button class="rm-side__toggle d-md-none" type="button" data-bs-toggle="collapse" data-bs-target="#rm-side-nav" aria-controls="rm-side-nav" aria-expanded="false">Menú de la documentación</button>
+  <nav class="rm-side__nav collapse d-md-block" id="rm-side-nav" aria-label="Documentación">
+    <div class="rm-side__group">
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/">Documentación</a>
+      </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Primeros pasos</span>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/getting-started/">Primeros Pasos</a>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/ai-clients-setup/">Clientes AI</a>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/how-to-use/">Sistema de Ayuda</a>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/examples/">Ejemplos</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Herramientas de memoria</span>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/tools-memory/">Memory Tools</a>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/tools-events/">Events Tools</a>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/events/">Ref: Events</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Base de conocimiento</span>
+        <a class="rm-side__link cur" href="/remembrances-mcp/es/docs/tools-kb/" aria-current="page">KB Tools</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Código</span>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/tools-code/">Code Tools</a>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/code-indexing/">Ref: Code Indexing</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Operación</span>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/configuration/">Configuración</a>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/gguf-models/">Modelos GGUF</a>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/surrealdb/">SurrealDB 4</a>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/team-mode/">Modo equipo</a>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/troubleshooting/">Troubleshooting</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Proyecto</span>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/roadmap/">Roadmap</a>
+        </div>
+      </nav>
+</div>
+
+          </aside>
+          <aside class="d-none d-xl-block col-xl-2 td-sidebar-toc d-print-none">
+            <div class="td-page-meta ms-2 pb-1 pt-2 mb-0">
+
+</div>
+
+            <div class="td-toc" data-proofer-ignore>
+<div class="td-toc-title">
+      <span class="td-toc-title__text">En esta página</span>
+      <a class="td-toc-title__link" title="Inicio de la página" href="#"></a>
+    </div>
+    <nav id="TableOfContents">
+  <ul>
+    <li><a href="#resumen-de-herramientas">Resumen de herramientas</a></li>
+    <li><a href="#herramientas">Herramientas</a>
+      <ul>
+        <li><a href="#kb_add_document">kb_add_document</a></li>
+        <li><a href="#kb_search_documents">kb_search_documents</a></li>
+        <li><a href="#kb_get_document">kb_get_document</a></li>
+        <li><a href="#kb_list_documents">kb_list_documents</a></li>
+        <li><a href="#kb_update_document_metadata">kb_update_document_metadata</a></li>
+        <li><a href="#kb_mark_outdated">kb_mark_outdated</a></li>
+        <li><a href="#kb_related_documents">kb_related_documents</a></li>
+        <li><a href="#kb_delete_document">kb_delete_document</a></li>
+      </ul>
+    </li>
+    <li><a href="#front-matter">Front matter</a></li>
+    <li><a href="#etiquetas">Etiquetas</a></li>
+    <li><a href="#enlaces-wiki">Enlaces wiki</a></li>
+    <li><a href="#fechas-y-orden">Fechas y orden</a></li>
+    <li><a href="#obsolescencia">Obsolescencia</a></li>
+    <li><a href="#rutas-y-el-watcher">Rutas y el watcher</a>
+      <ul>
+        <li><a href="#rutas-canónicas">Rutas canónicas</a></li>
+        <li><a href="#documentos-con-fichero-y-virtuales">Documentos con fichero y virtuales</a></li>
+        <li><a href="#quién-puede-tocar-los-ficheros">Quién puede tocar los ficheros</a></li>
+        <li><a href="#qué-hace-el-watcher">Qué hace el watcher</a></li>
+        <li><a href="#documentos-antiguos">Documentos antiguos</a></li>
+      </ul>
+    </li>
+    <li><a href="#coste-de-la-búsqueda">Coste de la búsqueda</a></li>
+    <li><a href="#modo-equipo">Modo equipo</a></li>
+    <li><a href="#prompts-recomendados">Prompts recomendados</a></li>
+    <li><a href="#buenas-prácticas">Buenas prácticas</a></li>
+  </ul>
+</nav>
+  </div>
+
+            <div class="taxonomy taxonomy-terms-cloud taxo-categories">
+      <h5 class="taxonomy-title">Categories</h5>
+      <ul class="taxonomy-terms">
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/categories/historia/" data-taxonomy-term="historia"><span class="taxonomy-label">Historia</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/categories/release/" data-taxonomy-term="release"><span class="taxonomy-label">Release</span><span class="taxonomy-count">5</span></a></li>
+        </ul>
+    </div>
+  <div class="taxonomy taxonomy-terms-cloud taxo-tags">
+      <h5 class="taxonomy-title">Tags</h5>
+      <ul class="taxonomy-terms">
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/actualizaci%C3%B3n/" data-taxonomy-term="actualizaci%C3%B3n"><span class="taxonomy-label">Actualización</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/anuncio/" data-taxonomy-term="anuncio"><span class="taxonomy-label">Anuncio</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/bugfix/" data-taxonomy-term="bugfix"><span class="taxonomy-label">Bugfix</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/changelog/" data-taxonomy-term="changelog"><span class="taxonomy-label">Changelog</span><span class="taxonomy-count">3</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/code-indexing/" data-taxonomy-term="code-indexing"><span class="taxonomy-label">Code-Indexing</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/correcciones/" data-taxonomy-term="correcciones"><span class="taxonomy-label">Correcciones</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/embeddings/" data-taxonomy-term="embeddings"><span class="taxonomy-label">Embeddings</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/events/" data-taxonomy-term="events"><span class="taxonomy-label">Events</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/features/" data-taxonomy-term="features"><span class="taxonomy-label">Features</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/historia/" data-taxonomy-term="historia"><span class="taxonomy-label">Historia</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/http/" data-taxonomy-term="http"><span class="taxonomy-label">Http</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/languages/" data-taxonomy-term="languages"><span class="taxonomy-label">Languages</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/nombre/" data-taxonomy-term="nombre"><span class="taxonomy-label">Nombre</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/origen/" data-taxonomy-term="origen"><span class="taxonomy-label">Origen</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/release/" data-taxonomy-term="release"><span class="taxonomy-label">Release</span><span class="taxonomy-count">9</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/stability/" data-taxonomy-term="stability"><span class="taxonomy-label">Stability</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/streaming/" data-taxonomy-term="streaming"><span class="taxonomy-label">Streaming</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/update/" data-taxonomy-term="update"><span class="taxonomy-label">Update</span><span class="taxonomy-count">3</span></a></li>
+        </ul>
+    </div>
+  
+
+          </aside>
+          <main class="col-12 col-md-9 col-xl-8 ps-md-5" role="main">
+            
+  
+
+            <nav aria-label="breadcrumb" class="td-breadcrumbs">
+  <ol class="breadcrumb">
+  <li class="breadcrumb-item">
+    <a href="/remembrances-mcp/es/docs/">Documentación</a></li>
+  <li class="breadcrumb-item active" aria-current="page">
+    KB Tools</li>
+  </ol>
+</nav><div class="td-content" id="content">
+  <h1>Herramientas de Base de Conocimiento</h1>
+  <div class="lead">Documentos markdown con búsqueda semántica, front matter, etiquetas, enlaces wiki, fechas y obsolescencia</div>
+  <header class="article-meta">
+    
+<div class="rm-chips">
+      <span class="rm-chip">23 minutos de lectura</span>
+    </div>
+    </header>
+  <p>La Base de Conocimiento (KB) guarda documentos markdown y los busca por
+significado. Cada documento tiene una ruta canónica, un front matter YAML
+opcional, etiquetas normalizadas, <code>[[enlaces wiki]]</code> a otros documentos, una
+fecha de creación y otra de actualización, y un estado que indica a los agentes
+si sigue vigente.</p>
+<p>Los documentos llegan por dos vías:</p>
+<ul>
+<li><strong>Ficheros</strong> dentro del directorio de la base de conocimiento
+(<code>--knowledge-base</code>, <code>GOMEM_KNOWLEDGE_BASE</code>). Un watcher los mantiene
+sincronizados con la base de datos.</li>
+<li><strong>Herramientas</strong>: <code>kb_add_document</code> guarda un documento y, si hay un
+directorio KB configurado, también lo escribe como fichero, salvo que pidas
+un documento virtual (solo en base de datos). Los ficheros pertenecen al
+ámbito de servicio del servidor: ver
+<a href="/remembrances-mcp/es/docs/tools-kb/#qui%c3%a9n-puede-tocar-los-ficheros">Quién puede tocar los ficheros</a>.</li>
+</ul>
+<h2 id="resumen-de-herramientas">Resumen de herramientas</h2>
+<table>
+  <thead>
+      <tr>
+          <th>Herramienta</th>
+          <th>Qué hace</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td><a href="/remembrances-mcp/es/docs/tools-kb/#kb_add_document"><code>kb_add_document</code></a></td>
+          <td>Añade o sustituye un documento (respeta el front matter, etiquetas, documentos virtuales)</td>
+      </tr>
+      <tr>
+          <td><a href="/remembrances-mcp/es/docs/tools-kb/#kb_search_documents"><code>kb_search_documents</code></a></td>
+          <td>Búsqueda semántica con filtros de etiquetas, ruta y fechas, orden por fecha y decaimiento por antigüedad</td>
+      </tr>
+      <tr>
+          <td><a href="/remembrances-mcp/es/docs/tools-kb/#kb_get_document"><code>kb_get_document</code></a></td>
+          <td>El documento completo con sus metadatos, enlaces resueltos y backlinks</td>
+      </tr>
+      <tr>
+          <td><a href="/remembrances-mcp/es/docs/tools-kb/#kb_list_documents"><code>kb_list_documents</code></a></td>
+          <td>Lista documentos por etiquetas, ruta y fechas, sin contenido</td>
+      </tr>
+      <tr>
+          <td><a href="/remembrances-mcp/es/docs/tools-kb/#kb_update_document_metadata"><code>kb_update_document_metadata</code></a></td>
+          <td>Cambia etiquetas, alias, título, estado o fechas sin volver a generar embeddings</td>
+      </tr>
+      <tr>
+          <td><a href="/remembrances-mcp/es/docs/tools-kb/#kb_mark_outdated"><code>kb_mark_outdated</code></a></td>
+          <td>Marca un documento como obsoleto, o sustituido por otro más nuevo</td>
+      </tr>
+      <tr>
+          <td><a href="/remembrances-mcp/es/docs/tools-kb/#kb_related_documents"><code>kb_related_documents</code></a></td>
+          <td>Vecinos de un documento, o los destinos de enlace que faltan</td>
+      </tr>
+      <tr>
+          <td><a href="/remembrances-mcp/es/docs/tools-kb/#kb_delete_document"><code>kb_delete_document</code></a></td>
+          <td>Elimina un documento (y su fichero si está respaldado por fichero)</td>
+      </tr>
+  </tbody>
+</table>
+<p>Todas las respuestas van en TOON, un formato de texto estructurado y compacto.
+Las fechas de las respuestas son RFC 3339 en UTC. Cada herramienta tiene ayuda
+detallada integrada: <code>how_to_use(&quot;kb&quot;)</code> o <code>how_to_use(&quot;kb_search_documents&quot;)</code>.</p>
+<p>Una llamada al almacenamiento que falla se informa con el paso que ha fallado y
+un código fijo, por ejemplo
+<code>failed to search documents: storage error (code=kb_search_failed)</code>; el error
+de la base de datos no se transmite, porque puede llevar ids de registros o de
+ámbitos. El log del servidor lleva el mismo código.</p>
+<h2 id="herramientas">Herramientas</h2>
+<h3 id="kb_add_document">kb_add_document</h3>
+<p>Incorpora un documento y genera sus embeddings. Añadir una ruta que ya existe
+sustituye el documento en su sitio y conserva su fecha de creación.</p>
+<table>
+  <thead>
+      <tr>
+          <th>Argumento</th>
+          <th>Tipo</th>
+          <th>Por defecto</th>
+          <th>Notas</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td><code>file_path</code></td>
+          <td>string</td>
+          <td>obligatorio</td>
+          <td>Ruta relativa a la raíz de la KB, por ejemplo <code>guides/auth.md</code> o <code>guides/auth</code>. Ver <a href="/remembrances-mcp/es/docs/tools-kb/#rutas-y-el-watcher">Rutas</a></td>
+      </tr>
+      <tr>
+          <td><code>content</code></td>
+          <td>string</td>
+          <td>obligatorio</td>
+          <td>Texto markdown completo, 500 KB como máximo, que puede empezar por un <a href="/remembrances-mcp/es/docs/tools-kb/#front-matter">front matter</a></td>
+      </tr>
+      <tr>
+          <td><code>tags</code></td>
+          <td>array de strings</td>
+          <td>etiquetas del front matter</td>
+          <td>Si se indica, sustituye a las etiquetas del front matter, también en el fichero escrito</td>
+      </tr>
+      <tr>
+          <td><code>metadata</code></td>
+          <td>objeto</td>
+          <td></td>
+          <td>Metadatos del llamante guardados con el documento. <code>source</code>, <code>tool</code>, <code>total_size</code>, <code>chunk_size</code> y <code>chunk_overlap</code> los fija la herramienta</td>
+      </tr>
+      <tr>
+          <td><code>virtual</code></td>
+          <td>boolean</td>
+          <td><code>false</code></td>
+          <td>Guardar solo en base de datos, sin escribir fichero</td>
+      </tr>
+  </tbody>
+</table>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">{</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;file_path&#34;</span><span class="p">:</span> <span class="s2">&#34;guides/auth.md&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;content&#34;</span><span class="p">:</span> <span class="s2">&#34;---\ntags: [security]\n---\n# Authentication\n\nTokens are described in [[tokens]].&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;tags&#34;</span><span class="p">:</span> <span class="p">[</span><span class="s2">&#34;security/auth&#34;</span><span class="p">,</span> <span class="s2">&#34;guide&#34;</span><span class="p">]</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span>
+</span></span></code></pre></div><p>La respuesta incluye <code>message</code>, <code>file_path</code> (canónica), <code>origin</code> (<code>file</code> o
+<code>virtual</code>), <code>status</code>, <code>tags</code>, <code>title</code>, <code>chunks</code>, <code>links</code> (<code>total</code>, <code>resolved</code>,
+<code>unresolved</code>, y <code>ambiguous</code> cuando algún enlace coincide con varios documentos)
+y <code>warnings</code> (valores del front matter descartados, YAML no válido, una ruta
+guardada como virtual y el motivo).</p>
+<p>El fichero se escribe tal como llega <code>content</code>, salvo por el argumento <code>tags</code>:
+si se indica, la clave <code>tags</code> del front matter del fichero pasa a tener las
+etiquetas normalizadas (o se elimina con <code>[]</code>), y el resto de claves, los
+comentarios y el orden de las claves se conservan. Así el fichero y la base de
+datos coinciden, y una edición posterior del fichero a mano conserva las
+etiquetas.</p>
+<p>El documento se guarda como virtual (solo en base de datos) en lugar de como
+fichero cuando <code>virtual</code> es <code>true</code>, cuando no hay directorio KB configurado,
+cuando la ruta termina en <code>.markdown</code> o <code>.mdx</code> (el watcher solo indexa
+ficheros <code>.md</code>) y cuando quien llama está fuera del ámbito de servicio al que
+pertenece el directorio KB (ver
+<a href="/remembrances-mcp/es/docs/tools-kb/#qui%c3%a9n-puede-tocar-los-ficheros">Quién puede tocar los ficheros</a>). Los dos
+últimos casos añaden un aviso.</p>
+<p>Solo se generan embeddings del cuerpo, no del front matter. Si el documento
+tiene título, cada fragmento se embebe con el título delante, para que los
+fragmentos cortos no pierdan el tema.</p>
+<h3 id="kb_search_documents">kb_search_documents</h3>
+<p>Genera el embedding de la consulta y devuelve los documentos que mejor
+encajan: un resultado por documento (su mejor fragmento), salvo que
+<code>group_by_document</code> sea <code>false</code>. Una búsqueda agrupada ordena hasta 500
+fragmentos candidatos antes de agruparlos, así que un documento largo con
+muchos fragmentos coincidentes no desplaza a los demás: la respuesta trae
+hasta <code>limit</code> documentos distintos.</p>
+<table>
+  <thead>
+      <tr>
+          <th>Argumento</th>
+          <th>Tipo</th>
+          <th>Por defecto</th>
+          <th>Notas</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td><code>query</code></td>
+          <td>string</td>
+          <td>obligatorio</td>
+          <td>Consulta en lenguaje natural</td>
+      </tr>
+      <tr>
+          <td><code>limit</code></td>
+          <td>integer</td>
+          <td><code>10</code></td>
+          <td>Como máximo 100</td>
+      </tr>
+      <tr>
+          <td><code>tags</code></td>
+          <td>array de strings</td>
+          <td></td>
+          <td>Una etiqueta padre coincide con sus hijas (<a href="/remembrances-mcp/es/docs/tools-kb/#etiquetas">Etiquetas</a>)</td>
+      </tr>
+      <tr>
+          <td><code>tags_mode</code></td>
+          <td>string</td>
+          <td><code>any</code></td>
+          <td><code>any</code> o <code>all</code></td>
+      </tr>
+      <tr>
+          <td><code>path_prefix</code></td>
+          <td>string</td>
+          <td></td>
+          <td>Por ejemplo <code>guides/</code>. La <code>/</code> final se respeta, así que <code>notes/</code> no coincide con <code>notes-old.md</code></td>
+      </tr>
+      <tr>
+          <td><code>since</code>, <code>until</code></td>
+          <td>string</td>
+          <td></td>
+          <td>RFC 3339 o <code>YYYY-MM-DD</code>, sobre la fecha de actualización del documento (<a href="/remembrances-mcp/es/docs/tools-kb/#fechas-y-orden">Fechas</a>)</td>
+      </tr>
+      <tr>
+          <td><code>sort</code></td>
+          <td>string</td>
+          <td><code>relevance</code></td>
+          <td><code>relevance</code>, <code>updated</code> o <code>created</code></td>
+      </tr>
+      <tr>
+          <td><code>recency_half_life_days</code></td>
+          <td>number</td>
+          <td></td>
+          <td>Solo con relevancia: la puntuación se reduce a la mitad cada N días de antigüedad</td>
+      </tr>
+      <tr>
+          <td><code>include_outdated</code></td>
+          <td>boolean</td>
+          <td><code>false</code></td>
+          <td>Devuelve también los documentos obsoletos y sustituidos, marcados</td>
+      </tr>
+      <tr>
+          <td><code>group_by_document</code></td>
+          <td>boolean</td>
+          <td><code>true</code></td>
+          <td><code>false</code> devuelve fragmentos sueltos</td>
+      </tr>
+  </tbody>
+</table>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">{</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;query&#34;</span><span class="p">:</span> <span class="s2">&#34;how to rotate tokens&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;tags&#34;</span><span class="p">:</span> <span class="p">[</span><span class="s2">&#34;security&#34;</span><span class="p">],</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;since&#34;</span><span class="p">:</span> <span class="s2">&#34;2026-01-01&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;recency_half_life_days&#34;</span><span class="p">:</span> <span class="mi">90</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span>
+</span></span></code></pre></div><p>La respuesta incluye <code>query</code>, <code>limit</code>, <code>sort</code>, <code>count</code> y <code>results</code>. Cada
+resultado lleva <code>file_path</code>, <code>similarity</code> (coseno), <code>score</code> (la similitud tras
+el decaimiento por antigüedad), <code>content</code> (el texto del fragmento) y, cuando se
+conocen, <code>title</code>, <code>tags</code>, <code>status</code>, <code>outdated</code>, <code>stale</code>, <code>superseded_by</code>,
+<code>doc_created_at</code>, <code>doc_updated_at</code> y <code>origin</code>. <code>chunk_index</code> aparece en los
+resultados sin agrupar y cuando el mejor fragmento no es el primero. Los
+documentos guardados antes del esquema v17 llevan <code>legacy: true</code>. Si el primer
+resultado tiene vecinos, <code>related_to_top_result</code> lista hasta cinco (con la
+misma puntuación que <a href="/remembrances-mcp/es/docs/tools-kb/#kb_related_documents"><code>kb_related_documents</code></a>).</p>
+<p>Sin coincidencias, la respuesta es un mensaje con <code>did_you_mean</code> y
+<code>available_ids</code> (las rutas de documentos que puedes ver).</p>
+<p>Los argumentos no válidos se rechazan con un mensaje que indica los valores
+admitidos: un <code>sort</code> o <code>tags_mode</code> desconocido, una fecha mal formada, <code>until</code>
+anterior a <code>since</code>, un <code>path_prefix</code> con <code>..</code>, o <code>recency_half_life_days</code> con
+un orden por fecha.</p>
+<h3 id="kb_get_document">kb_get_document</h3>
+<p>Devuelve un documento completo por su ruta.</p>
+<table>
+  <thead>
+      <tr>
+          <th>Argumento</th>
+          <th>Tipo</th>
+          <th>Por defecto</th>
+          <th>Notas</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td><code>file_path</code></td>
+          <td>string</td>
+          <td>obligatorio</td>
+          <td><code>notes/x</code> encuentra <code>notes/x.md</code>; también encuentra documentos guardados con la clave anterior a v17, <code>notes/x</code></td>
+      </tr>
+  </tbody>
+</table>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">{</span> <span class="nt">&#34;file_path&#34;</span><span class="p">:</span> <span class="s2">&#34;guides/auth.md&#34;</span> <span class="p">}</span>
+</span></span></code></pre></div><p>La respuesta lleva <code>source: database</code>, <code>path</code> y <code>document</code> con <code>file_path</code>,
+<code>content</code> (el cuerpo completo, sin front matter), <code>title</code>, <code>tags</code>, <code>aliases</code>,
+<code>status</code>, <code>superseded_by</code>, <code>valid_until</code>, <code>review_by</code>, <code>outdated</code>, <code>stale</code>,
+<code>outdated_by</code>, <code>outdated_at</code>, <code>outdated_reason</code>, <code>doc_created_at</code>,
+<code>doc_updated_at</code>, <code>origin</code>, <code>front_matter</code> (claves desconocidas), <code>metadata</code>,
+<code>created_by</code>, <code>updated_by</code> y <code>chunk_count</code>. Los campos vacíos se omiten. Junto
+a él, <code>links</code> lista cada enlace wiki con su resolución y <code>backlinks</code> los
+documentos que enlazan a este.</p>
+<p><code>kb_get_document</code> siempre devuelve el documento, sea cual sea su estado:
+ocultar los obsoletos es un comportamiento por defecto de la búsqueda, no una
+regla de acceso.</p>
+<p>Alternativas: un documento guardado antes de v17 devuelve su primer fragmento
+con <code>legacy: true</code> y una nota; vuelve a añadirlo o deja que el watcher lo
+reindexe para obtener el documento completo. Un fichero que está en el
+directorio KB pero aún no se ha indexado se devuelve tal cual con
+<code>source: filesystem</code>, pero solo a quien llama desde el ámbito de servicio al
+que pertenece el directorio; los demás nunca leen los ficheros.</p>
+<h3 id="kb_list_documents">kb_list_documents</h3>
+<p>Un listado, no una búsqueda: sin consulta y sin contenido.</p>
+<table>
+  <thead>
+      <tr>
+          <th>Argumento</th>
+          <th>Tipo</th>
+          <th>Por defecto</th>
+          <th>Notas</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td><code>tags</code></td>
+          <td>array de strings</td>
+          <td></td>
+          <td>Una etiqueta padre coincide con sus hijas</td>
+      </tr>
+      <tr>
+          <td><code>tags_mode</code></td>
+          <td>string</td>
+          <td><code>any</code></td>
+          <td><code>any</code> o <code>all</code></td>
+      </tr>
+      <tr>
+          <td><code>path_prefix</code></td>
+          <td>string</td>
+          <td></td>
+          <td></td>
+      </tr>
+      <tr>
+          <td><code>since</code>, <code>until</code></td>
+          <td>string</td>
+          <td></td>
+          <td>RFC 3339 o <code>YYYY-MM-DD</code>, sobre la fecha de actualización del documento</td>
+      </tr>
+      <tr>
+          <td><code>sort</code></td>
+          <td>string</td>
+          <td><code>updated</code></td>
+          <td><code>updated</code> (más recientes primero), <code>created</code> (más recientes primero) o <code>path</code></td>
+      </tr>
+      <tr>
+          <td><code>include_outdated</code></td>
+          <td>boolean</td>
+          <td><code>false</code></td>
+          <td></td>
+      </tr>
+      <tr>
+          <td><code>limit</code></td>
+          <td>integer</td>
+          <td><code>50</code></td>
+          <td>Como máximo 500</td>
+      </tr>
+  </tbody>
+</table>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">{</span> <span class="nt">&#34;tags&#34;</span><span class="p">:</span> <span class="p">[</span><span class="s2">&#34;ops&#34;</span><span class="p">],</span> <span class="nt">&#34;since&#34;</span><span class="p">:</span> <span class="s2">&#34;2026-11-01&#34;</span><span class="p">,</span> <span class="nt">&#34;sort&#34;</span><span class="p">:</span> <span class="s2">&#34;updated&#34;</span> <span class="p">}</span>
+</span></span></code></pre></div><p>La respuesta incluye <code>sort</code>, <code>limit</code>, <code>count</code> y <code>documents</code>, cada uno con
+<code>file_path</code>, <code>title</code>, <code>tags</code>, <code>aliases</code>, <code>status</code>, <code>outdated</code>, <code>stale</code>,
+<code>superseded_by</code>, las fechas, <code>origin</code>, <code>chunk_count</code> y los campos de
+auditoría.</p>
+<p>Usa <code>kb_list_documents</code> para responder «qué ha cambiado últimamente» o «todo
+lo etiquetado X»; <code>kb_search_documents</code> responde «qué trata sobre X».</p>
+<h3 id="kb_update_document_metadata">kb_update_document_metadata</h3>
+<p>Cambia los metadatos de un documento sin volver a generar embeddings. Solo
+cambian los campos que indiques; hace falta al menos uno.</p>
+<table>
+  <thead>
+      <tr>
+          <th>Argumento</th>
+          <th>Tipo</th>
+          <th>Notas</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td><code>file_path</code></td>
+          <td>string</td>
+          <td>obligatorio</td>
+      </tr>
+      <tr>
+          <td><code>tags</code></td>
+          <td>array de strings</td>
+          <td>Sustituye las etiquetas; <code>[]</code> las borra</td>
+      </tr>
+      <tr>
+          <td><code>aliases</code></td>
+          <td>array de strings</td>
+          <td>Sustituye los alias (nombres que pueden usar los enlaces wiki)</td>
+      </tr>
+      <tr>
+          <td><code>title</code></td>
+          <td>string</td>
+          <td><code>&quot;&quot;</code> lo borra</td>
+      </tr>
+      <tr>
+          <td><code>status</code></td>
+          <td>string</td>
+          <td><code>active</code>, <code>draft</code>, <code>outdated</code> o <code>superseded</code></td>
+      </tr>
+      <tr>
+          <td><code>superseded_by</code></td>
+          <td>string</td>
+          <td>Ruta o slug del documento nuevo; <code>&quot;&quot;</code> lo borra</td>
+      </tr>
+      <tr>
+          <td><code>valid_until</code></td>
+          <td>string</td>
+          <td>RFC 3339 o <code>YYYY-MM-DD</code>; <code>&quot;&quot;</code> lo borra</td>
+      </tr>
+      <tr>
+          <td><code>review_by</code></td>
+          <td>string</td>
+          <td>RFC 3339 o <code>YYYY-MM-DD</code>; <code>&quot;&quot;</code> lo borra</td>
+      </tr>
+      <tr>
+          <td><code>reason</code></td>
+          <td>string</td>
+          <td>Se registra con un cambio de estado; se rechaza si no lo hay (sin <code>status</code>, o con el estado que ya tiene el documento)</td>
+      </tr>
+  </tbody>
+</table>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">{</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;file_path&#34;</span><span class="p">:</span> <span class="s2">&#34;guides/auth.md&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;tags&#34;</span><span class="p">:</span> <span class="p">[</span><span class="s2">&#34;security/auth&#34;</span><span class="p">],</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;review_by&#34;</span><span class="p">:</span> <span class="s2">&#34;2027-03-01&#34;</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span>
+</span></span></code></pre></div><p>En un documento con fichero también se actualiza el fichero, para que el
+watcher no deshaga el cambio. Solo se fijan o eliminan las claves del front
+matter de los campos que indiques; el resto de claves (incluidos los valores
+que el parser no pudo leer), los comentarios, el orden de las claves y el
+cuerpo quedan como estaban. La herramienta guarda el hash del contenido del
+fichero nuevo junto con el cambio de metadatos, así que el evento del watcher
+que sigue a la escritura encuentra el fichero sin cambios: no se regeneran
+embeddings, <code>doc_updated_at</code> no se mueve y <code>updated_by</code> sigue siendo quien
+llamó.</p>
+<p>Si el fichero no se puede escribir, el cambio de metadatos se deshace y la
+llamada falla, de modo que la base de datos nunca dice algo que el fichero no
+dice. El fichero se deja como está, y el cambio se guarda solo en la base de
+datos (<code>file_updated: false</code>, con un aviso), cuando quien llama está fuera del
+ámbito de servicio al que pertenece el directorio KB (ver
+<a href="/remembrances-mcp/es/docs/tools-kb/#qui%c3%a9n-puede-tocar-los-ficheros">Quién puede tocar los ficheros</a>) o cuando el
+fichero no se puede leer.</p>
+<p>La respuesta incluye <code>message</code>, <code>document</code> (los metadatos, sin contenido),
+<code>file_updated</code> y <code>warnings</code>.</p>
+<h3 id="kb_mark_outdated">kb_mark_outdated</h3>
+<p>La forma corta para la obsolescencia.</p>
+<table>
+  <thead>
+      <tr>
+          <th>Argumento</th>
+          <th>Tipo</th>
+          <th>Notas</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td><code>file_path</code></td>
+          <td>string</td>
+          <td>obligatorio</td>
+      </tr>
+      <tr>
+          <td><code>superseded_by</code></td>
+          <td>string</td>
+          <td>Ruta o slug del documento nuevo. Pone el estado <code>superseded</code> en lugar de <code>outdated</code></td>
+      </tr>
+      <tr>
+          <td><code>reason</code></td>
+          <td>string</td>
+          <td>El motivo. Se rechaza si el documento ya tiene el estado resultante</td>
+      </tr>
+  </tbody>
+</table>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">{</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;file_path&#34;</span><span class="p">:</span> <span class="s2">&#34;guides/deploy-v1.md&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;superseded_by&#34;</span><span class="p">:</span> <span class="s2">&#34;guides/deploy-v2.md&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;reason&#34;</span><span class="p">:</span> <span class="s2">&#34;moved to the new pipeline&#34;</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span>
+</span></span></code></pre></div><p>El documento sigue en la base de conocimiento: las búsquedas y listados por
+defecto lo ocultan, <code>include_outdated: true</code> lo devuelve marcado y
+<code>kb_get_document</code> lo devuelve siempre. Para recuperarlo, pon <code>status: active</code>
+con <code>kb_update_document_metadata</code>. La respuesta tiene la misma forma que la de
+<code>kb_update_document_metadata</code>.</p>
+<h3 id="kb_related_documents">kb_related_documents</h3>
+<p>Explora el grafo de enlaces.</p>
+<table>
+  <thead>
+      <tr>
+          <th>Argumento</th>
+          <th>Tipo</th>
+          <th>Por defecto</th>
+          <th>Notas</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td><code>file_path</code></td>
+          <td>string</td>
+          <td></td>
+          <td>Omítelo para listar los documentos que faltan</td>
+      </tr>
+      <tr>
+          <td><code>limit</code></td>
+          <td>integer</td>
+          <td>10 relacionados, 20 que faltan</td>
+          <td>Como máximo 100</td>
+      </tr>
+  </tbody>
+</table>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">{</span> <span class="nt">&#34;file_path&#34;</span><span class="p">:</span> <span class="s2">&#34;guides/auth.md&#34;</span><span class="p">,</span> <span class="nt">&#34;limit&#34;</span><span class="p">:</span> <span class="mi">5</span> <span class="p">}</span>
+</span></span></code></pre></div><p>Con <code>file_path</code>, la respuesta trae <code>related</code> (cada uno con <code>file_path</code>,
+<code>score</code> y <code>reasons</code>), <code>links</code> y <code>backlinks</code>. Sin él, lista los destinos
+<code>wanted</code>, cada uno con <code>slug</code>, <code>target</code> (tal como se escribió), <code>count</code>
+(cuántos documentos lo enlazan) y <code>sources</code>, de más a menos enlazado. La
+puntuación se explica en <a href="/remembrances-mcp/es/docs/tools-kb/#enlaces-wiki">Enlaces wiki</a>.</p>
+<h3 id="kb_delete_document">kb_delete_document</h3>
+<table>
+  <thead>
+      <tr>
+          <th>Argumento</th>
+          <th>Tipo</th>
+          <th>Notas</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td><code>file_path</code></td>
+          <td>string</td>
+          <td>obligatorio</td>
+      </tr>
+  </tbody>
+</table>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">{</span> <span class="nt">&#34;file_path&#34;</span><span class="p">:</span> <span class="s2">&#34;docs/old-guide.md&#34;</span> <span class="p">}</span>
+</span></span></code></pre></div><p>Elimina el documento y sus fragmentos, también los guardados con la clave
+anterior a v17, sin <code>.md</code>. El fichero del directorio KB se borra cuando el
+documento está respaldado por fichero y quien llama está en el ámbito de
+servicio al que pertenece el directorio; para cualquier otro, el fichero se
+conserva, con un aviso (ver
+<a href="/remembrances-mcp/es/docs/tools-kb/#qui%c3%a9n-puede-tocar-los-ficheros">Quién puede tocar los ficheros</a>). Los
+documentos virtuales no tienen fichero. El borrado actúa sobre un solo ámbito,
+el del documento que devolvería <code>kb_get_document</code>; una copia de la misma ruta
+en otro ámbito legible se queda y la alcanza una segunda llamada. La respuesta
+incluye <code>message</code>, <code>file_path</code>, <code>database</code> (filas
+borradas), <code>file_removed</code> y <code>warnings</code>. Una ruta desconocida responde con
+sugerencias <code>did_you_mean</code>.</p>
+<p>Si quieres que el historial siga visible pero que los agentes no lo usen,
+mejor <code>kb_mark_outdated</code>.</p>
+<h2 id="front-matter">Front matter</h2>
+<p>Un documento puede empezar por un bloque YAML entre dos líneas <code>---</code> (la de
+cierre también puede ser <code>...</code>). Se admiten una marca de orden de bytes (BOM) y
+líneas en blanco antes del <code>---</code> inicial.</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-markdown" data-lang="markdown"><span class="line"><span class="cl">---
+</span></span><span class="line"><span class="cl">title: Deploy guide
+</span></span><span class="line"><span class="cl">tags: [ops/deploy, k8s]
+</span></span><span class="line"><span class="cl">aliases: [Deploying]
+</span></span><span class="line"><span class="cl">status: active
+</span></span><span class="line"><span class="cl">superseded_by: guides/deploy-v2.md
+</span></span><span class="line"><span class="cl">valid_until: 2027-01-01
+</span></span><span class="line"><span class="cl">review_by: 2026-12-31
+</span></span><span class="line"><span class="cl">created: 2026-01-10
+</span></span><span class="line"><span class="cl">updated: 2026-11-28
+</span></span><span class="line"><span class="cl">owner: platform-team
+</span></span><span class="line"><span class="cl">---
+</span></span><span class="line"><span class="cl"><span class="gh"># Deploy guide
+</span></span></span><span class="line"><span class="cl"><span class="gh"></span>
+</span></span><span class="line"><span class="cl">Before deploying, read [[release checklist]].
+</span></span></code></pre></div><table>
+  <thead>
+      <tr>
+          <th>Clave</th>
+          <th>Valor</th>
+          <th>Significado</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td><code>title</code></td>
+          <td>string</td>
+          <td>Título del documento. Si falta, el título es el primer <code># encabezado</code> del cuerpo (fuera de bloques de código)</td>
+      </tr>
+      <tr>
+          <td><code>tags</code></td>
+          <td>lista, o string separado por comas</td>
+          <td>Ver <a href="/remembrances-mcp/es/docs/tools-kb/#etiquetas">Etiquetas</a></td>
+      </tr>
+      <tr>
+          <td><code>aliases</code></td>
+          <td>lista, o string separado por comas</td>
+          <td>Otros nombres que pueden usar los <a href="/remembrances-mcp/es/docs/tools-kb/#enlaces-wiki">enlaces wiki</a></td>
+      </tr>
+      <tr>
+          <td><code>status</code></td>
+          <td><code>active</code>, <code>draft</code>, <code>outdated</code>, <code>superseded</code></td>
+          <td>Por defecto <code>active</code>. No distingue mayúsculas</td>
+      </tr>
+      <tr>
+          <td><code>superseded_by</code></td>
+          <td>string</td>
+          <td>Ruta o slug del documento nuevo</td>
+      </tr>
+      <tr>
+          <td><code>valid_until</code></td>
+          <td>fecha</td>
+          <td>Pasada esa fecha, el documento cuenta como obsoleto</td>
+      </tr>
+      <tr>
+          <td><code>review_by</code></td>
+          <td>fecha</td>
+          <td>Pasada esa fecha, los resultados llevan <code>stale: true</code> (se siguen devolviendo)</td>
+      </tr>
+      <tr>
+          <td><code>created</code>, <code>created_at</code>, <code>date</code></td>
+          <td>fecha</td>
+          <td>Fecha de creación (la primera válida, en este orden)</td>
+      </tr>
+      <tr>
+          <td><code>updated</code>, <code>updated_at</code></td>
+          <td>fecha</td>
+          <td>Fecha de actualización</td>
+      </tr>
+  </tbody>
+</table>
+<p>Las fechas son RFC 3339 (<code>2026-11-28T10:00:00Z</code>) o <code>YYYY-MM-DD</code>, que equivale a
+la medianoche UTC de ese día. Las fechas YAML sin comillas funcionan.</p>
+<ul>
+<li><strong>Claves desconocidas</strong> (<code>owner</code> en el ejemplo) se conservan, en forma
+compatible con JSON, en <code>front_matter</code> y las devuelve <code>kb_get_document</code>. Los
+mapas anidados se mantienen; las fechas YAML pasan a strings RFC 3339.</li>
+<li><strong>Valores conocidos no válidos</strong> (un estado desconocido, una fecha que no se
+puede interpretar, un título que no es un string) se descartan, y la
+respuesta de <code>kb_add_document</code> incluye un aviso por cada uno.</li>
+<li><strong>YAML no válido</strong> nunca hace que se rechace el documento. Todo el texto,
+front matter incluido, se indexa como cuerpo, <code>metadata.front_matter_error</code>
+guarda el error del parser y <code>kb_add_document</code> avisa con
+<code>front matter ignored: ...</code>. Un bloque que es YAML válido pero no es un mapa
+(una lista, por ejemplo) cuenta como no válido.</li>
+<li><strong>Front matter con el cuerpo vacío</strong>: se guarda como documento sin
+fragmentos. La búsqueda semántica no lo encuentra, pero sus metadatos,
+etiquetas y enlaces se listan, se enlazan y se devuelven.</li>
+</ul>
+<h2 id="etiquetas">Etiquetas</h2>
+<p>Las etiquetas salen del front matter o del argumento <code>tags</code> de
+<code>kb_add_document</code>, que las sustituye cuando se indica.</p>
+<p><strong>Normalización</strong>, al escribir y en cada filtro: se recortan espacios, se quitan
+los <code>#</code> iniciales, se pasan a minúsculas, los espacios interiores se convierten en
+<code>-</code>, se limpian los separadores <code>/</code> (sin segmentos vacíos, sin <code>/</code> al principio
+ni al final, sin espacios alrededor de <code>/</code>), se descartan vacías y duplicadas y
+se conserva el orden de aparición.</p>
+<table>
+  <thead>
+      <tr>
+          <th>Escrito</th>
+          <th>Guardado</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td><code>Security</code></td>
+          <td><code>security</code></td>
+      </tr>
+      <tr>
+          <td><code>#Release Notes</code></td>
+          <td><code>release-notes</code></td>
+      </tr>
+      <tr>
+          <td><code>Ops / Deploy</code></td>
+          <td><code>ops/deploy</code></td>
+      </tr>
+      <tr>
+          <td><code>a//b/</code></td>
+          <td><code>a/b</code></td>
+      </tr>
+  </tbody>
+</table>
+<p><strong>Jerarquía.</strong> <code>ops/deploy/k8s</code> es hija de <code>ops/deploy</code> y de <code>ops</code>: un filtro
+por <code>ops</code> la encuentra. La coincidencia es por segmentos completos, nunca por
+subcadenas: <code>op</code> no coincide con <code>ops</code>, y <code>deploy</code> no coincide con
+<code>ops/deploy</code>.</p>
+<p><strong><code>tags_mode</code>.</strong> <code>any</code> (por defecto) encuentra documentos con al menos una de
+las etiquetas del filtro; <code>all</code> exige todas. Ambos funcionan a través de la
+jerarquía: <code>{&quot;tags&quot;: [&quot;ops&quot;, &quot;k8s&quot;], &quot;tags_mode&quot;: &quot;all&quot;}</code> encuentra un
+documento etiquetado <code>ops/deploy</code> y <code>k8s</code>.</p>
+<h2 id="enlaces-wiki">Enlaces wiki</h2>
+<p>Un enlace se escribe en el cuerpo, en una sola línea:</p>
+<table>
+  <thead>
+      <tr>
+          <th>Sintaxis</th>
+          <th>Significado</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td><code>[[target]]</code></td>
+          <td>Enlace al documento <code>target</code></td>
+      </tr>
+      <tr>
+          <td><code>[[target|label]]</code></td>
+          <td>Igual, con una etiqueta visible</td>
+      </tr>
+      <tr>
+          <td><code>[[target#heading]]</code></td>
+          <td>Enlace a un encabezado de <code>target</code> (se guarda, no se comprueba)</td>
+      </tr>
+      <tr>
+          <td><code>[[target#heading|label]]</code></td>
+          <td>Ambas cosas</td>
+      </tr>
+  </tbody>
+</table>
+<p>Los enlaces dentro de bloques de código y de código en línea se ignoran. El
+mismo destino y encabezado escrito dos veces cuenta una vez.</p>
+<p><strong>Slugs.</strong> Cada destino se convierte en un slug: minúsculas, sin espacios en
+los extremos, sin <code>.md</code>, <code>.markdown</code> o <code>.mdx</code> final, con las secuencias de
+espacios, <code>_</code> y <code>-</code> reducidas a un solo <code>-</code>, conservando <code>/</code> y sin <code>/</code> al
+principio ni al final. <code>[[Release Checklist]]</code>, <code>[[release_checklist.md]]</code> y
+<code>[[release-checklist]]</code> son el mismo destino.</p>
+<p><strong>La resolución</strong> se hace en el momento de la consulta, contra los documentos
+que puede ver quien llama, así que un enlace escrito antes de que existiera su
+destino se resuelve en cuanto se añade. Precedencia:</p>
+<ol>
+<li>el <strong>slug de la ruta</strong>: <code>[[guides/deploy]]</code> coincide con <code>guides/deploy.md</code>;</li>
+<li>el <strong>slug del nombre de fichero</strong>: <code>[[deploy]]</code> coincide con <code>guides/deploy.md</code>;</li>
+<li>un <strong>alias</strong>: <code>[[Deploying]]</code> coincide con un documento con <code>aliases: [Deploying]</code>.</li>
+</ol>
+<p>Gana el primer nivel con coincidencias. Si varios documentos coinciden en ese
+nivel (dos <code>deploy.md</code> en carpetas distintas, por ejemplo), el enlace se marca
+como <strong>ambiguo</strong> en lugar de elegir uno en silencio: queda sin resolver y su
+campo <code>ambiguous</code> lista las rutas candidatas. Para deshacer la ambigüedad,
+escribe la ruta o añade un alias. Los enlaces también se resuelven a documentos
+obsoletos; su estado se ve en el destino.</p>
+<p><strong>Los backlinks</strong> de un documento son los enlaces que se resuelven a él con
+estas reglas (o que son ambiguos y lo incluyen entre los candidatos), no
+cualquier enlace cuyo slug coincida por casualidad con su nombre de fichero:
+si <code>[[readme]]</code> se resuelve a <code>readme.md</code>, no es un backlink de
+<code>b/readme.md</code>. <code>kb_related_documents</code> cuenta enlaces y backlinks de la misma
+forma.</p>
+<p><strong>Documentos que faltan</strong> (wanted) son destinos a los que no responde ningún
+documento visible. <code>kb_related_documents</code> sin <code>file_path</code> los lista, de más a
+menos enlazado, para que un agente vea qué páginas le faltan a la base de
+conocimiento. Los destinos ambiguos no cuentan como que faltan: tienen
+candidatos.</p>
+<p><strong>Puntuación de relacionados.</strong> <code>kb_related_documents(file_path)</code> puntúa cada
+vecino:</p>
+<table>
+  <thead>
+      <tr>
+          <th>Relación</th>
+          <th>Puntuación</th>
+          <th>Motivo</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td>El documento lo enlaza</td>
+          <td>1.0</td>
+          <td><code>links to it</code></td>
+      </tr>
+      <tr>
+          <td>Él enlaza al documento</td>
+          <td>0.9</td>
+          <td><code>links here</code></td>
+      </tr>
+      <tr>
+          <td>Comparten al menos una etiqueta (exacta, sin jerarquía)</td>
+          <td>0.3</td>
+          <td><code>shared tags: a, b</code></td>
+      </tr>
+  </tbody>
+</table>
+<p>Cada tipo cuenta una vez por vecino, así que un documento enlazado en ambos
+sentidos que además comparte etiqueta suma 2.2. Los empates se ordenan por
+ruta.</p>
+<h2 id="fechas-y-orden">Fechas y orden</h2>
+<p>Cada documento tiene dos fechas:</p>
+<table>
+  <thead>
+      <tr>
+          <th>Campo</th>
+          <th>Origen, por orden</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td><code>doc_created_at</code></td>
+          <td>front matter <code>created</code> / <code>created_at</code> / <code>date</code>; si no, el valor ya guardado para la ruta (volver a añadirlo lo conserva, un fichero que sustituye a un documento virtual lo conserva, y un documento recreado tras un borrado conserva la fecha del borrado); si no, la fecha de modificación del fichero (watcher) o el momento de la escritura (herramienta)</td>
+      </tr>
+      <tr>
+          <td><code>doc_updated_at</code></td>
+          <td>front matter <code>updated</code> / <code>updated_at</code>; si no, la fecha de modificación del fichero (watcher) o el momento de la escritura (herramienta)</td>
+      </tr>
+  </tbody>
+</table>
+<p><strong><code>since</code> y <code>until</code></strong> filtran por <code>doc_updated_at</code>, ambos incluidos. Un <code>since</code>
+con solo fecha empieza a medianoche UTC; un <code>until</code> con solo fecha cubre el día
+entero, así que <code>{&quot;since&quot;: &quot;2026-11-01&quot;, &quot;until&quot;: &quot;2026-11-30&quot;}</code> es todo
+noviembre. Usa horas RFC 3339 para límites más finos.</p>
+<p><strong><code>sort</code></strong> en <code>kb_search_documents</code>:</p>
+<ul>
+<li><code>relevance</code> (por defecto): por puntuación, de mayor a menor;</li>
+<li><code>updated</code> o <code>created</code>: más recientes primero, entre los candidatos más
+relevantes (unas cinco veces <code>limit</code>, 500 como máximo). Un orden por fecha
+ordena las coincidencias relevantes, no es un listado de los documentos más
+nuevos: para eso está <code>kb_list_documents</code>.</li>
+</ul>
+<p>Los empates siempre se deshacen por ruta y luego por índice de fragmento, así
+que la misma consulta devuelve siempre el mismo orden.</p>
+<p><strong>Decaimiento por antigüedad.</strong> Con <code>recency_half_life_days: N</code> (solo con orden
+por relevancia), <code>score = similarity * 0.5^(edad_en_días / N)</code>, donde la edad se
+mide desde <code>doc_updated_at</code>. Con <code>N = 90</code>, un documento actualizado hace 90 días
+conserva la mitad de su similitud, y uno de hace 180 días, una cuarta parte.
+<code>similarity</code> sigue siendo el coseno sin modificar.</p>
+<h2 id="obsolescencia">Obsolescencia</h2>
+<p>Los agentes no deberían actuar con conocimiento caducado. Un documento cuenta
+como <strong>obsoleto</strong> cuando su <code>status</code> es <code>outdated</code> o <code>superseded</code>, o cuando ha
+pasado su <code>valid_until</code>.</p>
+<table>
+  <thead>
+      <tr>
+          <th>Estado</th>
+          <th>Significado</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td><code>active</code></td>
+          <td>Por defecto; vigente</td>
+      </tr>
+      <tr>
+          <td><code>draft</code></td>
+          <td>Borrador; se busca igual que <code>active</code></td>
+      </tr>
+      <tr>
+          <td><code>outdated</code></td>
+          <td>Ya no es válido</td>
+      </tr>
+      <tr>
+          <td><code>superseded</code></td>
+          <td>Sustituido por <code>superseded_by</code></td>
+      </tr>
+  </tbody>
+</table>
+<ul>
+<li><strong>La búsqueda y el listado por defecto ocultan los obsoletos.</strong>
+<code>include_outdated: true</code> los devuelve, cada uno con <code>outdated: true</code>, su
+<code>status</code> y su <code>superseded_by</code>, para que el agente pueda seguir el puntero al
+documento nuevo.</li>
+<li><strong><code>review_by</code></strong> no oculta nada: pasada la fecha, los resultados llevan
+<code>stale: true</code>, una pista de que conviene revisar el contenido.</li>
+<li><strong><code>kb_get_document</code></strong> devuelve siempre el documento con esos campos.</li>
+<li><strong><code>kb_mark_outdated</code></strong> pone <code>outdated</code>, o <code>superseded</code> si se indica
+<code>superseded_by</code>. <code>kb_update_document_metadata</code> fija cualquier estado y
+fecha.</li>
+<li><strong>Auditoría.</strong> Cada cambio de estado registra <code>outdated_by</code> (quién),
+<code>outdated_at</code> (cuándo) y <code>outdated_reason</code> (el argumento <code>reason</code>). Si el
+estado no cambia, se conserva la auditoría anterior. <code>updated_by</code> registra a
+quien hizo la última escritura de cualquier tipo; <code>created_by</code> se conserva
+igual que <code>doc_created_at</code>, también cuando un documento se recrea tras un
+borrado.</li>
+</ul>
+<p>Un <code>valid_until</code> o <code>review_by</code> con solo fecha surte efecto a medianoche UTC de
+ese día.</p>
+<h2 id="rutas-y-el-watcher">Rutas y el watcher</h2>
+<h3 id="rutas-canónicas">Rutas canónicas</h3>
+<p>Cada documento tiene una clave, su ruta relativa a la raíz de la KB:</p>
+<ul>
+<li>separada por <code>/</code> (<code>\</code> se convierte), limpia (<code>a/./b</code> es <code>a/b</code>), respetando
+mayúsculas;</li>
+<li>con <code>.md</code> añadido salvo que el último segmento ya termine en <code>.md</code>,
+<code>.markdown</code> o <code>.mdx</code> (sin distinguir mayúsculas): <code>guides/auth</code> y
+<code>guides/auth.md</code> son el mismo documento, <code>notes/v1.2</code> es <code>notes/v1.2.md</code> y
+<code>data.txt</code> es <code>data.txt.md</code>, el nombre de fichero que las herramientas han
+escrito siempre;</li>
+<li>se rechazan las rutas absolutas, las letras de unidad, las rutas vacías y las
+que salen de la raíz con <code>..</code>.</li>
+</ul>
+<p>Antes del esquema v17, <code>kb_add_document(&quot;notes/x&quot;)</code> guardaba las filas como
+<code>notes/x</code> y escribía el fichero <code>notes/x.md</code>, que el watcher indexaba después
+como un segundo documento. Ahora ambos son <code>notes/x.md</code>. Las lecturas también
+prueban la clave antigua, y volver a añadir o borrar el documento la elimina.</p>
+<h3 id="documentos-con-fichero-y-virtuales">Documentos con fichero y virtuales</h3>
+<table>
+  <thead>
+      <tr>
+          <th></th>
+          <th><code>origin: file</code></th>
+          <th><code>origin: virtual</code></th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td>Se crea con</td>
+          <td>un fichero <code>.md</code> en el directorio KB, o <code>kb_add_document</code> con un directorio KB configurado</td>
+          <td><code>kb_add_document</code> con <code>virtual: true</code>, sin directorio KB configurado, con una ruta <code>.markdown</code> o <code>.mdx</code>, o desde fuera del ámbito de servicio</td>
+      </tr>
+      <tr>
+          <td>Se guarda en</td>
+          <td>base de datos y fichero</td>
+          <td>solo base de datos</td>
+      </tr>
+      <tr>
+          <td>Cambios de metadatos</td>
+          <td>también reescriben las claves cambiadas del front matter del fichero</td>
+          <td>solo base de datos</td>
+      </tr>
+      <tr>
+          <td>Se borra cuando</td>
+          <td>se borra o se vacía el fichero, o con <code>kb_delete_document</code></td>
+          <td>solo con <code>kb_delete_document</code></td>
+      </tr>
+  </tbody>
+</table>
+<p>Una ruta <code>.markdown</code> o <code>.mdx</code> conserva su extensión y se guarda como documento
+virtual, con un aviso: el watcher solo indexa ficheros <code>.md</code>. Si más tarde
+aparece un fichero <code>.md</code> en la ruta de un documento virtual, el watcher indexa
+el fichero y el documento pasa a estar respaldado por fichero; conserva la
+fecha de creación del documento virtual y el <code>metadata</code> pasado a
+<code>kb_add_document</code>, y toma las etiquetas, el estado y el resto del front matter
+del fichero.</p>
+<h3 id="quién-puede-tocar-los-ficheros">Quién puede tocar los ficheros</h3>
+<p>Los ficheros del directorio KB pertenecen al ámbito de servicio del servidor:
+el watcher los indexa como el principal de servicio. Una herramienta toca el
+sistema de ficheros solo cuando quien llama está en la misma org y el mismo
+ámbito de escritura que el principal de servicio. En modo de un solo usuario,
+y para los miembros de un <a href="/remembrances-mcp/es/docs/team-mode/">equipo</a>, siempre es así; las
+llamadas por stdio de un servidor en modo equipo se ejecutan como la memoria
+local de un solo usuario y no lo están.</p>
+<p>Para cualquier otro:</p>
+<ul>
+<li><code>kb_add_document</code> guarda un documento virtual, con un aviso;</li>
+<li><code>kb_get_document</code> nunca recurre a leer un fichero;</li>
+<li><code>kb_delete_document</code> borra el documento pero conserva el fichero, con un
+aviso;</li>
+<li><code>kb_update_document_metadata</code> y <code>kb_mark_outdated</code> actualizan solo la base
+de datos (<code>file_updated: false</code>, con un aviso).</li>
+</ul>
+<h3 id="qué-hace-el-watcher">Qué hace el watcher</h3>
+<ul>
+<li><strong>Indexa</strong> cada fichero <code>.md</code> del directorio KB al arrancar y en cada cambio.
+Se saltan los ficheros de más de 500 KB. Los eventos se agrupan: un fichero
+se procesa cuando lleva un breve intervalo sin eventos (300 ms).</li>
+<li><strong>Salta los ficheros sin cambios</strong> por hash del contenido: si el hash
+guardado coincide, no se regeneran embeddings. Así, volver a procesar un
+fichero que una herramienta acaba de escribir (un documento nuevo o un
+cambio de metadatos) no hace nada.</li>
+<li><strong>Conserva los metadatos de las herramientas</strong>: el <code>metadata</code> pasado a
+<code>kb_add_document</code> sobrevive a la reindexación del fichero, igual que la
+fecha de creación y el autor guardados (también al arrancar).</li>
+<li><strong>Reindexa los documentos antiguos</strong>: un fichero cuyo documento se guardó
+antes de v17 (filas de fragmentos sin fila de documento) se reindexa en el
+siguiente arranque, lo que le da su front matter, etiquetas, enlaces y
+fechas.</li>
+<li><strong>Reconcilia los borrados</strong> al arrancar: se eliminan los documentos con
+fichero cuyo fichero se borró mientras el servidor estaba parado. La
+reconciliación nunca elimina documentos virtuales, y se omite por completo
+cuando el directorio KB no existe, no se puede leer o no contiene ningún
+<code>.md</code>, para que un disco sin montar o vaciado no borre la base de
+conocimiento.</li>
+<li><strong>Borra</strong> el documento cuando su fichero se borra o se renombra con el
+servidor en marcha, tras el mismo intervalo sin eventos, y solo si el
+fichero sigue sin estar. Por eso los editores que guardan escribiendo un
+fichero temporal y renombrándolo sobre el original no borran el documento; y
+si un documento se recrea en la misma ruta tras un borrado, conserva la
+fecha de creación y el <code>created_by</code> del borrado.</li>
+<li><strong>Borra</strong> el documento de un fichero que se vacía (vacío o con solo
+espacios). Un fichero nuevo vacío no se indexa; los editores que crean un
+fichero vacío y lo escriben justo después quedan cubiertos por el intervalo
+sin eventos.</li>
+</ul>
+<h3 id="documentos-antiguos">Documentos antiguos</h3>
+<p>Los documentos guardados antes del esquema v17 siguen funcionando sin ningún
+paso de migración: la búsqueda los devuelve (<code>legacy: true</code>) y
+<code>kb_get_document</code> devuelve su primer fragmento. No tienen etiquetas, estado ni
+fechas, así que los filtros por etiqueta y fecha no los encuentran, el
+decaimiento por antigüedad no se les aplica y los órdenes por fecha los ponen
+al final. Vuelve a añadirlos con <code>kb_add_document</code>, o deja que el watcher
+reindexe sus ficheros, para que tengan todos los metadatos.</p>
+<h2 id="coste-de-la-búsqueda">Coste de la búsqueda</h2>
+<p>La búsqueda en la KB usa el operador de coseno exacto de SurrealDB en lugar del
+índice aproximado HNSW, para que los filtros de etiquetas, ruta, fechas y
+estado devuelvan siempre resultados completos. Su coste crece de forma lineal
+con el número de fragmentos de los ámbitos de quien llama (aproximadamente de
+10 a 60 ms por cada 3000 fragmentos). Es adecuado para una base de
+conocimiento de documentos; un almacén con muchísimos fragmentos lo notará.</p>
+<h2 id="modo-equipo">Modo equipo</h2>
+<p>En <a href="/remembrances-mcp/es/docs/team-mode/">modo equipo</a> la base de conocimiento es del equipo:</p>
+<ul>
+<li>las etiquetas, alias y estados son metadatos del equipo, no etiquetas
+personales;</li>
+<li>cualquier miembro puede etiquetar, actualizar, marcar como obsoleto o borrar
+cualquier documento del equipo; <code>created_by</code>, <code>updated_by</code> y <code>outdated_by</code>
+registran quién lo hizo;</li>
+<li>los enlaces, backlinks, relacionados y documentos que faltan solo tienen en
+cuenta los documentos de los ámbitos de quien llama: un enlace nunca revela
+un documento que no puede leer, y un destino fuera de ellos aparece como que
+falta;</li>
+<li>los ficheros del directorio KB del servidor los indexa el watcher como el
+principal de servicio del equipo, así que todos los miembros los ven, y las
+herramientas de cualquier miembro leen y escriben esos ficheros. Las
+llamadas por stdio usan la memoria local de un solo usuario: no ven los
+documentos del equipo, y sus propios documentos son virtuales (ver
+<a href="/remembrances-mcp/es/docs/tools-kb/#qui%c3%a9n-puede-tocar-los-ficheros">Quién puede tocar los ficheros</a>).</li>
+</ul>
+<p>Las escrituras siguen las mismas reglas de ámbito que el resto de la memoria.
+<code>kb_add_document</code> escribe en el ámbito de escritura de quien llama: sustituye
+solo la copia de la ruta en ese ámbito, y una copia en otro ámbito legible se
+queda (la nueva la oculta para quien llama). <code>kb_update_document_metadata</code>,
+<code>kb_mark_outdated</code> y <code>kb_delete_document</code> actúan sobre el documento que
+devuelve <code>kb_get_document</code> (primero la copia del ámbito de escritura, si no la
+de un ámbito legible) y solo en ese ámbito: quien llama puede actualizar o
+borrar cualquier documento de un ámbito que puede leer.</p>
+<h2 id="prompts-recomendados">Prompts recomendados</h2>
+<pre tabindex="0"><code>Añade este runbook a la base de conocimiento en &#34;ops/runbooks/db-failover.md&#34;,
+con las etiquetas ops/database y oncall, y enlázalo a [[ops/runbooks/index]].
+</code></pre><pre tabindex="0"><code>Busca en la base de conocimiento cómo rotamos los tokens de API, solo
+documentos etiquetados security actualizados este año, priorizando los
+recientes.
+</code></pre><pre tabindex="0"><code>Lista todo lo etiquetado ops/deploy que ha cambiado desde el 2026-11-01.
+</code></pre><pre tabindex="0"><code>&#34;guides/deploy-v1.md&#34; ha sido sustituido por &#34;guides/deploy-v2.md&#34;: márcalo
+como superseded, con el motivo &#34;nuevo pipeline&#34;.
+</code></pre><pre tabindex="0"><code>¿A qué documentos enlaza la base de conocimiento que todavía no existen?
+</code></pre><h2 id="buenas-prácticas">Buenas prácticas</h2>
+<ul>
+<li><strong>Rutas</strong>: usa rutas jerárquicas descriptivas (<code>projects/nombre/tema.md</code>);
+la ruta es el destino de enlace de último recurso y la clave que usan todas
+las herramientas.</li>
+<li><strong>Títulos y encabezados</strong>: empieza cada documento con un <code># Título</code>; se
+convierte en el título y se embebe con cada fragmento.</li>
+<li><strong>Etiquetas</strong>: usa una jerarquía pequeña (<code>ops/deploy</code>, <code>ops/database</code>) y
+filtra por la etiqueta padre.</li>
+<li><strong>Enlaces</strong>: enlaza por ruta cuando el nombre de fichero no es único; añade
+<code>aliases</code> con los nombres que la gente usa de verdad.</li>
+<li><strong>Vigencia</strong>: pon <code>review_by</code> en los documentos que envejecen (runbooks,
+onboarding); marca como <code>superseded</code> los documentos sustituidos en lugar de
+borrarlos, para que los agentes que encuentren el antiguo lleguen al nuevo.</li>
+<li><strong>Búsqueda</strong>: formula las consultas como preguntas; añade
+<code>recency_half_life_days</code> cuando los documentos más nuevos deban ganar.</li>
+</ul>
+
+  <div class="section-index">
+    
+    
+    </div>
+<nav class="rm-pager" aria-label="Anterior / Siguiente">
+  <a class="rm-pager__link" href="/remembrances-mcp/es/docs/events/" rel="prev"><span>Anterior</span><strong>Ref: Events</strong></a>
+    <a class="rm-pager__link rm-pager__link--next" href="/remembrances-mcp/es/docs/tools-code/" rel="next"><span>Siguiente</span><strong>Code Tools</strong></a>
+    </nav>
+</div>
+
+          </main>
+        </div>
+      </div>
+      <footer class="rm-footer d-print-none">
+  <div class="rm-footer__inner">
+    <a class="rm-footer__brand" href="https://digio.es" rel="noopener"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 56" width="108" height="56" class="rm-digio" role="img" aria-label="Digio"><title>Digio</title>
+<path fill="currentColor" transform="translate(80.611 15.786) scale(1.00191 0.99997)" d="M27.3366 13.8072C27.3366 21.7435 21.3396 27.6143 13.6683 27.6143C5.99696 27.6143 0 21.6921 0 13.8072C0 5.92225 6.14218 0 13.6683 0C21.1944 0 27.3366 5.81941 27.3366 13.8072ZM5.46731 13.8072C5.46731 18.9066 9.06378 22.4206 13.6683 22.4206C18.2728 22.4206 21.8692 18.9066 21.8692 13.8072C21.8692 8.70768 18.2301 5.19376 13.6683 5.19376C9.10649 5.19376 5.46731 8.70768 5.46731 13.8072Z"/>
+<path fill="currentColor" transform="translate(40.165 15.786) scale(1.00191 0.99997)" d="M27.3366 13.8072C27.3366 21.7435 21.3396 27.6143 13.6683 27.6143C5.99696 27.6143 0 21.6921 0 13.8072C0 5.92225 6.14218 0 13.6683 0C21.1944 0 27.3366 5.81941 27.3366 13.8072ZM5.46731 13.8072C5.46731 18.9066 9.06378 22.4206 13.6683 22.4206C18.2728 22.4206 21.8692 18.9066 21.8692 13.8072C21.8692 8.70768 18.2301 5.19376 13.6683 5.19376C9.10649 5.19376 5.46731 8.70768 5.46731 13.8072Z"/>
+<path fill="currentColor" transform="translate(0.000 15.786) scale(1.00191 0.99997)" d="M27.3366 13.8072C27.3366 21.7435 21.3396 27.6143 13.6683 27.6143C5.99696 27.6143 0 21.6921 0 13.8072C0 5.92225 6.14218 0 13.6683 0C21.1944 0 27.3366 5.81941 27.3366 13.8072ZM5.46731 13.8072C5.46731 18.9066 9.06378 22.4206 13.6683 22.4206C18.2728 22.4206 21.8692 18.9066 21.8692 13.8072C21.8692 8.70768 18.2301 5.19376 13.6683 5.19376C9.10649 5.19376 5.46731 8.70768 5.46731 13.8072Z"/>
+<path fill="currentColor" transform="translate(71.690 16.363) scale(1.00102 0.99989)" d="M5.41605 0H0V26.4573H5.41605V0Z"/>
+<path fill="currentColor" transform="translate(31.493 16.363) scale(1.00302 0.99989)" d="M5.41605 0H0V26.4573H5.41605V0Z"/>
+<path fill="currentColor" transform="translate(62.122 16.363) scale(1.00102 0.99989)" d="M5.41605 0H0V34.2479H5.41605V0Z"/>
+<path fill="currentColor" transform="translate(43.708 50.607) scale(1.00211 1.00036)" d="M18.3753 0H0V5.39088H18.3753V0Z"/>
+<path fill="currentColor" transform="translate(21.913 0.000) scale(1.00102 0.99998)" d="M5.41605 0H0V42.8185H5.41605V0Z"/>
+</svg>
+<span>Made in Digio</span>
+    </a>
+    <nav class="rm-footer__links" aria-label="Pie de página">
+      <a href="/remembrances-mcp/es/docs/">Docs</a>
+      <a href="https://github.com/madeindigio/remembrances-mcp" rel="noopener">GitHub</a>
+      <a href="https://github.com/madeindigio/remembrances-mcp/releases" rel="noopener">Versiones</a>
+      <a href="https://github.com/madeindigio/remembrances-mcp/blob/main/LICENSE.txt" rel="noopener">Licencia</a>
+      <a href="https://digio.es/privacidad" rel="noopener">Privacidad</a>
+    </nav>
+  </div>
+</footer>
+
+    </div>
+    <script src="/remembrances-mcp/js/main.min.d276dabb71aa4f31fbb7db73dc85ce6a5f5a12ef3b165a1440b0fb2541a30584.js" integrity="sha256-0nbau3GqTzH7t9tz3IXOal9aEu87FloUQLD7JUGjBYQ=" crossorigin="anonymous"></script>
+<script defer src="/remembrances-mcp/js/click-to-copy.min.73478a7d4807698aed7e355eb23f9890ca18fea3158604c8471746d046702bad.js" integrity="sha256-c0eKfUgHaYrtfjVesj&#43;YkMoY/qMVhgTIRxdG0EZwK60=" crossorigin="anonymous"></script>
+<script src='/remembrances-mcp/js/tabpane-persist.js'></script>
+
+  </body>
+</html>

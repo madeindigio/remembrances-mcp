@@ -1,0 +1,525 @@
+<!doctype html>
+<html itemscope itemtype="http://schema.org/WebPage" lang="es" class="no-js">
+  <head>
+    <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+
+<link rel="alternate" type="application/rss&#43;xml" href="https://madeindigio.github.io/remembrances-mcp/es/docs/surrealdb/index.xml">
+<meta name="robots" content="index, follow">
+
+
+<link rel="shortcut icon" href="/remembrances-mcp/favicons/favicon.ico" >
+<link rel="apple-touch-icon" href="/remembrances-mcp/favicons/apple-touch-icon-180x180.png" sizes="180x180">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/favicon-16x16.png" sizes="16x16">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/favicon-32x32.png" sizes="32x32">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-36x36.png" sizes="36x36">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-48x48.png" sizes="48x48">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-72x72.png" sizes="72x72">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-96x96.png" sizes="96x96">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-144x144.png" sizes="144x144">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-192x192.png" sizes="192x192">
+
+<title>SurrealDB 4.x y actualización desde 3.x | Remembrances</title>
+<meta name="description" content="Versiones de SurrealDB soportadas, configuración embebida y externa, y cómo mover un datastore 3.x a SurrealDB 4">
+<meta property="og:url" content="https://madeindigio.github.io/remembrances-mcp/es/docs/surrealdb/">
+  <meta property="og:site_name" content="Remembrances">
+  <meta property="og:title" content="SurrealDB 4.x y actualización desde 3.x">
+  <meta property="og:description" content="Versiones de SurrealDB soportadas, configuración embebida y externa, y cómo mover un datastore 3.x a SurrealDB 4">
+  <meta property="og:locale" content="es">
+  <meta property="og:type" content="website">
+    <meta property="og:image" content="https://madeindigio.github.io/remembrances-mcp/images/og-card.png">
+
+  <meta itemprop="name" content="SurrealDB 4.x y actualización desde 3.x">
+  <meta itemprop="description" content="Versiones de SurrealDB soportadas, configuración embebida y externa, y cómo mover un datastore 3.x a SurrealDB 4">
+  <meta itemprop="wordCount" content="1466">
+  <meta itemprop="image" content="https://madeindigio.github.io/remembrances-mcp/images/og-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://madeindigio.github.io/remembrances-mcp/images/og-card.png">
+  <meta name="twitter:title" content="SurrealDB 4.x y actualización desde 3.x">
+  <meta name="twitter:description" content="Versiones de SurrealDB soportadas, configuración embebida y externa, y cómo mover un datastore 3.x a SurrealDB 4">
+<link rel="preload" href="/remembrances-mcp/scss/main.min.a8c2987fc82e43f236ff9ffdec84dd5db7106aafc588a07bbeedb75674b05cfb.css" as="style" integrity="sha256-qMKYf8guQ/I2/5/97ITdXbcQaq/FiKB7vu23VnSwXPs=" crossorigin="anonymous">
+<link href="/remembrances-mcp/scss/main.min.a8c2987fc82e43f236ff9ffdec84dd5db7106aafc588a07bbeedb75674b05cfb.css" rel="stylesheet" integrity="sha256-qMKYf8guQ/I2/5/97ITdXbcQaq/FiKB7vu23VnSwXPs=" crossorigin="anonymous">
+<script
+  src="https://code.jquery.com/jquery-3.7.1.min.js"
+  integrity="sha512-v2CJ7UaYy4JwqLDIrZUI/4hqeoQieOmAZNXBeQyjo21dadnwR+8ZaIJVT8EE2iyI61OV8e6M8PP2/4hpQINQ/g=="
+  crossorigin="anonymous"></script>
+<script defer
+  src="https://unpkg.com/lunr@2.3.9/lunr.min.js"
+  integrity="sha384-203J0SNzyqHby3iU6hzvzltrWi/M41wOP5Gu+BiJMz5nwKykbkUx8Kp7iti0Lpli"
+  crossorigin="anonymous"></script>
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#191e25">
+<link rel="icon" type="image/svg+xml" href="/remembrances-mcp/favicons/favicon.svg">
+<link rel="preload" href="/remembrances-mcp/fonts/gt-ultra-median-regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/remembrances-mcp/fonts/manrope-variable-latin.woff2" as="font" type="font/woff2" crossorigin>
+<script>document.documentElement.classList.add('rm-js');</script>
+
+  </head>
+  <body class="td-section">
+    <header>
+      <a class="rm-skip" href="#content">Saltar al contenido</a>
+<nav class="rm-nav" aria-label="Principal">
+  <div class="rm-navbar">
+    <a class="rm-brand" href="/remembrances-mcp/es/"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="24" height="24" aria-hidden="true" focusable="false" class="rm-mark"><circle cx="20" cy="32" r="12" fill="none" stroke="#e6e2dd" stroke-width="4"/><rect x="40" y="18" width="4" height="28" fill="#e6e2dd"/><circle cx="52" cy="32" r="4" fill="#bcffe9"/></svg>
+<span class="rm-brand__name">remembrances</span>
+    </a>
+    <div class="rm-navlinks">
+      <a href="/remembrances-mcp/es/">Inicio</a>
+      <a href="/remembrances-mcp/es/docs/" class="cur">Docs</a>
+      <a href="/remembrances-mcp/es/docs/tools-memory/">Herramientas</a>
+      <a href="/remembrances-mcp/es/docs/team-mode/">Modo equipo</a>
+      <a href="/remembrances-mcp/es/blog/">Blog</a>
+      <a href="/remembrances-mcp/es/about/">Acerca de</a>
+      </div>
+    <div class="rm-lang" role="group" aria-label="Idioma">
+      <a href="/remembrances-mcp/en/docs/surrealdb/" hreflang="en" lang="en" title="English">EN</a>
+        <span aria-hidden="true">·</span><span class="rm-lang__cur" lang="es" title="Español">ES</span>
+        </div>
+    <div class="rm-search"><div class="td-search td-search--offline">
+  <div class="td-search__icon"></div>
+  <input
+    type="search"
+    class="td-search__input form-control"
+    placeholder="Buscar"
+    aria-label="Buscar"
+    autocomplete="off"
+    
+    data-offline-search-index-json-src="/remembrances-mcp/offline-search-index.c6db26cee5fa1e80fc8507dfe5a8808a.json"
+    data-offline-search-base-href="/"
+    data-offline-search-max-results="10"
+  >
+</div></div>
+  </div>
+</nav>
+
+    </header>
+    <div class="container-fluid td-outer">
+      <div class="td-main" data-bs-spy="scroll" data-bs-target=".td-toc" data-bs-root-margin="0px 0px -10%">
+        <div class="row flex-xl-nowrap">
+          <aside class="col-12 col-md-3 col-xl-2 td-sidebar d-print-none">
+            <div class="rm-side">
+  <button class="rm-side__toggle d-md-none" type="button" data-bs-toggle="collapse" data-bs-target="#rm-side-nav" aria-controls="rm-side-nav" aria-expanded="false">Menú de la documentación</button>
+  <nav class="rm-side__nav collapse d-md-block" id="rm-side-nav" aria-label="Documentación">
+    <div class="rm-side__group">
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/">Documentación</a>
+      </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Primeros pasos</span>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/getting-started/">Primeros Pasos</a>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/ai-clients-setup/">Clientes AI</a>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/how-to-use/">Sistema de Ayuda</a>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/examples/">Ejemplos</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Herramientas de memoria</span>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/tools-memory/">Memory Tools</a>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/tools-events/">Events Tools</a>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/events/">Ref: Events</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Base de conocimiento</span>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/tools-kb/">KB Tools</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Código</span>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/tools-code/">Code Tools</a>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/code-indexing/">Ref: Code Indexing</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Operación</span>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/configuration/">Configuración</a>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/gguf-models/">Modelos GGUF</a>
+        <a class="rm-side__link cur" href="/remembrances-mcp/es/docs/surrealdb/" aria-current="page">SurrealDB 4</a>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/team-mode/">Modo equipo</a>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/troubleshooting/">Troubleshooting</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Proyecto</span>
+        <a class="rm-side__link" href="/remembrances-mcp/es/docs/roadmap/">Roadmap</a>
+        </div>
+      </nav>
+</div>
+
+          </aside>
+          <aside class="d-none d-xl-block col-xl-2 td-sidebar-toc d-print-none">
+            <div class="td-page-meta ms-2 pb-1 pt-2 mb-0">
+
+</div>
+
+            <div class="td-toc" data-proofer-ignore>
+<div class="td-toc-title">
+      <span class="td-toc-title__text">En esta página</span>
+      <a class="td-toc-title__link" title="Inicio de la página" href="#"></a>
+    </div>
+    <nav id="TableOfContents">
+  <ul>
+    <li><a href="#matriz-de-soporte">Matriz de soporte</a></li>
+    <li><a href="#modo-embebido">Modo embebido</a>
+      <ul>
+        <li><a href="#por-qué-se-rechazan-los-stores-3x">Por qué se rechazan los stores 3.x</a></li>
+      </ul>
+    </li>
+    <li><a href="#modo-servidor-externo">Modo servidor externo</a></li>
+    <li><a href="#actualizar-desde-v25x-y-anteriores">Actualizar desde v2.5.x y anteriores</a>
+      <ul>
+        <li><a href="#antes-de-empezar">Antes de empezar</a></li>
+        <li><a href="#datastore-embebido-migrate-v4">Datastore embebido: <code>migrate-v4</code></a></li>
+        <li><a href="#servidor-externo-3x">Servidor externo 3.x</a></li>
+        <li><a href="#contraseñas">Contraseñas</a></li>
+        <li><a href="#qué-cambia-después-del-traslado">Qué cambia después del traslado</a></li>
+      </ul>
+    </li>
+    <li><a href="#solución-de-problemas">Solución de problemas</a>
+      <ul>
+        <li><a href="#this-datastore-is-a-rocksdb-store-written-by-surrealdb-3x-">&ldquo;this datastore is a RocksDB store written by SurrealDB 3.x &hellip;&rdquo;</a></li>
+        <li><a href="#this-datastore-was-written-by-surrealdb-3x-and-cannot-be-opened-">&ldquo;this datastore was written by SurrealDB 3.x and cannot be opened &hellip;&rdquo;</a></li>
+        <li><a href="#el-contenedor-docker-se-para-con-this-datastore-was-written-by-surrealdb-3x-and-this-image-runs-surrealdb-4">El contenedor Docker se para con &ldquo;This datastore was written by SurrealDB 3.x and this image runs SurrealDB 4&rdquo;</a></li>
+        <li><a href="#el-servidor-rechaza-un-surrealdb-remoto-anterior-a-40">El servidor rechaza un SurrealDB remoto anterior a 4.0</a></li>
+        <li><a href="#migrate-v4-se-niega-a-empezar"><code>migrate-v4</code> se niega a empezar</a></li>
+      </ul>
+    </li>
+    <li><a href="#ver-también">Ver también</a></li>
+  </ul>
+</nav>
+  </div>
+
+            <div class="taxonomy taxonomy-terms-cloud taxo-categories">
+      <h5 class="taxonomy-title">Categories</h5>
+      <ul class="taxonomy-terms">
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/categories/historia/" data-taxonomy-term="historia"><span class="taxonomy-label">Historia</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/categories/release/" data-taxonomy-term="release"><span class="taxonomy-label">Release</span><span class="taxonomy-count">5</span></a></li>
+        </ul>
+    </div>
+  <div class="taxonomy taxonomy-terms-cloud taxo-tags">
+      <h5 class="taxonomy-title">Tags</h5>
+      <ul class="taxonomy-terms">
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/actualizaci%C3%B3n/" data-taxonomy-term="actualizaci%C3%B3n"><span class="taxonomy-label">Actualización</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/anuncio/" data-taxonomy-term="anuncio"><span class="taxonomy-label">Anuncio</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/bugfix/" data-taxonomy-term="bugfix"><span class="taxonomy-label">Bugfix</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/changelog/" data-taxonomy-term="changelog"><span class="taxonomy-label">Changelog</span><span class="taxonomy-count">3</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/code-indexing/" data-taxonomy-term="code-indexing"><span class="taxonomy-label">Code-Indexing</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/correcciones/" data-taxonomy-term="correcciones"><span class="taxonomy-label">Correcciones</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/embeddings/" data-taxonomy-term="embeddings"><span class="taxonomy-label">Embeddings</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/events/" data-taxonomy-term="events"><span class="taxonomy-label">Events</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/features/" data-taxonomy-term="features"><span class="taxonomy-label">Features</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/historia/" data-taxonomy-term="historia"><span class="taxonomy-label">Historia</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/http/" data-taxonomy-term="http"><span class="taxonomy-label">Http</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/languages/" data-taxonomy-term="languages"><span class="taxonomy-label">Languages</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/nombre/" data-taxonomy-term="nombre"><span class="taxonomy-label">Nombre</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/origen/" data-taxonomy-term="origen"><span class="taxonomy-label">Origen</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/release/" data-taxonomy-term="release"><span class="taxonomy-label">Release</span><span class="taxonomy-count">9</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/stability/" data-taxonomy-term="stability"><span class="taxonomy-label">Stability</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/streaming/" data-taxonomy-term="streaming"><span class="taxonomy-label">Streaming</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/es/tags/update/" data-taxonomy-term="update"><span class="taxonomy-label">Update</span><span class="taxonomy-count">3</span></a></li>
+        </ul>
+    </div>
+  
+
+          </aside>
+          <main class="col-12 col-md-9 col-xl-8 ps-md-5" role="main">
+            
+  
+
+            <nav aria-label="breadcrumb" class="td-breadcrumbs">
+  <ol class="breadcrumb">
+  <li class="breadcrumb-item">
+    <a href="/remembrances-mcp/es/docs/">Documentación</a></li>
+  <li class="breadcrumb-item active" aria-current="page">
+    SurrealDB 4</li>
+  </ol>
+</nav><div class="td-content" id="content">
+  <h1>SurrealDB 4.x y actualización desde 3.x</h1>
+  <div class="lead">Versiones de SurrealDB soportadas, configuración embebida y externa, y cómo mover un datastore 3.x a SurrealDB 4</div>
+  <header class="article-meta">
+    
+<div class="rm-chips">
+      <span class="rm-chip">7 minutos de lectura</span>
+    </div>
+    </header>
+  <p>Remembrances guarda todo (facts, vectores, base de conocimiento, grafo,
+eventos, índice de código) en SurrealDB. Desde esta versión funciona <strong>solo con
+SurrealDB 4.x</strong>, tanto embebido como contra un servidor externo. Esta página
+explica qué está soportado, cómo configurar cada modo y cómo mover un datastore
+3.x existente (todo lo escrito por v2.5.x y anteriores).</p>
+<h2 id="matriz-de-soporte">Matriz de soporte</h2>
+<table>
+  <thead>
+      <tr>
+          <th>Modo</th>
+          <th>Se configura con</th>
+          <th>SurrealDB soportado</th>
+          <th>Motor de almacenamiento</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td>Embebido (en proceso)</td>
+          <td><code>db-path</code></td>
+          <td>4.0.1 (incluido)</td>
+          <td>SurrealKV</td>
+      </tr>
+      <tr>
+          <td>Servidor externo</td>
+          <td><code>surrealdb-url</code></td>
+          <td>4.x</td>
+          <td>el que use el servidor</td>
+      </tr>
+  </tbody>
+</table>
+<p>Ya no soportado:</p>
+<ul>
+<li><strong>Stores embebidos 3.x</strong>: un store RocksDB (lo que creaba una ruta simple en
+<code>db-path</code> hasta v2.5.x) o un store SurrealKV escrito por 3.x. El servidor los
+rechaza al arrancar, sin tocar los ficheros, y remite a <code>remembrances-mcp migrate-v4</code>.</li>
+<li><strong>Servidores externos anteriores a 4.0</strong>, 3.3.x incluido. El servidor se niega
+a conectar y remite a <code>migrate-v4</code> o al procedimiento de export/import de abajo.</li>
+<li>Datastores SurrealDB 2.x, que ya estaban en retirada en la línea 3.x.</li>
+</ul>
+<h2 id="modo-embebido">Modo embebido</h2>
+<p>El motor embebido es SurrealDB 4.0.1 y guarda los datos en SurrealKV.
+SurrealDB 4 eliminó RocksDB, así que una ruta simple, <code>surrealkv://</code> y
+<code>file://</code> abren SurrealKV (<code>rocksdb://</code> se sigue aceptando y también abre
+SurrealKV).</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="c"># config.yaml</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w"></span><span class="nt">db-path</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;~/.remembrances/remembrances4.db&#34;</span><span class="w">      </span><span class="c"># ruta simple: SurrealKV</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w"></span><span class="c"># db-path: &#34;surrealkv:///data/remembrances.db&#34;   # explícito, mismo motor</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w"></span><span class="nt">surrealdb-namespace</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;test&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w"></span><span class="nt">surrealdb-database</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;test&#34;</span><span class="w">
+</span></span></span></code></pre></div><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">remembrances-mcp --db-path ~/.remembrances/remembrances4.db
+</span></span><span class="line"><span class="cl"><span class="c1"># o</span>
+</span></span><span class="line"><span class="cl"><span class="nv">GOMEM_DB_PATH</span><span class="o">=</span>surrealkv:///data/remembrances.db remembrances-mcp
+</span></span></code></pre></div><p>Un datastore embebido admite un solo proceso a la vez. Los comandos que lo
+abren directamente (<code>team ... --offline</code>, <code>migrate-v4</code>, <code>repair-v13</code>) necesitan
+el servidor parado.</p>
+<h3 id="por-qué-se-rechazan-los-stores-3x">Por qué se rechazan los stores 3.x</h3>
+<p>SurrealKV en SurrealDB 4.0.1 migra un store <strong>in situ</strong> en cuanto lo abre: los
+ficheros RocksDB se mueven a <code>_rocksdb_backup/</code> y un store SurrealKV 3.x se
+reescribe de forma que 3.x ya no puede abrirlo. Para que eso no ocurra sin
+avisar, Remembrances clasifica la ruta <em>antes</em> de abrirla y rechaza cualquiera
+de los dos tipos de store 3.x. Los ficheros quedan idénticos byte a byte.</p>
+<p>Puedes ejecutar la misma detección a mano:</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">remembrances-mcp check-store ~/.remembrances/remembrances.db
+</span></span><span class="line"><span class="cl"><span class="nb">echo</span> <span class="nv">$?</span>   <span class="c1"># 0: SurrealDB 4 puede abrirlo, 3: store 3.x, 4: directorio no reconocido</span>
+</span></span></code></pre></div><h2 id="modo-servidor-externo">Modo servidor externo</h2>
+<p>Apunta Remembrances a un servidor SurrealDB 4.x:</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="c"># config.yaml</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w"></span><span class="nt">surrealdb-url</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;ws://localhost:8000&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w"></span><span class="nt">surrealdb-user</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;root&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w"></span><span class="nt">surrealdb-pass</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;root&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w"></span><span class="nt">surrealdb-namespace</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;test&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w"></span><span class="nt">surrealdb-database</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;test&#34;</span><span class="w">
+</span></span></span></code></pre></div><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="c1"># Un servidor 4.x local para pruebas</span>
+</span></span><span class="line"><span class="cl">surreal start --user root --pass root surrealkv:///var/lib/surreal/data
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">remembrances-mcp --surrealdb-url ws://localhost:8000 <span class="se">\
+</span></span></span><span class="line"><span class="cl"><span class="se"></span>  --surrealdb-user root --surrealdb-pass root
+</span></span></code></pre></div><p>Si <code>surrealdb-url</code> está definido se usa el servidor remoto; si no, <code>db-path</code>
+selecciona el motor embebido. <code>surrealdb-start-cmd</code> sigue pudiendo arrancar un
+servidor cuando falla la primera conexión.</p>
+<h2 id="actualizar-desde-v25x-y-anteriores">Actualizar desde v2.5.x y anteriores</h2>
+<h3 id="antes-de-empezar">Antes de empezar</h3>
+<ol>
+<li>
+<p><strong>Ejecuta antes cualquier reparación v13 pendiente con v2.5.1.</strong> Si v2.5.x
+avisa al arrancar con <code>N hidden rows found from an older version</code>, o
+<code>/health</code> responde <code>degraded: v13-repair-needed</code>, ejecuta la reparación con
+el binario v2.5.1 antes de actualizar:</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">remembrances-mcp repair-v13 --dry-run   <span class="c1"># v2.5.1, servidor parado</span>
+</span></span><span class="line"><span class="cl">remembrances-mcp repair-v13
+</span></span></code></pre></div></li>
+<li>
+<p><strong>Para Remembrances.</strong> Nada puede tener abierto el datastore durante el traslado.</p>
+</li>
+<li>
+<p><strong>Ten disco libre.</strong> Para un store embebido, <code>migrate-v4</code> necesita en el pico
+unas 3,3 veces el tamaño del store (ver <code>migrate-v4 --help</code>).</p>
+</li>
+<li>
+<p><strong>Consigue dos binarios <code>surreal</code></strong>: uno 3.x (3.2 o posterior) para exportar
+y uno 4.x para importar. Las imágenes Docker ya traen ambos (3.3.5 y 4.0.1).</p>
+</li>
+</ol>
+<h3 id="datastore-embebido-migrate-v4">Datastore embebido: <code>migrate-v4</code></h3>
+<p><code>migrate-v4</code> nunca abre ni modifica el origen. Hace lo siguiente:</p>
+<ol>
+<li>copia el origen a <code>&lt;source&gt;.backup-&lt;marca de tiempo UTC&gt;</code> y comprueba el
+sha256 de cada fichero;</li>
+<li>exporta una copia de trabajo del backup con el binario 3.x;</li>
+<li>importa el volcado en un store SurrealKV 4 <strong>nuevo</strong> en <code>--target</code> (que no
+debe existir) con el binario 4.x;</li>
+<li>compara el número de filas de cada tabla, más una búsqueda vectorial (KNN)
+y una de texto completo en ambos lados, y escribe un informe JSON junto al
+destino (<code>&lt;target&gt;.migrate-v4-report.json</code>).</li>
+</ol>
+<p>Paso a paso:</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="c1"># 1. Comprobar requisitos e imprimir el plan. No se escribe nada.</span>
+</span></span><span class="line"><span class="cl">remembrances-mcp migrate-v4 <span class="se">\
+</span></span></span><span class="line"><span class="cl"><span class="se"></span>  --source ~/.remembrances/remembrances.db <span class="se">\
+</span></span></span><span class="line"><span class="cl"><span class="se"></span>  --target ~/.remembrances/remembrances4.db <span class="se">\
+</span></span></span><span class="line"><span class="cl"><span class="se"></span>  --surreal3-binary /opt/surreal-3.3.5/surreal <span class="se">\
+</span></span></span><span class="line"><span class="cl"><span class="se"></span>  --surreal4-binary /opt/surreal-4.0.1/surreal <span class="se">\
+</span></span></span><span class="line"><span class="cl"><span class="se"></span>  --dry-run
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># 2. Ejecutarlo.</span>
+</span></span><span class="line"><span class="cl">remembrances-mcp migrate-v4 <span class="se">\
+</span></span></span><span class="line"><span class="cl"><span class="se"></span>  --source ~/.remembrances/remembrances.db <span class="se">\
+</span></span></span><span class="line"><span class="cl"><span class="se"></span>  --target ~/.remembrances/remembrances4.db <span class="se">\
+</span></span></span><span class="line"><span class="cl"><span class="se"></span>  --surreal3-binary /opt/surreal-3.3.5/surreal <span class="se">\
+</span></span></span><span class="line"><span class="cl"><span class="se"></span>  --surreal4-binary /opt/surreal-4.0.1/surreal
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># 3. Apuntar db-path al destino y arrancar el servidor.</span>
+</span></span><span class="line"><span class="cl">remembrances-mcp --db-path ~/.remembrances/remembrances4.db
+</span></span></code></pre></div><p>Conserva el store original y el backup hasta que estés conforme con el nuevo.
+Flags útiles: <code>--work-dir</code> (volcados y copia de trabajo, por defecto junto al
+destino) y <code>--report</code> (ruta del informe).</p>
+<p>Un store local que ya define usuarios root (por ejemplo uno que corrió bajo
+<code>surreal start --user ... --pass ...</code>) rechaza las credenciales temporales.
+Pasa uno de sus usuarios root con <code>--source-user</code> y dónde está la contraseña
+con <code>--source-pass</code> (ver <a href="/remembrances-mcp/es/docs/surrealdb/#contrase%c3%b1as">Contraseñas</a>). <code>migrate-v4</code> nunca
+recurre a acceso sin autenticación.</p>
+<h4 id="en-docker">En Docker</h4>
+<p>Las imágenes nunca abren un volumen 3.x: al arrancar imprimen el comando exacto
+para sus propias rutas. Para las imágenes CPU y CUDA:</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">docker run --rm -v &lt;tu volumen /data&gt;:/data <span class="se">\
+</span></span></span><span class="line"><span class="cl"><span class="se"></span>  --entrypoint /app/remembrances-mcp &lt;imagen&gt; migrate-v4 <span class="se">\
+</span></span></span><span class="line"><span class="cl"><span class="se"></span>  --source /data/remembrances.db --target /data/remembrances4.db <span class="se">\
+</span></span></span><span class="line"><span class="cl"><span class="se"></span>  --surreal3-binary /usr/local/bin/surreal3 --surreal4-binary /usr/local/bin/surreal4
+</span></span><span class="line"><span class="cl"><span class="c1"># después ejecuta la imagen con -e GOMEM_DB_PATH=surrealkv:///data/remembrances4.db</span>
+</span></span></code></pre></div><p>Para la imagen todo en uno (con <code>surreal</code> y Ollama dentro), cuyo store 3.x se
+creó con el usuario root <code>root</code>:</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">docker run --rm -v &lt;tu volumen /data&gt;:/data -e <span class="nv">REMEMBRANCES_MIGRATE_SOURCE_PASS</span><span class="o">=</span>root <span class="se">\
+</span></span></span><span class="line"><span class="cl"><span class="se"></span>  --entrypoint /usr/local/bin/remembrances-mcp &lt;imagen&gt; migrate-v4 <span class="se">\
+</span></span></span><span class="line"><span class="cl"><span class="se"></span>  --source /data/database.db --target /data/database4.db <span class="se">\
+</span></span></span><span class="line"><span class="cl"><span class="se"></span>  --surreal3-binary /usr/local/bin/surreal3 --surreal4-binary /usr/local/bin/surreal --source-user root
+</span></span><span class="line"><span class="cl"><span class="c1"># después ejecuta la imagen con -e REMEMBRANCES_SURREAL_STORE=/data/database4.db</span>
+</span></span></code></pre></div><p>Añade <code>--dry-run</code> para ver antes el plan.</p>
+<h4 id="actualización-in-situ-no-recomendada">Actualización in situ (no recomendada)</h4>
+<p><code>--in-place-experimental</code> deja que un binario 4.x actualice el propio store,
+RocksDB o SurrealKV 3.x, después del backup verificado. Es la actualización
+experimental y <strong>de un solo sentido</strong> de SurrealDB: el backup es tu única
+vuelta atrás. Prefiere el export/import por defecto.</p>
+<h3 id="servidor-externo-3x">Servidor externo 3.x</h3>
+<p>Remembrances no conecta con un servidor 3.x, así que primero mueve los datos a
+un servidor 4.x:</p>
+<ol>
+<li>
+<p>Para Remembrances (tras cualquier <code>repair-v13</code> pendiente con v2.5.1).</p>
+</li>
+<li>
+<p>Haz un backup en el servidor: <code>surreal export</code> de cada namespace y base de
+datos, o un snapshot del almacenamiento del servidor. <code>migrate-v4</code> no hace
+backup de un servidor remoto.</p>
+</li>
+<li>
+<p>Arranca un servidor SurrealDB 4.x nuevo.</p>
+</li>
+<li>
+<p>Copia los datos, con <code>migrate-v4</code>:</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="nv">REMEMBRANCES_MIGRATE_SOURCE_PASS</span><span class="o">=</span>... <span class="nv">REMEMBRANCES_MIGRATE_TARGET_PASS</span><span class="o">=</span>... <span class="se">\
+</span></span></span><span class="line"><span class="cl"><span class="se"></span>remembrances-mcp migrate-v4 --source ws://old:8000 --target ws://new:8000 <span class="se">\
+</span></span></span><span class="line"><span class="cl"><span class="se"></span>  --source-user root --target-user root --i-have-a-backup
+</span></span></code></pre></div><p>o a mano, con <code>surreal export</code> en el servidor 3.x y <code>surreal import</code> en el
+4.x, para cada namespace y base de datos.</p>
+</li>
+<li>
+<p>Apunta <code>surrealdb-url</code> al servidor 4.x y arranca Remembrances.</p>
+</li>
+</ol>
+<p>Dos salvedades de export/import en origen: los valores de tabla de un volcado
+3.x se pierden, y una importación con cualquier fallo se rechaza entera
+(HTTP 422).</p>
+<h3 id="contraseñas">Contraseñas</h3>
+<p><code>--source-pass</code> y <code>--target-pass</code> indican <strong>dónde</strong> está una contraseña, nunca
+la contraseña: <code>env:&lt;VAR&gt;</code> o <code>file:&lt;ruta&gt;</code> (el fichero debe tener modo 0600).
+Por defecto leen <code>REMEMBRANCES_MIGRATE_SOURCE_PASS</code> y
+<code>REMEMBRANCES_MIGRATE_TARGET_PASS</code>. Una contraseña literal en la línea de
+comandos se rechaza.</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">remembrances-mcp migrate-v4 ... --source-pass file:/run/secrets/surreal3-root
+</span></span></code></pre></div><h3 id="qué-cambia-después-del-traslado">Qué cambia después del traslado</h3>
+<ul>
+<li><strong>La migración de esquema v16</strong> se ejecuta en el primer arranque con 4.x.
+Registra la versión mayor del motor en <code>schema_version</code> y reconstruye los
+índices de texto completo, porque SurrealDB 4 cambió la puntuación BM25.</li>
+<li><strong>Cambian las puntuaciones de búsqueda.</strong> Las puntuaciones BM25 difieren de
+3.x. La relevancia de la búsqueda de eventos se ha reajustado
+(<code>0.4 * s/(s+1) + 0.6 * cosine</code>, siempre en [0, 1]); las puntuaciones y, en
+algunos casos, el orden de los resultados difieren de versiones anteriores.</li>
+<li>La migración de esquema v15 (tablas del modo equipo) también se ejecuta si
+no se había aplicado; ver <a href="/remembrances-mcp/es/docs/team-mode/">Modo equipo</a>.</li>
+</ul>
+<h2 id="solución-de-problemas">Solución de problemas</h2>
+<h3 id="this-datastore-is-a-rocksdb-store-written-by-surrealdb-3x-">&ldquo;this datastore is a RocksDB store written by SurrealDB 3.x &hellip;&rdquo;</h3>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">this datastore is a RocksDB store written by SurrealDB 3.x, which the SurrealDB 4 engine cannot open;
+</span></span><span class="line"><span class="cl">it was not modified. Run `remembrances-mcp migrate-v4 --source &lt;db path&gt; --target &lt;new db path&gt;` ...
+</span></span></code></pre></div><p><code>db-path</code> apunta a un store embebido creado por v2.5.x o anterior con una ruta
+simple. No se ha cambiado nada. Ejecuta <code>migrate-v4</code> como se describe arriba y
+apunta <code>db-path</code> al nuevo destino.</p>
+<h3 id="this-datastore-was-written-by-surrealdb-3x-and-cannot-be-opened-">&ldquo;this datastore was written by SurrealDB 3.x and cannot be opened &hellip;&rdquo;</h3>
+<p>Un store SurrealKV escrito por 3.x. Misma solución: <code>migrate-v4</code> (o, tras un
+backup, <code>migrate-v4 --in-place-experimental</code>).</p>
+<h3 id="el-contenedor-docker-se-para-con-this-datastore-was-written-by-surrealdb-3x-and-this-image-runs-surrealdb-4">El contenedor Docker se para con &ldquo;This datastore was written by SurrealDB 3.x and this image runs SurrealDB 4&rdquo;</h3>
+<p>El volumen contiene un store 3.x. Copia el comando que imprimió el contenedor
+(coincide con sus rutas), o usa los <a href="/remembrances-mcp/es/docs/surrealdb/#en-docker">comandos Docker</a> de arriba.</p>
+<h3 id="el-servidor-rechaza-un-surrealdb-remoto-anterior-a-40">El servidor rechaza un SurrealDB remoto anterior a 4.0</h3>
+<p>Lleva los datos del servidor a 4.x siguiendo <a href="/remembrances-mcp/es/docs/surrealdb/#servidor-externo-3x">Servidor externo 3.x</a>
+y apunta <code>surrealdb-url</code> al servidor nuevo.</p>
+<h3 id="migrate-v4-se-niega-a-empezar"><code>migrate-v4</code> se niega a empezar</h3>
+<ul>
+<li><em>no hay disco libre suficiente</em>: libera unas 3,3 veces el tamaño del store,
+o pon <code>--work-dir</code> y <code>--target</code> en otro sistema de ficheros.</li>
+<li><em>el destino existe</em>: <code>--target</code> debe ser una ruta nueva.</li>
+<li><em>autenticación rechazada en un store local</em>: pasa <code>--source-user</code> y
+<code>--source-pass</code> con uno de los usuarios root del store.</li>
+<li><em>contraseña literal rechazada</em>: usa <code>env:&lt;VAR&gt;</code> o <code>file:&lt;fichero 0600&gt;</code>.</li>
+</ul>
+<h2 id="ver-también">Ver también</h2>
+<ul>
+<li><a href="/remembrances-mcp/es/docs/configuration/">Configuración</a> - todas las opciones</li>
+<li><a href="/remembrances-mcp/es/docs/team-mode/">Modo equipo</a> - una memoria compartida para un equipo</li>
+<li><a href="/remembrances-mcp/es/docs/troubleshooting/">Solución de problemas</a></li>
+</ul>
+
+  <div class="section-index">
+    
+    
+    </div>
+<nav class="rm-pager" aria-label="Anterior / Siguiente">
+  <a class="rm-pager__link" href="/remembrances-mcp/es/docs/gguf-models/" rel="prev"><span>Anterior</span><strong>Modelos GGUF</strong></a>
+    <a class="rm-pager__link rm-pager__link--next" href="/remembrances-mcp/es/docs/team-mode/" rel="next"><span>Siguiente</span><strong>Modo equipo</strong></a>
+    </nav>
+</div>
+
+          </main>
+        </div>
+      </div>
+      <footer class="rm-footer d-print-none">
+  <div class="rm-footer__inner">
+    <a class="rm-footer__brand" href="https://digio.es" rel="noopener"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 56" width="108" height="56" class="rm-digio" role="img" aria-label="Digio"><title>Digio</title>
+<path fill="currentColor" transform="translate(80.611 15.786) scale(1.00191 0.99997)" d="M27.3366 13.8072C27.3366 21.7435 21.3396 27.6143 13.6683 27.6143C5.99696 27.6143 0 21.6921 0 13.8072C0 5.92225 6.14218 0 13.6683 0C21.1944 0 27.3366 5.81941 27.3366 13.8072ZM5.46731 13.8072C5.46731 18.9066 9.06378 22.4206 13.6683 22.4206C18.2728 22.4206 21.8692 18.9066 21.8692 13.8072C21.8692 8.70768 18.2301 5.19376 13.6683 5.19376C9.10649 5.19376 5.46731 8.70768 5.46731 13.8072Z"/>
+<path fill="currentColor" transform="translate(40.165 15.786) scale(1.00191 0.99997)" d="M27.3366 13.8072C27.3366 21.7435 21.3396 27.6143 13.6683 27.6143C5.99696 27.6143 0 21.6921 0 13.8072C0 5.92225 6.14218 0 13.6683 0C21.1944 0 27.3366 5.81941 27.3366 13.8072ZM5.46731 13.8072C5.46731 18.9066 9.06378 22.4206 13.6683 22.4206C18.2728 22.4206 21.8692 18.9066 21.8692 13.8072C21.8692 8.70768 18.2301 5.19376 13.6683 5.19376C9.10649 5.19376 5.46731 8.70768 5.46731 13.8072Z"/>
+<path fill="currentColor" transform="translate(0.000 15.786) scale(1.00191 0.99997)" d="M27.3366 13.8072C27.3366 21.7435 21.3396 27.6143 13.6683 27.6143C5.99696 27.6143 0 21.6921 0 13.8072C0 5.92225 6.14218 0 13.6683 0C21.1944 0 27.3366 5.81941 27.3366 13.8072ZM5.46731 13.8072C5.46731 18.9066 9.06378 22.4206 13.6683 22.4206C18.2728 22.4206 21.8692 18.9066 21.8692 13.8072C21.8692 8.70768 18.2301 5.19376 13.6683 5.19376C9.10649 5.19376 5.46731 8.70768 5.46731 13.8072Z"/>
+<path fill="currentColor" transform="translate(71.690 16.363) scale(1.00102 0.99989)" d="M5.41605 0H0V26.4573H5.41605V0Z"/>
+<path fill="currentColor" transform="translate(31.493 16.363) scale(1.00302 0.99989)" d="M5.41605 0H0V26.4573H5.41605V0Z"/>
+<path fill="currentColor" transform="translate(62.122 16.363) scale(1.00102 0.99989)" d="M5.41605 0H0V34.2479H5.41605V0Z"/>
+<path fill="currentColor" transform="translate(43.708 50.607) scale(1.00211 1.00036)" d="M18.3753 0H0V5.39088H18.3753V0Z"/>
+<path fill="currentColor" transform="translate(21.913 0.000) scale(1.00102 0.99998)" d="M5.41605 0H0V42.8185H5.41605V0Z"/>
+</svg>
+<span>Made in Digio</span>
+    </a>
+    <nav class="rm-footer__links" aria-label="Pie de página">
+      <a href="/remembrances-mcp/es/docs/">Docs</a>
+      <a href="https://github.com/madeindigio/remembrances-mcp" rel="noopener">GitHub</a>
+      <a href="https://github.com/madeindigio/remembrances-mcp/releases" rel="noopener">Versiones</a>
+      <a href="https://github.com/madeindigio/remembrances-mcp/blob/main/LICENSE.txt" rel="noopener">Licencia</a>
+      <a href="https://digio.es/privacidad" rel="noopener">Privacidad</a>
+    </nav>
+  </div>
+</footer>
+
+    </div>
+    <script src="/remembrances-mcp/js/main.min.d276dabb71aa4f31fbb7db73dc85ce6a5f5a12ef3b165a1440b0fb2541a30584.js" integrity="sha256-0nbau3GqTzH7t9tz3IXOal9aEu87FloUQLD7JUGjBYQ=" crossorigin="anonymous"></script>
+<script defer src="/remembrances-mcp/js/click-to-copy.min.73478a7d4807698aed7e355eb23f9890ca18fea3158604c8471746d046702bad.js" integrity="sha256-c0eKfUgHaYrtfjVesj&#43;YkMoY/qMVhgTIRxdG0EZwK60=" crossorigin="anonymous"></script>
+<script src='/remembrances-mcp/js/tabpane-persist.js'></script>
+
+  </body>
+</html>

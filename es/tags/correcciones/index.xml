@@ -1,7 +1,19 @@
-<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>Correcciones on Remembrances</title><link>https://madeindigio.github.io/remembrances-mcp/es/tags/correcciones/</link><description>Recent content in Correcciones on Remembrances</description><generator>Hugo</generator><language>es</language><lastBuildDate>Sat, 22 Nov 2025 00:00:00 +0000</lastBuildDate><atom:link href="https://madeindigio.github.io/remembrances-mcp/es/tags/correcciones/index.xml" rel="self" type="application/rss+xml"/><item><title>Release 1.4.6: Mejoras de Estabilidad y Fiabilidad</title><link>https://madeindigio.github.io/remembrances-mcp/es/blog/2025/release-1.4.6/</link><pubDate>Sat, 22 Nov 2025 00:00:00 +0000</pubDate><guid>https://madeindigio.github.io/remembrances-mcp/es/blog/2025/release-1.4.6/</guid><description>&lt;p>Nos complace anunciar &lt;strong>Remembrances MCP 1.4.6&lt;/strong>, una versión de mantenimiento enfocada en mejoras de estabilidad y fiabilidad basadas en los valiosos comentarios de nuestra comunidad desde el lanzamiento de la versión 1.0.0.&lt;/p>
-&lt;h2 id="qué-se-ha-corregido">Qué Se Ha Corregido&lt;/h2>
-&lt;h3 id="-mejor-gestión-de-memoria">🔧 Mejor Gestión de Memoria&lt;/h3>
-&lt;p>Hemos solucionado varios problemas relacionados con el procesamiento y almacenamiento de memorias:&lt;/p>
-&lt;ul>
-&lt;li>
-&lt;p>&lt;strong>Mejor procesamiento por lotes&lt;/strong> – Corregido un problema donde el procesamiento de grandes lotes de embeddings podía fallar bajo ciertas condiciones. El sistema ahora gestiona la memoria de forma más eficiente cuando trabaja con muchos documentos a la vez.&lt;/p></description></item></channel></rss>
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>Correcciones on Remembrances</title>
+    <link>https://madeindigio.github.io/remembrances-mcp/es/tags/correcciones/</link>
+    <description>Recent content in Correcciones on Remembrances</description>
+    <generator>Hugo</generator>
+    <language>es</language>
+    <lastBuildDate>Sat, 22 Nov 2025 00:00:00 +0000</lastBuildDate>
+    <atom:link href="https://madeindigio.github.io/remembrances-mcp/es/tags/correcciones/index.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>Release 1.4.6: Mejoras de Estabilidad y Fiabilidad</title>
+      <link>https://madeindigio.github.io/remembrances-mcp/es/blog/2025/release-1.4.6/</link>
+      <pubDate>Sat, 22 Nov 2025 00:00:00 +0000</pubDate>
+      <guid>https://madeindigio.github.io/remembrances-mcp/es/blog/2025/release-1.4.6/</guid>
+      <description>&lt;p&gt;Nos complace anunciar &lt;strong&gt;Remembrances MCP 1.4.6&lt;/strong&gt;, una versión de mantenimiento enfocada en mejoras de estabilidad y fiabilidad basadas en los valiosos comentarios de nuestra comunidad desde el lanzamiento de la versión 1.0.0.&lt;/p&gt;&#xA;&lt;h2 id=&#34;qué-se-ha-corregido&#34;&gt;Qué Se Ha Corregido&lt;/h2&gt;&#xA;&lt;h3 id=&#34;-mejor-gestión-de-memoria&#34;&gt;🔧 Mejor Gestión de Memoria&lt;/h3&gt;&#xA;&lt;p&gt;Hemos solucionado varios problemas relacionados con el procesamiento y almacenamiento de memorias:&lt;/p&gt;&#xA;&lt;ul&gt;&#xA;&lt;li&gt;&#xA;&lt;p&gt;&lt;strong&gt;Mejor procesamiento por lotes&lt;/strong&gt; – Corregido un problema donde el procesamiento de grandes lotes de embeddings podía fallar bajo ciertas condiciones. El sistema ahora gestiona la memoria de forma más eficiente cuando trabaja con muchos documentos a la vez.&lt;/p&gt;</description>
+    </item>
+  </channel>
+</rss>

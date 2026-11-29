@@ -1,32 +1,400 @@
-<!doctype html><html itemscope itemtype=http://schema.org/WebPage lang=es class=no-js data-theme-init><head><meta name=generator content="Hugo 0.147.0"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,shrink-to-fit=no"><meta name=color-scheme content="light dark"><meta name=theme-color media="(prefers-color-scheme: light)" content="#ffffff"><meta name=theme-color media="(prefers-color-scheme: dark)" content="#000000"><style>html{background:Canvas;color:CanvasText}@media(prefers-color-scheme:dark){html{background:#0b0d12;color:#e6e6e6}}html[data-theme-init] *{transition:none!important}</style><script>(function(){const t="td-color-theme",n=localStorage.getItem(t);let e=n||(window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");e==="auto"&&(e=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"),document.documentElement.setAttribute("data-bs-theme",e)})()</script><link rel=alternate type=application/rss+xml href=https://madeindigio.github.io/remembrances-mcp/es/index.xml><meta name=robots content="index, follow"><link rel="shortcut icon" href=/remembrances-mcp/favicons/favicon.ico><link rel=apple-touch-icon href=/remembrances-mcp/favicons/apple-touch-icon-180x180.png sizes=180x180><link rel=icon type=image/png href=/remembrances-mcp/favicons/favicon-16x16.png sizes=16x16><link rel=icon type=image/png href=/remembrances-mcp/favicons/favicon-32x32.png sizes=32x32><link rel=icon type=image/png href=/remembrances-mcp/favicons/android-36x36.png sizes=36x36><link rel=icon type=image/png href=/remembrances-mcp/favicons/android-48x48.png sizes=48x48><link rel=icon type=image/png href=/remembrances-mcp/favicons/android-72x72.png sizes=72x72><link rel=icon type=image/png href=/remembrances-mcp/favicons/android-96x96.png sizes=96x96><link rel=icon type=image/png href=/remembrances-mcp/favicons/android-144x144.png sizes=144x144><link rel=icon type=image/png href=/remembrances-mcp/favicons/android-192x192.png sizes=192x192><title>Remembrances</title>
-<meta name=description content="Remembrances Memoria a largo plazo para agentes IA con embeddings locales que priorizan la privacidad y opcionalmente base de datos compartida self-hosted
-Comenzar   Ver en GitHub Remembrances MCP es un servidor Model Context Protocol (MCP) que dota a tus agentes IA de memoria persistente a largo plazo. Utiliza embeddings locales y SurrealDB para almacenar y recuperar información de forma segura, privada y sin dependencias en la nube."><meta property="og:url" content="https://madeindigio.github.io/remembrances-mcp/es/"><meta property="og:site_name" content="Remembrances"><meta property="og:title" content="Remembrances"><meta property="og:description" content="Remembrances Memoria a largo plazo para agentes IA con embeddings locales que priorizan la privacidad y opcionalmente base de datos compartida self-hosted
-Comenzar   Ver en GitHub Remembrances MCP es un servidor Model Context Protocol (MCP) que dota a tus agentes IA de memoria persistente a largo plazo. Utiliza embeddings locales y SurrealDB para almacenar y recuperar información de forma segura, privada y sin dependencias en la nube."><meta property="og:locale" content="es"><meta property="og:type" content="website"><meta property="og:image" content="https://madeindigio.github.io/remembrances-mcp/es/featured-background.jpg"><meta itemprop=name content="Remembrances"><meta itemprop=description content="Remembrances Memoria a largo plazo para agentes IA con embeddings locales que priorizan la privacidad y opcionalmente base de datos compartida self-hosted
-Comenzar   Ver en GitHub Remembrances MCP es un servidor Model Context Protocol (MCP) que dota a tus agentes IA de memoria persistente a largo plazo. Utiliza embeddings locales y SurrealDB para almacenar y recuperar información de forma segura, privada y sin dependencias en la nube."><meta itemprop=datePublished content="2025-12-16T00:00:00+00:00"><meta itemprop=dateModified content="2025-12-16T00:00:00+00:00"><meta itemprop=wordCount content="206"><meta itemprop=image content="https://madeindigio.github.io/remembrances-mcp/es/featured-background.jpg"><meta name=twitter:card content="summary_large_image"><meta name=twitter:image content="https://madeindigio.github.io/remembrances-mcp/es/featured-background.jpg"><meta name=twitter:title content="Remembrances"><meta name=twitter:description content="Remembrances Memoria a largo plazo para agentes IA con embeddings locales que priorizan la privacidad y opcionalmente base de datos compartida self-hosted
-Comenzar   Ver en GitHub Remembrances MCP es un servidor Model Context Protocol (MCP) que dota a tus agentes IA de memoria persistente a largo plazo. Utiliza embeddings locales y SurrealDB para almacenar y recuperar información de forma segura, privada y sin dependencias en la nube."><link rel=preload href=/remembrances-mcp/scss/main.min.854857f169d514b1879229e61257857484dcb8d3dada6d3db0631ecf9592717d.css as=style integrity="sha256-hUhX8WnVFLGHkinmEleFdITcuNPa2m09sGMez5WScX0=" crossorigin=anonymous><link href=/remembrances-mcp/scss/main.min.854857f169d514b1879229e61257857484dcb8d3dada6d3db0631ecf9592717d.css rel=stylesheet integrity="sha256-hUhX8WnVFLGHkinmEleFdITcuNPa2m09sGMez5WScX0=" crossorigin=anonymous><script src=https://code.jquery.com/jquery-3.7.1.min.js integrity="sha512-v2CJ7UaYy4JwqLDIrZUI/4hqeoQieOmAZNXBeQyjo21dadnwR+8ZaIJVT8EE2iyI61OV8e6M8PP2/4hpQINQ/g==" crossorigin=anonymous></script></head><body class=td-home><header><nav class="td-navbar js-navbar-scroll td-navbar-cover" data-bs-theme=dark><div class="td-navbar-container container-fluid flex-column flex-md-row"><a class=navbar-brand href=/remembrances-mcp/es/><span class="navbar-brand__logo navbar-logo"><svg xmlns:xlink="http://www.w3.org/1999/xlink" width="64" height="64" viewBox="0 0 64 64"><image width="64" height="64" xlink:href="data:image/png;base64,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"/></svg></span><span class=navbar-brand__name>Remembrances</span></a><div class="td-navbar-nav-scroll td-navbar-nav-scroll--indicator" id=main_navbar><div class="scroll-indicator scroll-left"></div><ul class=navbar-nav><li class=nav-item><a class=nav-link href=/remembrances-mcp/es/about/><span>Acerca de</span></a></li><li class=nav-item><a class=nav-link href=/remembrances-mcp/es/docs/><span>Documentación</span></a></li><li class=nav-item><a class=nav-link href=/remembrances-mcp/es/blog/><span>Blog</span></a></li><li class="nav-item td-navbar__lang-menu"><div class="td-lang-menu dropdown"><a class="nav-link dropdown-toggle td-lang-menu__title" href=# role=button data-bs-toggle=dropdown aria-haspopup=true aria-expanded=false><span class=td-lang-menu__title-text>Español</span>
-<span class=td-lang-menu__title-code>ES</span></a><ul class=dropdown-menu><li><a class=dropdown-item href=/remembrances-mcp/en/>English</a></li><li><span class="dropdown-item active">Español</span></li></ul></div></li><li class="nav-item td-navbar__light-dark-menu"><div class="td-light-dark-menu dropdown"><svg class="d-none"><symbol id="check2" viewBox="0 0 16 16"><path d="M13.854 3.646a.5.5.0 010 .708l-7 7a.5.5.0 01-.708.0l-3.5-3.5a.5.5.0 11.708-.708L6.5 10.293l6.646-6.647a.5.5.0 01.708.0z"/></symbol><symbol id="circle-half" viewBox="0 0 16 16"><path d="M8 15A7 7 0 108 1v14zm0 1A8 8 0 118 0a8 8 0 010 16z"/></symbol><symbol id="moon-stars-fill" viewBox="0 0 16 16"><path d="M6 .278a.768.768.0 01.08.858 7.208 7.208.0 00-.878 3.46c0 4.021 3.278 7.277 7.318 7.277.527.0 1.04-.055 1.533-.16a.787.787.0 01.81.316.733.733.0 01-.031.893A8.349 8.349.0 018.344 16C3.734 16 0 12.286.0 7.71.0 4.266 2.114 1.312 5.124.06A.752.752.0 016 .278z"/><path d="M10.794 3.148a.217.217.0 01.412.0l.387 1.162c.173.518.579.924 1.097 1.097l1.162.387a.217.217.0 010 .412l-1.162.387A1.734 1.734.0 0011.593 7.69l-.387 1.162a.217.217.0 01-.412.0l-.387-1.162A1.734 1.734.0 009.31 6.593l-1.162-.387a.217.217.0 010-.412l1.162-.387a1.734 1.734.0 001.097-1.097l.387-1.162zM13.863.099a.145.145.0 01.274.0l.258.774c.115.346.386.617.732.732l.774.258a.145.145.0 010 .274l-.774.258a1.156 1.156.0 00-.732.732l-.258.774a.145.145.0 01-.274.0l-.258-.774a1.156 1.156.0 00-.732-.732l-.774-.258a.145.145.0 010-.274l.774-.258c.346-.115.617-.386.732-.732L13.863.1z"/></symbol><symbol id="sun-fill" viewBox="0 0 16 16"><path d="M8 12a4 4 0 100-8 4 4 0 000 8zM8 0a.5.5.0 01.5.5v2a.5.5.0 01-1 0v-2A.5.5.0 018 0zm0 13a.5.5.0 01.5.5v2a.5.5.0 01-1 0v-2A.5.5.0 018 13zm8-5a.5.5.0 01-.5.5h-2a.5.5.0 010-1h2a.5.5.0 01.5.5zM3 8a.5.5.0 01-.5.5h-2a.5.5.0 010-1h2A.5.5.0 013 8zm10.657-5.657a.5.5.0 010 .707l-1.414 1.415a.5.5.0 11-.707-.708l1.414-1.414a.5.5.0 01.707.0zm-9.193 9.193a.5.5.0 010 .707L3.05 13.657a.5.5.0 01-.707-.707l1.414-1.414a.5.5.0 01.707.0zm9.193 2.121a.5.5.0 01-.707.0l-1.414-1.414a.5.5.0 01.707-.707l1.414 1.414a.5.5.0 010 .707zM4.464 4.465a.5.5.0 01-.707.0L2.343 3.05a.5.5.0 11.707-.707l1.414 1.414a.5.5.0 010 .708z"/></symbol></svg>
-<button class="btn btn-link nav-link dropdown-toggle d-flex align-items-center" id=bd-theme type=button aria-expanded=false data-bs-toggle=dropdown aria-label="Toggle theme (auto)"><svg class="bi my-1 theme-icon-active"><use href="#circle-half"/></svg></button><ul class=dropdown-menu aria-labelledby=bd-theme><li><button type=button class="dropdown-item d-flex align-items-center" data-bs-theme-value=light aria-pressed=false>
-<svg class="bi me-2 opacity-50"><use href="#sun-fill"/></svg>
-Light<svg class="bi ms-auto d-none"><use href="#check2"/></svg></button></li><li><button type=button class="dropdown-item d-flex align-items-center" data-bs-theme-value=dark aria-pressed=false>
-<svg class="bi me-2 opacity-50"><use href="#moon-stars-fill"/></svg>
-Dark<svg class="bi ms-auto d-none"><use href="#check2"/></svg></button></li><li><button type=button class="dropdown-item d-flex align-items-center active" data-bs-theme-value=auto aria-pressed=true>
-<svg class="bi me-2 opacity-50"><use href="#circle-half"/></svg>
-Auto<svg class="bi ms-auto d-none"><use href="#check2"/></svg></button></li></ul></div></li></ul><div class="scroll-indicator scroll-right"></div></div><div class="d-none d-lg-block td-navbar__search"></div></div></nav></header><div class="container-fluid td-default td-outer"><main role=main class=td-main><link rel=preload as=image href=/remembrances-mcp/es/featured-background_hu_2a62119f1b005af3.jpg media="(max-width: 1200px)"><link rel=preload as=image href=/remembrances-mcp/es/featured-background_hu_813e8f01dba6df07.jpg media="(min-width: 1200px)"><style>#td-cover-block-0{background-image:url(/remembrances-mcp/es/featured-background_hu_2a62119f1b005af3.jpg)}@media only screen and (min-width:1200px){#td-cover-block-0{background-image:url(/remembrances-mcp/es/featured-background_hu_813e8f01dba6df07.jpg)}}</style><section id=td-cover-block-0 class="row td-cover-block td-cover-block--height-full js-td-cover td-overlay td-overlay--dark -bg-dark"><div class=col-12><div class="container td-overlay__inner"><div class=text-center><h1 class="display-1 mt-0 mt-md-5 pb-4">Remembrances</h1><div class="pt-3 lead"><div class=mx-auto><p class="lead mt-5">Memoria a largo plazo para agentes IA con embeddings locales que priorizan la privacidad y opcionalmente base de datos compartida self-hosted</p><div class="mx-auto mt-5"><a class="btn btn-lg btn-primary mr-3 mb-4" href=/remembrances-mcp/es/docs/>Comenzar <i class="fas fa-arrow-alt-circle-right ml-2"></i>
-</a>&nbsp;
-<a class="btn btn-lg btn-secondary mr-3 mb-4" href=https://github.com/madeindigio/remembrances-mcp>Ver en GitHub <i class="fab fa-github ml-2"></i></a></div></div></div></div></div></div></section><div><a id=td-block-1 class=td-offset-anchor></a></div><section class="row td-box td-box--white position-relative td-box--height-auto"><div class=col-12><div class="container text-center td-arrow-down"><div class="h4 mb-0"><p>Remembrances MCP es un <strong>servidor Model Context Protocol (MCP)</strong> que dota a tus agentes IA de memoria persistente a largo plazo.
-Utiliza <strong>embeddings locales</strong> y <strong>SurrealDB</strong> para almacenar y recuperar información de forma segura, privada y sin dependencias en la nube.</p></div></div></div></section><div><a id=td-block-2 class=td-offset-anchor></a></div><section class="row td-box td-box--primary td-box--height-auto"><div class=col><div class=container><div class=row><div class="col-md-4 mb-4"><h3 class="text-center mb-3"><i class="fas fa-info-circle fa-2x"></i></h3><h3 class=text-center>Acerca de Remembrances</h3><p class=text-center>Aprende más sobre el proyecto, su filosofía y el equipo detrás de él.</p><p class=text-center><a class="btn btn-light" href=/remembrances-mcp/es/about/>Leer Acerca de <i class="fas fa-arrow-right ml-2"></i></a></p></div><div class="col-md-4 mb-4"><h3 class="text-center mb-3"><i class="fas fa-book fa-2x"></i></h3><h3 class=text-center>Cómo Funciona</h3><p class=text-center>Sumérgete en la documentación para entender la arquitectura e integración.</p><p class=text-center><a class="btn btn-light" href=/remembrances-mcp/es/docs/>Leer Docs <i class="fas fa-arrow-right ml-2"></i></a></p></div><div class="col-md-4 mb-4"><h3 class="text-center mb-3"><i class="fas fa-blog fa-2x"></i></h3><h3 class=text-center>Blog</h3><p class=text-center>Mantente actualizado con las últimas noticias, tutoriales y lanzamientos.</p><p class=text-center><a class="btn btn-light" href=/remembrances-mcp/es/blog/>Leer Blog <i class="fas fa-arrow-right ml-2"></i></a></p></div></div></div></div></section><div><a id=td-block-3 class=td-offset-anchor></a></div><section class="row td-box td-box--dark td-box--height-auto"><div class=col><div class=container><div class=row><div class="col-lg-4 mb-5 mb-lg-0 text-center"><div class="mb-4 h1"><i class="fas fa-lock"></i></div><h4 class=h3>Privacidad Primero</h4><div class=mb-0><p>Todos los embeddings se generan localmente con modelos GGUF. Sin envío de datos externos.</p></div></div><div class="col-lg-4 mb-5 mb-lg-0 text-center"><div class="mb-4 h1"><i class="fas fa-bolt"></i></div><h4 class=h3>Aceleración GPU</h4><div class=mb-0><p>Soporte para Metal (macOS), CUDA (NVIDIA) y ROCm (AMD) para un rendimiento ultrarrápido.</p></div></div><div class="col-lg-4 mb-5 mb-lg-0 text-center"><div class="mb-4 h1"><i class="fas fa-database"></i></div><h4 class=h3>Múltiples Capas de Almacenamiento</h4><div class=mb-0><p>Soporte para clave-valor, vector/RAG y base de datos de grafos con SurrealDB.</p></div></div></div></div></div></section><div><a id=td-block-4 class=td-offset-anchor></a></div><section class="row td-box td-box--white td-box--height-auto"><div class=col><div class=container><div class=col-12><h2 class=text-center>Inicio Rápido</h2><p class=text-center>Comienza con Remembrances MCP en minutos</p></div><div class=col-12><h3>Para Linux o MacOSX</h3><p>Ejecuta el script de instalación:</p><pre><code>
+<!doctype html>
+<html itemscope itemtype="http://schema.org/WebPage" lang="es" class="no-js">
+  <head>
+	<meta name="generator" content="Hugo 0.147.0">
+    <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
 
-    curl -fsSL https://raw.githubusercontent.com/madeindigio/remembrances-mcp/main/scripts/install.sh | bash
+<link rel="alternate" type="application/rss&#43;xml" href="https://madeindigio.github.io/remembrances-mcp/es/index.xml">
+<meta name="robots" content="index, follow">
 
-</code></pre></div><div class=col-12><h3>Para Windows</h3><p>Usa la versión de Linux en WSL o con Docker:</p><pre><code>
 
-    docker run -it --rm \
-    -v /path/to/data:/data \
-    -v /path/to/kb:/knowledge-base \
-    ghcr.io/madeindigio/remembrances-mcp:latest
-    
-</code></pre></div></div></div></section></main><footer class="td-footer row d-print-none"><div class=container-fluid><div class="row mx-md-2"><div class="td-footer__left col-6 col-sm-4 order-sm-1"></div><div class="td-footer__right col-6 col-sm-4 order-sm-3"></div><div class="td-footer__center col-12 col-sm-4 py-2 order-sm-2"><div class=td-footer__links><a href=https://github.com/madeindigio/remembrances-mcp target=_blank rel=noopener title="GitHub Repository"><i class="fab fa-github"></i> GitHub
-</a><span class=mx-2>•</span>
-<a href=https://github.com/madeindigio/remembrances-mcp/releases target=_blank rel=noopener title=Releases><i class="fas fa-tag"></i> Releases
-</a><span class=mx-2>•</span>
-<a href=https://digio.es target=_blank rel=noopener title="Digio Website"><i class="fas fa-globe"></i> Digio</a></div></div></div></div></footer></div><script src=/remembrances-mcp/js/main.min.edb72b80bf28739ed9b0bbea57e90c7e4a8635421079bb6a35ebc04e7ef7e94b.js integrity="sha256-7bcrgL8oc57ZsLvqV+kMfkqGNUIQebtqNevATn736Us=" crossorigin=anonymous></script><script defer src=/remembrances-mcp/js/click-to-copy.min.73478a7d4807698aed7e355eb23f9890ca18fea3158604c8471746d046702bad.js integrity="sha256-c0eKfUgHaYrtfjVesj+YkMoY/qMVhgTIRxdG0EZwK60=" crossorigin=anonymous></script><script src=/remembrances-mcp/js/tabpane-persist.js></script></body></html>
+<link rel="shortcut icon" href="/remembrances-mcp/favicons/favicon.ico" >
+<link rel="apple-touch-icon" href="/remembrances-mcp/favicons/apple-touch-icon-180x180.png" sizes="180x180">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/favicon-16x16.png" sizes="16x16">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/favicon-32x32.png" sizes="32x32">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-36x36.png" sizes="36x36">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-48x48.png" sizes="48x48">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-72x72.png" sizes="72x72">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-96x96.png" sizes="96x96">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-144x144.png" sizes="144x144">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-192x192.png" sizes="192x192">
+
+<title>Remembrances</title>
+<meta name="description" content="Memoria para agentes IA que se queda en tu máquina. Un servidor MCP open source con seis tipos de memoria a largo plazo.">
+<meta property="og:url" content="https://madeindigio.github.io/remembrances-mcp/es/">
+  <meta property="og:site_name" content="Remembrances">
+  <meta property="og:title" content="Remembrances">
+  <meta property="og:description" content="Memoria para agentes IA que se queda en tu máquina. Un servidor MCP open source con seis tipos de memoria a largo plazo.">
+  <meta property="og:locale" content="es">
+  <meta property="og:type" content="website">
+    <meta property="og:image" content="https://madeindigio.github.io/remembrances-mcp/images/og-card.png">
+
+  <meta itemprop="name" content="Remembrances">
+  <meta itemprop="description" content="Memoria para agentes IA que se queda en tu máquina. Un servidor MCP open source con seis tipos de memoria a largo plazo.">
+  <meta itemprop="datePublished" content="2026-01-19T00:00:00+00:00">
+  <meta itemprop="dateModified" content="2026-01-19T00:00:00+00:00">
+  <meta itemprop="image" content="https://madeindigio.github.io/remembrances-mcp/images/og-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://madeindigio.github.io/remembrances-mcp/images/og-card.png">
+  <meta name="twitter:title" content="Remembrances">
+  <meta name="twitter:description" content="Memoria para agentes IA que se queda en tu máquina. Un servidor MCP open source con seis tipos de memoria a largo plazo.">
+<link rel="preload" href="/remembrances-mcp/scss/main.min.a8c2987fc82e43f236ff9ffdec84dd5db7106aafc588a07bbeedb75674b05cfb.css" as="style" integrity="sha256-qMKYf8guQ/I2/5/97ITdXbcQaq/FiKB7vu23VnSwXPs=" crossorigin="anonymous">
+<link href="/remembrances-mcp/scss/main.min.a8c2987fc82e43f236ff9ffdec84dd5db7106aafc588a07bbeedb75674b05cfb.css" rel="stylesheet" integrity="sha256-qMKYf8guQ/I2/5/97ITdXbcQaq/FiKB7vu23VnSwXPs=" crossorigin="anonymous">
+<script
+  src="https://code.jquery.com/jquery-3.7.1.min.js"
+  integrity="sha512-v2CJ7UaYy4JwqLDIrZUI/4hqeoQieOmAZNXBeQyjo21dadnwR+8ZaIJVT8EE2iyI61OV8e6M8PP2/4hpQINQ/g=="
+  crossorigin="anonymous"></script>
+<script defer
+  src="https://unpkg.com/lunr@2.3.9/lunr.min.js"
+  integrity="sha384-203J0SNzyqHby3iU6hzvzltrWi/M41wOP5Gu+BiJMz5nwKykbkUx8Kp7iti0Lpli"
+  crossorigin="anonymous"></script>
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#191e25">
+<link rel="icon" type="image/svg+xml" href="/remembrances-mcp/favicons/favicon.svg">
+<link rel="preload" href="/remembrances-mcp/fonts/gt-ultra-median-regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/remembrances-mcp/fonts/manrope-variable-latin.woff2" as="font" type="font/woff2" crossorigin>
+<script>document.documentElement.classList.add('rm-js');</script>
+
+  </head>
+  <body class="td-home">
+    <header>
+      <a class="rm-skip" href="#content">Saltar al contenido</a>
+<nav class="rm-nav" aria-label="Principal">
+  <div class="rm-navbar">
+    <a class="rm-brand" href="/remembrances-mcp/es/"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="24" height="24" aria-hidden="true" focusable="false" class="rm-mark"><circle cx="20" cy="32" r="12" fill="none" stroke="#e6e2dd" stroke-width="4"/><rect x="40" y="18" width="4" height="28" fill="#e6e2dd"/><circle cx="52" cy="32" r="4" fill="#bcffe9"/></svg>
+<span class="rm-brand__name">remembrances</span>
+    </a>
+    <div class="rm-navlinks">
+      <a href="/remembrances-mcp/es/" class="cur" aria-current="page">Inicio</a>
+      <a href="/remembrances-mcp/es/docs/">Docs</a>
+      <a href="/remembrances-mcp/es/docs/tools-memory/">Herramientas</a>
+      <a href="/remembrances-mcp/es/docs/team-mode/">Modo equipo</a>
+      <a href="/remembrances-mcp/es/blog/">Blog</a>
+      <a href="/remembrances-mcp/es/about/">Acerca de</a>
+      </div>
+    <div class="rm-lang" role="group" aria-label="Idioma">
+      <a href="/remembrances-mcp/en/" hreflang="en" lang="en" title="English">EN</a>
+        <span aria-hidden="true">·</span><span class="rm-lang__cur" lang="es" title="Español">ES</span>
+        </div>
+    <a class="rm-btn rm-btn--primary rm-btn--sm" href="#install">Instalar</a>
+  </div>
+</nav>
+
+    </header>
+    <div class="container-fluid td-default td-outer">
+      <main role="main" class="td-main">
+        <div class="rm rm-home" id="content">
+
+<section id="top" class="rm-hero">
+  <div class="rm-hero__copy">
+    <span class="rm-badge"><span class="rm-badge__dot" aria-hidden="true"></span>v3.1.0 · SurrealDB 4</span>
+    <h1 class="rm-hero__title">Memoria para agentes IA<br>que se queda en<br>tu máquina</h1>
+    <p class="rm-hero__lead">Un servidor MCP que da a Claude, Cursor y a cualquier cliente MCP seis tipos de memoria a largo plazo: hechos, notas semánticas, un grafo de conocimiento, eventos, tus documentos Markdown y tu código.</p>
+    <div class="rm-actions">
+      <a class="rm-btn rm-btn--primary" href="#install">Instalar en una línea <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="18" height="18" class="rm-icon"><line x1="4" y1="12" x2="19" y2="12" stroke="currentColor" stroke-width="2"></line><line x1="13" y1="6" x2="19" y2="12" stroke="currentColor" stroke-width="2"></line><line x1="13" y1="18" x2="19" y2="12" stroke="currentColor" stroke-width="2"></line></svg></a>
+      <a class="rm-btn" href="https://github.com/madeindigio/remembrances-mcp" rel="noopener"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="18" height="18" class="rm-icon"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"></circle><rect x="11" y="7" width="2" height="10" fill="currentColor"></rect></svg> Ver en GitHub</a>
+    </div>
+    <p class="rm-hero__meta">Open source · Embeddings locales · Linux, macOS y Docker</p>
+  </div>
+  <div class="rm-hero__art"><svg role="img" aria-label="Un campo de ceros y unos. Una ruta de recuerdo ilumina en secuencia ocho memorias relacionadas." viewBox="0 0 720 600" class="rm-hero__svg"><rect x="28.5" y="196" width="3" height="28" fill="#e6e2dd" class="cell" style="animation-delay: 3.06s"></rect><circle cx="30" cy="330" r="11" fill="none" stroke="#e6e2dd" stroke-width="3" class="cell" style="animation-delay: 0.11s"></circle><circle cx="30" cy="450" r="11" fill="none" stroke="#e6e2dd" stroke-width="3" class="cell" style="animation-delay: 2.01s"></circle><rect x="88.5" y="136" width="3" height="28" fill="#e6e2dd" class="cell" style="animation-delay: 3.25s"></rect><rect x="88.5" y="196" width="3" height="28" fill="#e6e2dd" class="cell" style="animation-delay: 2.82s"></rect><rect x="88.5" y="316" width="3" height="28" fill="#e6e2dd" class="cell" style="animation-delay: 2.16s"></rect><circle cx="90" cy="570" r="11" fill="none" stroke="#e6e2dd" stroke-width="3" class="cell" style="animation-delay: 3.76s"></circle><rect x="148.5" y="76" width="3" height="28" fill="#e6e2dd" class="cell" style="animation-delay: 3.25s"></rect><circle cx="150" cy="210" r="11" fill="none" stroke="#e6e2dd" stroke-width="3" class="cell" style="animation-delay: 1.49s"></circle><circle cx="150" cy="330" r="11" fill="none" stroke="#e6e2dd" stroke-width="3" class="cell" style="animation-delay: 3.84s"></circle><rect x="148.5" y="556" width="3" height="28" fill="#e6e2dd" class="cell" style="animation-delay: 2.23s"></rect><rect x="208.5" y="76" width="3" height="28" fill="#e6e2dd" class="cell" style="animation-delay: 1.07s"></rect><rect x="208.5" y="196" width="3" height="28" fill="#e6e2dd" class="cell" style="animation-delay: 2.42s"></rect><rect x="208.5" y="316" width="3" height="28" fill="#e6e2dd" class="cell" style="animation-delay: 2.63s"></rect><rect x="208.5" y="436" width="3" height="28" fill="#e6e2dd" class="cell" style="animation-delay: 1.33s"></rect><rect x="208.5" y="556" width="3" height="28" fill="#e6e2dd" class="cell" style="animation-delay: 0.04s"></rect><circle cx="270" cy="30" r="11" fill="none" stroke="#e6e2dd" stroke-width="3" class="cell" style="animation-delay: 1.87s"></circle><rect x="268.5" y="256" width="3" height="28" fill="#e6e2dd" class="cell" style="animation-delay: 0.3s"></rect><rect x="268.5" y="556" width="3" height="28" fill="#e6e2dd" class="cell" style="animation-delay: 2.26s"></rect><circle cx="330" cy="270" r="11" fill="none" stroke="#e6e2dd" stroke-width="3" class="cell" style="animation-delay: 1.57s"></circle><circle cx="330" cy="330" r="11" fill="none" stroke="#e6e2dd" stroke-width="3" class="cell" style="animation-delay: 0.6s"></circle><rect x="328.5" y="376" width="3" height="28" fill="#e6e2dd" class="cell" style="animation-delay: 3.37s"></rect><circle cx="390" cy="90" r="11" fill="none" stroke="#e6e2dd" stroke-width="3" class="cell" style="animation-delay: 3.7s"></circle><rect x="448.5" y="76" width="3" height="28" fill="#e6e2dd" class="cell" style="animation-delay: 0.34s"></rect><circle cx="450" cy="150" r="11" fill="none" stroke="#e6e2dd" stroke-width="3" class="cell" style="animation-delay: 2.13s"></circle><rect x="448.5" y="196" width="3" height="28" fill="#e6e2dd" class="cell" style="animation-delay: 1.18s"></rect><circle cx="450" cy="270" r="11" fill="none" stroke="#e6e2dd" stroke-width="3" class="cell" style="animation-delay: 1.57s"></circle><circle cx="450" cy="390" r="11" fill="none" stroke="#e6e2dd" stroke-width="3" class="cell" style="animation-delay: 2.06s"></circle><circle cx="510" cy="30" r="11" fill="none" stroke="#e6e2dd" stroke-width="3" class="cell" style="animation-delay: 1.27s"></circle><rect x="508.5" y="76" width="3" height="28" fill="#e6e2dd" class="cell" style="animation-delay: 0.11s"></rect><circle cx="510" cy="210" r="11" fill="none" stroke="#e6e2dd" stroke-width="3" class="cell" style="animation-delay: 3.57s"></circle><rect x="568.5" y="196" width="3" height="28" fill="#e6e2dd" class="cell" style="animation-delay: 1.42s"></rect><rect x="628.5" y="16" width="3" height="28" fill="#e6e2dd" class="cell" style="animation-delay: 2.3s"></rect><rect x="628.5" y="436" width="3" height="28" fill="#e6e2dd" class="cell" style="animation-delay: 1.05s"></rect><rect x="688.5" y="76" width="3" height="28" fill="#e6e2dd" class="cell" style="animation-delay: 1.07s"></rect><rect x="688.5" y="196" width="3" height="28" fill="#e6e2dd" class="cell" style="animation-delay: 1.89s"></rect><rect x="688.5" y="376" width="3" height="28" fill="#e6e2dd" class="cell" style="animation-delay: 3.63s"></rect><rect x="688.5" y="436" width="3" height="28" fill="#e6e2dd" class="cell" style="animation-delay: 2.15s"></rect><rect x="688.5" y="496" width="3" height="28" fill="#e6e2dd" class="cell" style="animation-delay: 2.6s"></rect><polyline class="recall" points="210,150 390,150 390,150 390,150 390,330 570,330 570,330 570,330 570,510 270,510 270,510 270,510 270,390 90,390 90,390" fill="none" stroke="#583cff" stroke-width="3" style="stroke-dasharray: 1320; stroke-dashoffset: 1320"></polyline><g class="hit" style="animation-delay: 0.4s; transform-origin: 210px 150px"><circle cx="210" cy="150" r="20" fill="#bcffe9"></circle><circle cx="210" cy="150" r="9" fill="none" stroke="#191e25" stroke-width="3"></circle></g><g class="hit" style="animation-delay: 0.72s; transform-origin: 390px 150px"><circle cx="390" cy="150" r="20" fill="#bcffe9"></circle><rect x="388.5" y="139" width="3" height="22" fill="#191e25"></rect></g><g class="hit" style="animation-delay: 1.04s; transform-origin: 390px 330px"><circle cx="390" cy="330" r="20" fill="#bcffe9"></circle><circle cx="390" cy="330" r="9" fill="none" stroke="#191e25" stroke-width="3"></circle></g><g class="hit" style="animation-delay: 1.36s; transform-origin: 570px 330px"><circle cx="570" cy="330" r="20" fill="#bcffe9"></circle><rect x="568.5" y="319" width="3" height="22" fill="#191e25"></rect></g><g class="hit" style="animation-delay: 1.68s; transform-origin: 570px 510px"><circle cx="570" cy="510" r="20" fill="#bcffe9"></circle><circle cx="570" cy="510" r="9" fill="none" stroke="#191e25" stroke-width="3"></circle></g><g class="hit" style="animation-delay: 2.0s; transform-origin: 270px 510px"><circle cx="270" cy="510" r="20" fill="#bcffe9"></circle><rect x="268.5" y="499" width="3" height="22" fill="#191e25"></rect></g><g class="hit" style="animation-delay: 2.32s; transform-origin: 270px 390px"><circle cx="270" cy="390" r="20" fill="#bcffe9"></circle><circle cx="270" cy="390" r="9" fill="none" stroke="#191e25" stroke-width="3"></circle></g><g class="hit" style="animation-delay: 2.64s; transform-origin: 90px 390px"><circle cx="90" cy="390" r="20" fill="#bcffe9"></circle><rect x="88.5" y="379" width="3" height="22" fill="#191e25"></rect></g></svg>
+</div>
+</section>
+
+<section id="layers" class="rm-section rm-reveal" data-rm-tabs>
+  <div class="rm-head">
+  <span class="rm-eyebrow">Seis capas de memoria</span>
+  <h2>Elige la memoria adecuada<br>para cada pregunta</h2>
+</div>
+
+  <div class="rm-layers">
+    <div class="rm-tabs" role="group" aria-label="Capas de memoria">
+      <button type="button" class="rm-tab on" data-rm-tab="0" aria-controls="layer-facts" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 64 64" width="28" height="28" focusable="false" class="rm-icon"><circle cx="20" cy="32" r="10" fill="none" stroke="currentColor" stroke-width="3"></circle><rect x="30" y="30.5" width="26" height="3" fill="currentColor"></rect><rect x="44" y="30.5" width="3" height="12" fill="currentColor"></rect><rect x="51" y="30.5" width="3" height="9" fill="currentColor"></rect></svg><span>Facts</span>
+      </button>
+      <button type="button" class="rm-tab" data-rm-tab="1" aria-controls="layer-vectors" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 64 64" width="28" height="28" focusable="false" class="rm-icon"><line x1="10" y1="54" x2="10" y2="10" stroke="currentColor" stroke-width="3"></line><line x1="10" y1="54" x2="56" y2="54" stroke="currentColor" stroke-width="3"></line><circle cx="26" cy="36" r="4" fill="none" stroke="currentColor" stroke-width="3"></circle><circle cx="40" cy="24" r="4" fill="none" stroke="currentColor" stroke-width="3"></circle><circle cx="46" cy="40" r="4" fill="none" stroke="currentColor" stroke-width="3"></circle><line x1="10" y1="54" x2="38" y2="26" stroke="currentColor" stroke-width="3"></line></svg><span>Vectors</span>
+      </button>
+      <button type="button" class="rm-tab" data-rm-tab="2" aria-controls="layer-graph" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 64 64" width="28" height="28" focusable="false" class="rm-icon"><circle cx="16" cy="16" r="7" fill="none" stroke="currentColor" stroke-width="3"></circle><circle cx="48" cy="16" r="7" fill="none" stroke="currentColor" stroke-width="3"></circle><circle cx="32" cy="48" r="7" fill="none" stroke="currentColor" stroke-width="3"></circle><line x1="23" y1="16" x2="41" y2="16" stroke="currentColor" stroke-width="3"></line><line x1="19" y1="22" x2="28" y2="42" stroke="currentColor" stroke-width="3"></line><line x1="45" y1="22" x2="36" y2="42" stroke="currentColor" stroke-width="3"></line></svg><span>Graph</span>
+      </button>
+      <button type="button" class="rm-tab" data-rm-tab="3" aria-controls="layer-events" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 64 64" width="28" height="28" focusable="false" class="rm-icon"><line x1="8" y1="32" x2="56" y2="32" stroke="currentColor" stroke-width="3"></line><circle cx="16" cy="32" r="5" fill="none" stroke="currentColor" stroke-width="3"></circle><circle cx="32" cy="32" r="5" fill="none" stroke="currentColor" stroke-width="3"></circle><circle cx="48" cy="32" r="5" fill="none" stroke="currentColor" stroke-width="3"></circle><rect x="14.5" y="12" width="3" height="12" fill="currentColor"></rect><rect x="30.5" y="40" width="3" height="12" fill="currentColor"></rect><rect x="46.5" y="12" width="3" height="12" fill="currentColor"></rect></svg><span>Eventos</span>
+      </button>
+      <button type="button" class="rm-tab" data-rm-tab="4" aria-controls="layer-kb" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 64 64" width="28" height="28" focusable="false" class="rm-icon"><line x1="14" y1="8" x2="14" y2="56" stroke="currentColor" stroke-width="3"></line><line x1="14" y1="8" x2="44" y2="8" stroke="currentColor" stroke-width="3"></line><line x1="44" y1="8" x2="50" y2="14" stroke="currentColor" stroke-width="3"></line><line x1="50" y1="14" x2="50" y2="56" stroke="currentColor" stroke-width="3"></line><line x1="14" y1="56" x2="50" y2="56" stroke="currentColor" stroke-width="3"></line><rect x="21" y="20" width="22" height="3" fill="currentColor"></rect><rect x="21" y="28" width="16" height="3" fill="currentColor"></rect><circle cx="26" cy="42" r="5" fill="none" stroke="currentColor" stroke-width="3"></circle><circle cx="38" cy="42" r="5" fill="none" stroke="currentColor" stroke-width="3"></circle><line x1="31" y1="42" x2="33" y2="42" stroke="currentColor" stroke-width="3"></line></svg><span>Base de conocimiento</span>
+      </button>
+      <button type="button" class="rm-tab" data-rm-tab="5" aria-controls="layer-code" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 64 64" width="28" height="28" focusable="false" class="rm-icon"><line x1="22" y1="18" x2="10" y2="32" stroke="currentColor" stroke-width="3"></line><line x1="10" y1="32" x2="22" y2="46" stroke="currentColor" stroke-width="3"></line><line x1="42" y1="18" x2="54" y2="32" stroke="currentColor" stroke-width="3"></line><line x1="54" y1="32" x2="42" y2="46" stroke="currentColor" stroke-width="3"></line><rect x="30.5" y="14" width="3" height="36" fill="currentColor"></rect></svg><span>Código</span>
+      </button>
+      </div>
+    <div class="rm-panels">
+      <div class="rm-panel" id="layer-facts" data-rm-panel="0">
+        <div class="rm-panel__kicker">
+          <span class="rm-eyebrow">Clave-valor</span>
+          
+        </div>
+        <h3 class="rm-panel__title">Respuestas exactas, al instante</h3>
+        <p class="rm-panel__text">Guarda lo que un agente nunca debe equivocar: una región de despliegue, el plan de un cliente, una regla de nombres. Una clave, un valor, sobrescrito en el sitio y con el valor anterior guardado como historial.</p>
+        <div class="rm-codebox"><pre class="rm-code rm-code--green">save_fact(
+  key: &#34;deploy.region&#34;,
+  value: &#34;eu-west-3&#34;
+)
+
+get_fact(key: &#34;deploy.region&#34;)
+→ eu-west-3</pre></div>
+        <p class="rm-panel__tools">save_fact · get_fact · list_facts · delete_fact</p>
+      </div>
+      <div class="rm-panel" id="layer-vectors" data-rm-panel="1">
+        <div class="rm-panel__kicker">
+          <span class="rm-eyebrow">Semántica</span>
+          
+        </div>
+        <h3 class="rm-panel__title">Recuerda por significado, no por palabras clave</h3>
+        <p class="rm-panel__text">Notas y decisiones se convierten en embeddings generados en tu máquina. Pregunta en lenguaje natural y vuelven las memorias más cercanas, ordenadas por similitud.</p>
+        <div class="rm-codebox"><pre class="rm-code rm-code--green">search_vectors(
+  query: &#34;¿cómo rotamos las claves de API?&#34;,
+  limit: 5
+)
+→ 0.83  Las claves rotan cada 90 días con vault…
+→ 0.71  Las claves de staging están en .env.staging…</pre></div>
+        <p class="rm-panel__tools">add_vector · search_vectors · update_vector · delete_vector</p>
+      </div>
+      <div class="rm-panel" id="layer-graph" data-rm-panel="2">
+        <div class="rm-panel__kicker">
+          <span class="rm-eyebrow">Entidades</span>
+          
+        </div>
+        <h3 class="rm-panel__title">Quién sabe qué, y cómo se conecta</h3>
+        <p class="rm-panel__text">Personas, servicios y proyectos como entidades con relaciones tipadas. Recorre hasta cinco saltos para responder preguntas que ninguna nota contiene por sí sola.</p>
+        <div class="rm-codebox"><pre class="rm-code rm-code--green">create_relationship(
+  from: &#34;billing-api&#34;,
+  to: &#34;postgres-main&#34;,
+  type: &#34;depends_on&#34;
+)
+
+traverse_graph(start: &#34;billing-api&#34;, depth: 2)</pre></div>
+        <p class="rm-panel__tools">create_entity · create_relationship · traverse_graph · get_entity</p>
+      </div>
+      <div class="rm-panel" id="layer-events" data-rm-panel="3">
+        <div class="rm-panel__kicker">
+          <span class="rm-eyebrow">Línea temporal</span>
+          
+        </div>
+        <h3 class="rm-panel__title">Qué pasó, y cuándo</h3>
+        <p class="rm-panel__text">Un diario con fecha y hora de incidentes, versiones y conversaciones. Busca por significado y por ventana de tiempo a la vez: últimos 7 días, un rango de fechas o ambos.</p>
+        <div class="rm-codebox"><pre class="rm-code rm-code--green">search_events(
+  query: &#34;fallos de pago&#34;,
+  last_days: 7
+)
+→ 2026-11-24 09:12  incident  Timeout del webhook de Stripe…</pre></div>
+        <p class="rm-panel__tools">save_event · search_events</p>
+      </div>
+      <div class="rm-panel" id="layer-kb" data-rm-panel="4">
+        <div class="rm-panel__kicker">
+          <span class="rm-eyebrow">Markdown</span>
+          
+        </div>
+        <h3 class="rm-panel__title">Tu carpeta de documentos, con búsqueda</h3>
+        <p class="rm-panel__text">Apunta a una carpeta de Markdown. Los ficheros se trocean, se convierten en embeddings y un watcher los mantiene sincronizados. Etiquetas, wiki links y fechas del front matter se convierten en filtros.</p>
+        <div class="rm-codebox"><pre class="rm-code rm-code--green">kb_search_documents(
+  query: &#34;relevo de guardia&#34;,
+  tags: [&#34;runbook&#34;],
+  sort: &#34;updated&#34;
+)
+→ runbooks/on-call.md  updated 2026-11-21</pre></div>
+        <p class="rm-panel__tools">kb_add_document · kb_search_documents · kb_related_documents · kb_mark_outdated</p>
+      </div>
+      <div class="rm-panel" id="layer-code" data-rm-panel="5">
+        <div class="rm-panel__kicker">
+          <span class="rm-eyebrow">Tree sitter</span>
+          
+        </div>
+        <h3 class="rm-panel__title">Busca en el código como piensas</h3>
+        <p class="rm-panel__text">Indexa proyectos en más de 14 lenguajes. Encuentra símbolos por nombre o por intención, lee su contexto y edita una función por símbolo en lugar de por número de línea.</p>
+        <div class="rm-codebox"><pre class="rm-code rm-code--green">code_hybrid_search(
+  project: &#34;billing&#34;,
+  query: &#34;¿dónde reintentamos los cobros fallidos?&#34;
+)
+→ internal/charge/retry.go  RetryCharge()</pre></div>
+        <p class="rm-panel__tools">code_index_project · code_hybrid_search · code_find_symbol · code_replace_symbol</p>
+      </div>
+      </div>
+  </div>
+</section>
+
+<section class="rm-section rm-reveal">
+  <div class="rm-head">
+  <span class="rm-eyebrow">Cómo funciona</span>
+  <h2>Tres pasos, y tu<br>agente recuerda</h2>
+</div>
+
+  <img class="rm-how__img" src="/remembrances-mcp/images/how-it-works.svg" alt="Diagrama: un agente habla con el servidor MCP de Remembrances, que dirige cada petición a uno de cinco almacenes de memoria." width="1120" height="300" loading="lazy" decoding="async">
+  <div class="rm-steps">
+    <div class="rm-step">
+      <span class="rm-step__num">01</span>
+      <h3>Instala el servidor</h3>
+      <p>Un script o una imagen Docker. Descarga un modelo de embeddings de 768 dimensiones que funciona en CPU.</p>
+    </div>
+    <div class="rm-step">
+      <span class="rm-step__num">02</span>
+      <h3>Añádelo a tu cliente</h3>
+      <p>Regístralo como servidor MCP. Aparecen más de 50 herramientas, cada una con su propia página de ayuda que el agente puede leer.</p>
+    </div>
+    <div class="rm-step">
+      <span class="rm-step__num">03</span>
+      <h3>Trabaja como siempre</h3>
+      <p>El agente guarda lo que aprende y lo recuerda en la siguiente sesión, la semana que viene o en la máquina de un compañero.</p>
+    </div>
+    </div>
+</section>
+
+<section class="rm-section rm-tagline rm-reveal" aria-label="Por qué Remembrances" data-rm-words>
+  <p class="rm-tagline__text"><span class="rm-w" style="transition-delay: 0ms">Tu </span><span class="rm-w" style="transition-delay: 70ms">agente </span><span class="rm-w" style="transition-delay: 140ms">lo </span><span class="rm-w" style="transition-delay: 210ms">olvida </span><span class="rm-w" style="transition-delay: 280ms">todo </span><span class="rm-w" style="transition-delay: 350ms">cuando </span><span class="rm-w" style="transition-delay: 420ms">termina </span><span class="rm-w" style="transition-delay: 490ms">la </span><span class="rm-w" style="transition-delay: 560ms">sesión. </span><span class="rm-w" style="transition-delay: 630ms">Remembrances </span><span class="rm-w" style="transition-delay: 700ms">guarda </span><span class="rm-w" style="transition-delay: 770ms">lo </span><span class="rm-w" style="transition-delay: 840ms">que </span><span class="rm-w" style="transition-delay: 910ms">importa, </span><span class="rm-w" style="transition-delay: 980ms">en </span><span class="rm-w" style="transition-delay: 1050ms">tu </span><span class="rm-w" style="transition-delay: 1120ms">máquina, </span><span class="rm-w" style="transition-delay: 1190ms">y </span><span class="rm-w" style="transition-delay: 1260ms">te </span><span class="rm-w" style="transition-delay: 1330ms">lo </span><span class="rm-w" style="transition-delay: 1400ms">devuelve </span><span class="rm-w" style="transition-delay: 1470ms">en </span><span class="rm-w" style="transition-delay: 1540ms">el </span><span class="rm-w" style="transition-delay: 1610ms">momento </span><span class="rm-w" style="transition-delay: 1680ms">en </span><span class="rm-w" style="transition-delay: 1750ms">que </span><span class="rm-w" style="transition-delay: 1820ms">hace </span><span class="rm-w" style="transition-delay: 1890ms">falta. </span></p>
+</section>
+
+<section id="team" class="rm-section rm-reveal">
+  <div class="rm-head">
+  <span class="rm-eyebrow">Por qué lo eligen los equipos</span>
+  <h2>Privado, portable<br>y compartido cuando quieras</h2>
+</div>
+
+  <div class="rm-features">
+    <article class="rm-feature">
+      <span class="rm-feature__num" aria-hidden="true">01.</span>
+      <h3>Privado por defecto</h3>
+      <p>Los embeddings salen de un modelo GGUF local o de tu propio Ollama. Nada sale de la máquina salvo que lo apuntes a una API.</p>
+    </article>
+    <article class="rm-feature">
+      <span class="rm-feature__num" aria-hidden="true">02.</span>
+      <h3>Un binario, base de datos embebida</h3>
+      <p>SurrealDB 4 se ejecuta dentro del proceso. O conéctalo a un SurrealDB remoto cuando todo el equipo necesite un único almacén.</p>
+    </article>
+    <article class="rm-feature">
+      <span class="rm-feature__num" aria-hidden="true">03.</span>
+      <h3>Pensado para equipos</h3>
+      <p>El modo equipo comparte una memoria entre personas y agentes, y registra quién escribió cada hecho.</p>
+    </article>
+    </div>
+</section>
+
+<section id="install" class="rm-install rm-reveal" data-rm-tabs>
+  <div class="rm-install__inner">
+    <div class="rm-install__head">
+      <span class="rm-eyebrow">Inicio rápido</span>
+      <h2>Funcionando en<br>menos de un minuto</h2>
+      <p>Gratis y open source. Sin cuenta, sin clave de API, sin base de datos en la nube.</p>
+    </div>
+    <div class="rm-install__box">
+      <div class="rm-pills" role="group" aria-label="Método de instalación">
+        <button type="button" class="rm-pill on" data-rm-tab="0" aria-controls="install-0" aria-pressed="true">Linux o macOS</button>
+        <button type="button" class="rm-pill" data-rm-tab="1" aria-controls="install-1" aria-pressed="false">Docker</button>
+        <button type="button" class="rm-pill" data-rm-tab="2" aria-controls="install-2" aria-pressed="false">Claude Code</button>
+        </div>
+      <div class="rm-panel" id="install-0" data-rm-panel="0">
+        <span class="rm-panel__label">Linux o macOS</span>
+        <div class="rm-cmd">
+          <span class="rm-cmd__prompt" aria-hidden="true">$</span>
+          <pre class="rm-code">curl -fsSL https://raw.githubusercontent.com/madeindigio/remembrances-mcp/main/scripts/install.sh | bash</pre>
+          <button type="button" class="rm-btn rm-btn--copy" data-rm-copy aria-label="Copiar comando" data-label-copied="Copiado"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="18" height="18" class="rm-icon"><rect x="8" y="8" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"></rect><polyline points="4,16 4,4 16,4" fill="none" stroke="currentColor" stroke-width="2"></polyline></svg><span>Copiar</span></button>
+        </div>
+        <p class="rm-cmd__note">Instala el binario y un modelo de embeddings local. Sin cuenta, sin clave de API.</p>
+      </div>
+      <div class="rm-panel" id="install-1" data-rm-panel="1">
+        <span class="rm-panel__label">Docker</span>
+        <div class="rm-cmd">
+          <span class="rm-cmd__prompt" aria-hidden="true">$</span>
+          <pre class="rm-code">docker run -it --rm \
+  -v ./data:/data \
+  -v ./kb:/knowledge-base \
+  ghcr.io/madeindigio/remembrances-mcp:cpu</pre>
+          <button type="button" class="rm-btn rm-btn--copy" data-rm-copy aria-label="Copiar comando" data-label-copied="Copiado"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="18" height="18" class="rm-icon"><rect x="8" y="8" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"></rect><polyline points="4,16 4,4 16,4" fill="none" stroke="currentColor" stroke-width="2"></polyline></svg><span>Copiar</span></button>
+        </div>
+        <p class="rm-cmd__note">Windows: usa esta imagen o la versión de Linux dentro de WSL.</p>
+      </div>
+      <div class="rm-panel" id="install-2" data-rm-panel="2">
+        <span class="rm-panel__label">Claude Code</span>
+        <div class="rm-cmd">
+          <span class="rm-cmd__prompt" aria-hidden="true">$</span>
+          <pre class="rm-code">claude mcp add remembrances -- remembrances-mcp \
+  --gguf-model-path ~/models/nomic-embed-text-v1.5.Q4_K_M.gguf \
+  --db-path ~/.remembrances/db</pre>
+          <button type="button" class="rm-btn rm-btn--copy" data-rm-copy aria-label="Copiar comando" data-label-copied="Copiado"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="18" height="18" class="rm-icon"><rect x="8" y="8" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"></rect><polyline points="4,16 4,4 16,4" fill="none" stroke="currentColor" stroke-width="2"></polyline></svg><span>Copiar</span></button>
+        </div>
+        <p class="rm-cmd__note">Funciona con cualquier cliente MCP: Claude Desktop, Cursor, VS Code, Windsurf.</p>
+      </div>
+      </div>
+  </div>
+</section>
+
+<section id="faq" class="rm-section rm-faq rm-reveal">
+  <div class="rm-faq__head"><div class="rm-head">
+  <span class="rm-eyebrow">Preguntas frecuentes</span>
+  <h2>Preguntas antes<br>de instalar</h2>
+</div>
+</div>
+  <div class="rm-faq__list">
+    <details class="rm-faq__item">
+      <summary>¿Envía mis datos a algún sitio?</summary>
+      <p>No. Con un modelo GGUF o un Ollama local, los embeddings y el almacenamiento se quedan en tu máquina. Un endpoint compatible con OpenAI es opcional.</p>
+    </details>
+    <details class="rm-faq__item">
+      <summary>¿Con qué clientes MCP funciona?</summary>
+      <p>Con cualquier cliente que hable MCP por stdio o Streamable HTTP: Claude Code, Claude Desktop, Cursor, VS Code, Windsurf y otros.</p>
+    </details>
+    <details class="rm-faq__item">
+      <summary>¿Necesito ejecutar una base de datos?</summary>
+      <p>No. La versión por defecto lleva SurrealDB 4 embebido y guarda todo en una carpeta. También admite un servidor SurrealDB 4 remoto.</p>
+    </details>
+    <details class="rm-faq__item">
+      <summary>¿Puede un equipo compartir una memoria?</summary>
+      <p>Sí. El modo equipo sirve una memoria por HTTP con un token por persona, y registra qué usuario y qué agente escribió cada entrada.</p>
+    </details>
+    <details class="rm-faq__item">
+      <summary>¿Cuánto cuesta?</summary>
+      <p>Remembrances es open source y gratis. Solo pagas el hardware donde se ejecuta.</p>
+    </details>
+    <details class="rm-faq__item">
+      <summary>¿Cómo actualizo desde 2.x?</summary>
+      <p>La versión 3 necesita SurrealDB 4. Ejecuta remembrances-mcp migrate-v4 una vez; la guía explica primero cómo hacer copias de seguridad. <a href="/remembrances-mcp/es/docs/surrealdb/">Leer la guía de actualización.</a></p>
+    </details>
+    </div>
+</section>
+
+<section class="rm-cta">
+  <h2>Dale a tu agente<br>memoria hoy</h2>
+  <div class="rm-actions">
+    <a class="rm-btn rm-btn--primary" href="#install">Instalar en una línea <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="18" height="18" class="rm-icon"><line x1="4" y1="12" x2="19" y2="12" stroke="currentColor" stroke-width="2"></line><line x1="13" y1="6" x2="19" y2="12" stroke="currentColor" stroke-width="2"></line><line x1="13" y1="18" x2="19" y2="12" stroke="currentColor" stroke-width="2"></line></svg></a>
+    <a class="rm-btn" href="/remembrances-mcp/es/docs/">Leer la documentación</a>
+  </div>
+</section>
+
+</div>
+<script src="/remembrances-mcp/js/rm-home.min.2bf76e3c25e1ac780c7458e2e744385f31d32527592e64bb74d94d413efedec7.js" integrity="sha256-K/duPCXhrHgMdFji50Q4XzHTJSdZLmS7dNlNQT7&#43;3sc=" crossorigin="anonymous" defer></script>
+
+      </main>
+      <footer class="rm-footer d-print-none">
+  <div class="rm-footer__inner">
+    <a class="rm-footer__brand" href="https://digio.es" rel="noopener"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 56" width="108" height="56" class="rm-digio" role="img" aria-label="Digio"><title>Digio</title>
+<path fill="currentColor" transform="translate(80.611 15.786) scale(1.00191 0.99997)" d="M27.3366 13.8072C27.3366 21.7435 21.3396 27.6143 13.6683 27.6143C5.99696 27.6143 0 21.6921 0 13.8072C0 5.92225 6.14218 0 13.6683 0C21.1944 0 27.3366 5.81941 27.3366 13.8072ZM5.46731 13.8072C5.46731 18.9066 9.06378 22.4206 13.6683 22.4206C18.2728 22.4206 21.8692 18.9066 21.8692 13.8072C21.8692 8.70768 18.2301 5.19376 13.6683 5.19376C9.10649 5.19376 5.46731 8.70768 5.46731 13.8072Z"/>
+<path fill="currentColor" transform="translate(40.165 15.786) scale(1.00191 0.99997)" d="M27.3366 13.8072C27.3366 21.7435 21.3396 27.6143 13.6683 27.6143C5.99696 27.6143 0 21.6921 0 13.8072C0 5.92225 6.14218 0 13.6683 0C21.1944 0 27.3366 5.81941 27.3366 13.8072ZM5.46731 13.8072C5.46731 18.9066 9.06378 22.4206 13.6683 22.4206C18.2728 22.4206 21.8692 18.9066 21.8692 13.8072C21.8692 8.70768 18.2301 5.19376 13.6683 5.19376C9.10649 5.19376 5.46731 8.70768 5.46731 13.8072Z"/>
+<path fill="currentColor" transform="translate(0.000 15.786) scale(1.00191 0.99997)" d="M27.3366 13.8072C27.3366 21.7435 21.3396 27.6143 13.6683 27.6143C5.99696 27.6143 0 21.6921 0 13.8072C0 5.92225 6.14218 0 13.6683 0C21.1944 0 27.3366 5.81941 27.3366 13.8072ZM5.46731 13.8072C5.46731 18.9066 9.06378 22.4206 13.6683 22.4206C18.2728 22.4206 21.8692 18.9066 21.8692 13.8072C21.8692 8.70768 18.2301 5.19376 13.6683 5.19376C9.10649 5.19376 5.46731 8.70768 5.46731 13.8072Z"/>
+<path fill="currentColor" transform="translate(71.690 16.363) scale(1.00102 0.99989)" d="M5.41605 0H0V26.4573H5.41605V0Z"/>
+<path fill="currentColor" transform="translate(31.493 16.363) scale(1.00302 0.99989)" d="M5.41605 0H0V26.4573H5.41605V0Z"/>
+<path fill="currentColor" transform="translate(62.122 16.363) scale(1.00102 0.99989)" d="M5.41605 0H0V34.2479H5.41605V0Z"/>
+<path fill="currentColor" transform="translate(43.708 50.607) scale(1.00211 1.00036)" d="M18.3753 0H0V5.39088H18.3753V0Z"/>
+<path fill="currentColor" transform="translate(21.913 0.000) scale(1.00102 0.99998)" d="M5.41605 0H0V42.8185H5.41605V0Z"/>
+</svg>
+<span>Made in Digio</span>
+    </a>
+    <nav class="rm-footer__links" aria-label="Pie de página">
+      <a href="/remembrances-mcp/es/docs/">Docs</a>
+      <a href="https://github.com/madeindigio/remembrances-mcp" rel="noopener">GitHub</a>
+      <a href="https://github.com/madeindigio/remembrances-mcp/releases" rel="noopener">Versiones</a>
+      <a href="https://github.com/madeindigio/remembrances-mcp/blob/main/LICENSE.txt" rel="noopener">Licencia</a>
+      <a href="https://digio.es/privacidad" rel="noopener">Privacidad</a>
+    </nav>
+  </div>
+</footer>
+
+    </div>
+    <script src="/remembrances-mcp/js/main.min.d276dabb71aa4f31fbb7db73dc85ce6a5f5a12ef3b165a1440b0fb2541a30584.js" integrity="sha256-0nbau3GqTzH7t9tz3IXOal9aEu87FloUQLD7JUGjBYQ=" crossorigin="anonymous"></script>
+<script defer src="/remembrances-mcp/js/click-to-copy.min.73478a7d4807698aed7e355eb23f9890ca18fea3158604c8471746d046702bad.js" integrity="sha256-c0eKfUgHaYrtfjVesj&#43;YkMoY/qMVhgTIRxdG0EZwK60=" crossorigin="anonymous"></script>
+<script src='/remembrances-mcp/js/tabpane-persist.js'></script>
+
+  </body>
+</html>

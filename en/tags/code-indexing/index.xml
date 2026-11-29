@@ -1,6 +1,26 @@
-<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>Code-Indexing on Remembrances</title><link>https://madeindigio.github.io/remembrances-mcp/en/tags/code-indexing/</link><description>Recent content in Code-Indexing on Remembrances</description><generator>Hugo</generator><language>en</language><lastBuildDate>Sat, 29 Nov 2025 00:00:00 +0000</lastBuildDate><atom:link href="https://madeindigio.github.io/remembrances-mcp/en/tags/code-indexing/index.xml" rel="self" type="application/rss+xml"/><item><title>Release 1.9.0: Code Indexing &amp; Smart Token Savings</title><link>https://madeindigio.github.io/remembrances-mcp/en/blog/2025/release-1.9.0/</link><pubDate>Sat, 29 Nov 2025 00:00:00 +0000</pubDate><guid>https://madeindigio.github.io/remembrances-mcp/en/blog/2025/release-1.9.0/</guid><description>&lt;p>We&amp;rsquo;re excited to announce &lt;strong>Remembrances MCP 1.9.0&lt;/strong>, a feature-packed release that brings two major capabilities: a powerful &lt;strong>Code Indexing System&lt;/strong> for semantic code search and a new &lt;strong>how_to_use help system&lt;/strong> that dramatically reduces token consumption.&lt;/p>
-&lt;h2 id="-code-indexing-system">🔍 Code Indexing System&lt;/h2>
-&lt;p>The headline feature of this release is the &lt;strong>Code Indexing System&lt;/strong> – a complete solution for AI agents to understand, search, and navigate codebases using semantic search.&lt;/p>
-&lt;h3 id="what-can-you-do">What Can You Do?&lt;/h3>
-&lt;p>&lt;strong>Search Code by Meaning:&lt;/strong>
-Ask for &amp;ldquo;user authentication and password validation&amp;rdquo; and find relevant login functions, password checkers, and security modules – even if they don&amp;rsquo;t contain those exact words.&lt;/p></description></item></channel></rss>
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>Code-Indexing on Remembrances</title>
+    <link>https://madeindigio.github.io/remembrances-mcp/en/tags/code-indexing/</link>
+    <description>Recent content in Code-Indexing on Remembrances</description>
+    <generator>Hugo</generator>
+    <language>en</language>
+    <lastBuildDate>Mon, 19 Jan 2026 00:00:00 +0000</lastBuildDate>
+    <atom:link href="https://madeindigio.github.io/remembrances-mcp/en/tags/code-indexing/index.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>Release 1.19.2</title>
+      <link>https://madeindigio.github.io/remembrances-mcp/en/blog/2025/release-1.19.2/</link>
+      <pubDate>Mon, 19 Jan 2026 00:00:00 +0000</pubDate>
+      <guid>https://madeindigio.github.io/remembrances-mcp/en/blog/2025/release-1.19.2/</guid>
+      <description>&lt;p&gt;Version &lt;strong&gt;1.19.2&lt;/strong&gt; of Remembrances-MCP is now available! This release expands language support for code indexing and improves stability.&lt;/p&gt;&#xA;&lt;h2 id=&#34;whats-new&#34;&gt;What&amp;rsquo;s New&lt;/h2&gt;&#xA;&lt;h3 id=&#34;expanded-language-support-for-code-indexing&#34;&gt;Expanded Language Support for Code Indexing&lt;/h3&gt;&#xA;&lt;p&gt;Remembrances-MCP now understands and indexes code in even more languages and frameworks:&lt;/p&gt;&#xA;&lt;ul&gt;&#xA;&lt;li&gt;&lt;strong&gt;Svelte:&lt;/strong&gt; Full support for Svelte components, enabling better code understanding in Svelte-based projects&lt;/li&gt;&#xA;&lt;li&gt;&lt;strong&gt;MDX:&lt;/strong&gt; Index and search MDX files, perfect for documentation-as-code workflows&lt;/li&gt;&#xA;&lt;li&gt;&lt;strong&gt;Markdown:&lt;/strong&gt; Enhanced support for standard Markdown files&lt;/li&gt;&#xA;&lt;li&gt;&lt;strong&gt;Vue:&lt;/strong&gt; Complete Vue.js component support for better project navigation&lt;/li&gt;&#xA;&lt;li&gt;&lt;strong&gt;Lua:&lt;/strong&gt; Support for Lua scripts, ideal for embedded systems and game development&lt;/li&gt;&#xA;&lt;/ul&gt;&#xA;&lt;p&gt;These additions make Remembrances-MCP a more versatile tool for multi-language projects and modern web development stacks.&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>Release 1.9.0: Code Indexing &amp; Smart Token Savings</title>
+      <link>https://madeindigio.github.io/remembrances-mcp/en/blog/2025/release-1.9.0/</link>
+      <pubDate>Sat, 29 Nov 2025 00:00:00 +0000</pubDate>
+      <guid>https://madeindigio.github.io/remembrances-mcp/en/blog/2025/release-1.9.0/</guid>
+      <description>&lt;p&gt;We&amp;rsquo;re excited to announce &lt;strong&gt;Remembrances MCP 1.9.0&lt;/strong&gt;, a feature-packed release that brings two major capabilities: a powerful &lt;strong&gt;Code Indexing System&lt;/strong&gt; for semantic code search and a new &lt;strong&gt;how_to_use help system&lt;/strong&gt; that dramatically reduces token consumption.&lt;/p&gt;&#xA;&lt;h2 id=&#34;-code-indexing-system&#34;&gt;🔍 Code Indexing System&lt;/h2&gt;&#xA;&lt;p&gt;The headline feature of this release is the &lt;strong&gt;Code Indexing System&lt;/strong&gt; – a complete solution for AI agents to understand, search, and navigate codebases using semantic search.&lt;/p&gt;&#xA;&lt;h3 id=&#34;what-can-you-do&#34;&gt;What Can You Do?&lt;/h3&gt;&#xA;&lt;p&gt;&lt;strong&gt;Search Code by Meaning:&lt;/strong&gt;&#xA;Ask for &amp;ldquo;user authentication and password validation&amp;rdquo; and find relevant login functions, password checkers, and security modules – even if they don&amp;rsquo;t contain those exact words.&lt;/p&gt;</description>
+    </item>
+  </channel>
+</rss>

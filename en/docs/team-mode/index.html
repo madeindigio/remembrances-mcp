@@ -1,0 +1,695 @@
+<!doctype html>
+<html itemscope itemtype="http://schema.org/WebPage" lang="en" class="no-js">
+  <head>
+    <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+
+<link rel="alternate" type="application/rss&#43;xml" href="https://madeindigio.github.io/remembrances-mcp/en/docs/team-mode/index.xml">
+<meta name="robots" content="index, follow">
+
+
+<link rel="shortcut icon" href="/remembrances-mcp/favicons/favicon.ico" >
+<link rel="apple-touch-icon" href="/remembrances-mcp/favicons/apple-touch-icon-180x180.png" sizes="180x180">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/favicon-16x16.png" sizes="16x16">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/favicon-32x32.png" sizes="32x32">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-36x36.png" sizes="36x36">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-48x48.png" sizes="48x48">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-72x72.png" sizes="72x72">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-96x96.png" sizes="96x96">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-144x144.png" sizes="144x144">
+<link rel="icon" type="image/png" href="/remembrances-mcp/favicons/android-192x192.png" sizes="192x192">
+
+<title>Team Mode: a shared online memory | Remembrances</title>
+<meta name="description" content="Run one Remembrances server as the shared memory of a team, with team tokens, invites and TLS">
+<meta property="og:url" content="https://madeindigio.github.io/remembrances-mcp/en/docs/team-mode/">
+  <meta property="og:site_name" content="Remembrances">
+  <meta property="og:title" content="Team Mode: a shared online memory">
+  <meta property="og:description" content="Run one Remembrances server as the shared memory of a team, with team tokens, invites and TLS">
+  <meta property="og:locale" content="en">
+  <meta property="og:type" content="website">
+    <meta property="og:image" content="https://madeindigio.github.io/remembrances-mcp/images/og-card.png">
+
+  <meta itemprop="name" content="Team Mode: a shared online memory">
+  <meta itemprop="description" content="Run one Remembrances server as the shared memory of a team, with team tokens, invites and TLS">
+  <meta itemprop="wordCount" content="2446">
+  <meta itemprop="image" content="https://madeindigio.github.io/remembrances-mcp/images/og-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://madeindigio.github.io/remembrances-mcp/images/og-card.png">
+  <meta name="twitter:title" content="Team Mode: a shared online memory">
+  <meta name="twitter:description" content="Run one Remembrances server as the shared memory of a team, with team tokens, invites and TLS">
+<link rel="preload" href="/remembrances-mcp/scss/main.min.a8c2987fc82e43f236ff9ffdec84dd5db7106aafc588a07bbeedb75674b05cfb.css" as="style" integrity="sha256-qMKYf8guQ/I2/5/97ITdXbcQaq/FiKB7vu23VnSwXPs=" crossorigin="anonymous">
+<link href="/remembrances-mcp/scss/main.min.a8c2987fc82e43f236ff9ffdec84dd5db7106aafc588a07bbeedb75674b05cfb.css" rel="stylesheet" integrity="sha256-qMKYf8guQ/I2/5/97ITdXbcQaq/FiKB7vu23VnSwXPs=" crossorigin="anonymous">
+<script
+  src="https://code.jquery.com/jquery-3.7.1.min.js"
+  integrity="sha512-v2CJ7UaYy4JwqLDIrZUI/4hqeoQieOmAZNXBeQyjo21dadnwR+8ZaIJVT8EE2iyI61OV8e6M8PP2/4hpQINQ/g=="
+  crossorigin="anonymous"></script>
+<script defer
+  src="https://unpkg.com/lunr@2.3.9/lunr.min.js"
+  integrity="sha384-203J0SNzyqHby3iU6hzvzltrWi/M41wOP5Gu+BiJMz5nwKykbkUx8Kp7iti0Lpli"
+  crossorigin="anonymous"></script>
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#191e25">
+<link rel="icon" type="image/svg+xml" href="/remembrances-mcp/favicons/favicon.svg">
+<link rel="preload" href="/remembrances-mcp/fonts/gt-ultra-median-regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/remembrances-mcp/fonts/manrope-variable-latin.woff2" as="font" type="font/woff2" crossorigin>
+<script>document.documentElement.classList.add('rm-js');</script>
+
+  </head>
+  <body class="td-section">
+    <header>
+      <a class="rm-skip" href="#content">Skip to content</a>
+<nav class="rm-nav" aria-label="Main">
+  <div class="rm-navbar">
+    <a class="rm-brand" href="/remembrances-mcp/en/"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="24" height="24" aria-hidden="true" focusable="false" class="rm-mark"><circle cx="20" cy="32" r="12" fill="none" stroke="#e6e2dd" stroke-width="4"/><rect x="40" y="18" width="4" height="28" fill="#e6e2dd"/><circle cx="52" cy="32" r="4" fill="#bcffe9"/></svg>
+<span class="rm-brand__name">remembrances</span>
+    </a>
+    <div class="rm-navlinks">
+      <a href="/remembrances-mcp/en/">Home</a>
+      <a href="/remembrances-mcp/en/docs/">Docs</a>
+      <a href="/remembrances-mcp/en/docs/tools-memory/">Tools</a>
+      <a href="/remembrances-mcp/en/docs/team-mode/" class="cur" aria-current="page">Team mode</a>
+      <a href="/remembrances-mcp/en/blog/">Blog</a>
+      <a href="/remembrances-mcp/en/about/">About</a>
+      </div>
+    <div class="rm-lang" role="group" aria-label="Language">
+      <span class="rm-lang__cur" lang="en" title="English">EN</span>
+        <span aria-hidden="true">·</span><a href="/remembrances-mcp/es/docs/team-mode/" hreflang="es" lang="es" title="Español">ES</a>
+        </div>
+    <div class="rm-search"><div class="td-search td-search--offline">
+  <div class="td-search__icon"></div>
+  <input
+    type="search"
+    class="td-search__input form-control"
+    placeholder="Search this site…"
+    aria-label="Search this site…"
+    autocomplete="off"
+    
+    data-offline-search-index-json-src="/remembrances-mcp/offline-search-index.c6db26cee5fa1e80fc8507dfe5a8808a.json"
+    data-offline-search-base-href="/"
+    data-offline-search-max-results="10"
+  >
+</div></div>
+  </div>
+</nav>
+
+    </header>
+    <div class="container-fluid td-outer">
+      <div class="td-main" data-bs-spy="scroll" data-bs-target=".td-toc" data-bs-root-margin="0px 0px -10%">
+        <div class="row flex-xl-nowrap">
+          <aside class="col-12 col-md-3 col-xl-2 td-sidebar d-print-none">
+            <div class="rm-side">
+  <button class="rm-side__toggle d-md-none" type="button" data-bs-toggle="collapse" data-bs-target="#rm-side-nav" aria-controls="rm-side-nav" aria-expanded="false">Documentation menu</button>
+  <nav class="rm-side__nav collapse d-md-block" id="rm-side-nav" aria-label="Documentation">
+    <div class="rm-side__group">
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/">Documentation</a>
+      </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Getting started</span>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/getting-started/">Getting Started</a>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/ai-clients-setup/">AI Clients Setup</a>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/how-to-use/">Help System</a>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/examples/">Examples</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Memory tools</span>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/tools-memory/">Memory Tools</a>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/tools-events/">Events Tools</a>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/events/">Ref: Events</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Knowledge base</span>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/tools-kb/">KB Tools</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Code</span>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/tools-code/">Code Tools</a>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/code-indexing/">Ref: Code Indexing</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Operate</span>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/configuration/">Configuration</a>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/gguf-models/">GGUF Models</a>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/surrealdb/">SurrealDB 4</a>
+        <a class="rm-side__link cur" href="/remembrances-mcp/en/docs/team-mode/" aria-current="page">Team Mode</a>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/troubleshooting/">Troubleshooting</a>
+        </div>
+      <div class="rm-side__group">
+        <span class="rm-side__title">Project</span>
+        <a class="rm-side__link" href="/remembrances-mcp/en/docs/roadmap/">Roadmap</a>
+        </div>
+      </nav>
+</div>
+
+          </aside>
+          <aside class="d-none d-xl-block col-xl-2 td-sidebar-toc d-print-none">
+            <div class="td-page-meta ms-2 pb-1 pt-2 mb-0">
+
+</div>
+
+            <div class="td-toc" data-proofer-ignore>
+<div class="td-toc-title">
+      <span class="td-toc-title__text">On this page</span>
+      <a class="td-toc-title__link" title="Top of page" href="#"></a>
+    </div>
+    <nav id="TableOfContents">
+  <ul>
+    <li><a href="#concepts">Concepts</a></li>
+    <li><a href="#deploying-a-shared-online-memory">Deploying a shared online memory</a>
+      <ul>
+        <li><a href="#docker-with-caddy-recommended">Docker with Caddy (recommended)</a></li>
+        <li><a href="#bare-binary">Bare binary</a></li>
+      </ul>
+    </li>
+    <li><a href="#bootstrap-team-init">Bootstrap: <code>team init</code></a></li>
+    <li><a href="#tokens">Tokens</a></li>
+    <li><a href="#invites">Invites</a>
+      <ul>
+        <li><a href="#operator-invites-cli">Operator invites (CLI)</a></li>
+        <li><a href="#member-invites-mcp-tools-and-http">Member invites (MCP tools and HTTP)</a></li>
+        <li><a href="#redeeming-an-invite">Redeeming an invite</a></li>
+      </ul>
+    </li>
+    <li><a href="#connecting-mcp-clients">Connecting MCP clients</a></li>
+    <li><a href="#the-admin-socket-and-the-team-cli">The admin socket and the team CLI</a></li>
+    <li><a href="#trusted-proxies-and-tls">Trusted proxies and TLS</a></li>
+    <li><a href="#adopting-an-existing-memory">Adopting an existing memory</a></li>
+    <li><a href="#stdio-and-require-principal">stdio and <code>require-principal</code></a></li>
+    <li><a href="#unauthenticated-servers-are-refused">Unauthenticated servers are refused</a></li>
+    <li><a href="#threat-model-and-limits">Threat model and limits</a></li>
+    <li><a href="#team-mode-vs-alchemai-mem">Team mode vs AlchemAI Mem</a></li>
+    <li><a href="#configuration-keys">Configuration keys</a></li>
+  </ul>
+</nav>
+  </div>
+
+            <div class="taxonomy taxonomy-terms-cloud taxo-categories">
+      <h5 class="taxonomy-title">Categories</h5>
+      <ul class="taxonomy-terms">
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/categories/history/" data-taxonomy-term="history"><span class="taxonomy-label">History</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/categories/release/" data-taxonomy-term="release"><span class="taxonomy-label">Release</span><span class="taxonomy-count">5</span></a></li>
+        </ul>
+    </div>
+  <div class="taxonomy taxonomy-terms-cloud taxo-tags">
+      <h5 class="taxonomy-title">Tags</h5>
+      <ul class="taxonomy-terms">
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/announcement/" data-taxonomy-term="announcement"><span class="taxonomy-label">Announcement</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/bugfix/" data-taxonomy-term="bugfix"><span class="taxonomy-label">Bugfix</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/changelog/" data-taxonomy-term="changelog"><span class="taxonomy-label">Changelog</span><span class="taxonomy-count">3</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/code-indexing/" data-taxonomy-term="code-indexing"><span class="taxonomy-label">Code-Indexing</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/embeddings/" data-taxonomy-term="embeddings"><span class="taxonomy-label">Embeddings</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/events/" data-taxonomy-term="events"><span class="taxonomy-label">Events</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/features/" data-taxonomy-term="features"><span class="taxonomy-label">Features</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/history/" data-taxonomy-term="history"><span class="taxonomy-label">History</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/http/" data-taxonomy-term="http"><span class="taxonomy-label">Http</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/languages/" data-taxonomy-term="languages"><span class="taxonomy-label">Languages</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/name/" data-taxonomy-term="name"><span class="taxonomy-label">Name</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/origin/" data-taxonomy-term="origin"><span class="taxonomy-label">Origin</span><span class="taxonomy-count">2</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/release/" data-taxonomy-term="release"><span class="taxonomy-label">Release</span><span class="taxonomy-count">9</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/stability/" data-taxonomy-term="stability"><span class="taxonomy-label">Stability</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/streaming/" data-taxonomy-term="streaming"><span class="taxonomy-label">Streaming</span><span class="taxonomy-count">1</span></a></li>
+        <li><a class="taxonomy-term" href="https://madeindigio.github.io/remembrances-mcp/en/tags/update/" data-taxonomy-term="update"><span class="taxonomy-label">Update</span><span class="taxonomy-count">5</span></a></li>
+        </ul>
+    </div>
+  
+
+          </aside>
+          <main class="col-12 col-md-9 col-xl-8 ps-md-5" role="main">
+            
+  
+
+            <nav aria-label="breadcrumb" class="td-breadcrumbs">
+  <ol class="breadcrumb">
+  <li class="breadcrumb-item">
+    <a href="/remembrances-mcp/en/docs/">Documentation</a></li>
+  <li class="breadcrumb-item active" aria-current="page">
+    Team Mode</li>
+  </ol>
+</nav><div class="td-content" id="content">
+  <h1>Team Mode: a shared online memory</h1>
+  <div class="lead">Run one Remembrances server as the shared memory of a team, with team tokens, invites and TLS</div>
+  <header class="article-meta">
+    
+<div class="rm-chips">
+      <span class="rm-chip">12 minute read</span>
+    </div>
+    </header>
+  <p>Team mode makes one Remembrances server the shared memory of a team. Everyone
+who holds a valid <strong>team token</strong> reads and writes the same memory: the facts,
+vectors, knowledge base, graph, events and code index one member stores, every
+other member finds.</p>
+<p>There are no roles, ACLs or per-user permissions. Team mode is deliberately
+the simplest useful multi-user setup; see
+<a href="/remembrances-mcp/en/docs/team-mode/#team-mode-vs-alchemai-mem">Team mode vs AlchemAI Mem</a>.</p>
+<h2 id="concepts">Concepts</h2>
+<table>
+  <thead>
+      <tr>
+          <th>Term</th>
+          <th>What it is</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td>Team</td>
+          <td>One per datastore. Created once with <code>remembrances-mcp team init</code>.</td>
+      </tr>
+      <tr>
+          <td>Team token</td>
+          <td><code>rmt_&lt;id&gt;_&lt;secret&gt;</code>. Sent by MCP clients as <code>Authorization: Bearer rmt_...</code>. Full read/write access to the team memory.</td>
+      </tr>
+      <tr>
+          <td>Invite code</td>
+          <td><code>rmi_&lt;id&gt;_&lt;secret&gt;</code>. Traded for a new token at <code>POST /team/redeem</code>. Has a use count and an expiry.</td>
+      </tr>
+      <tr>
+          <td>Admin socket</td>
+          <td><code>admin.sock</code> in the datastore&rsquo;s directory. The team CLI talks to the running server through it.</td>
+      </tr>
+      <tr>
+          <td>Operator</td>
+          <td>Whoever runs the server process and its CLI. Only the operator issues, lists and revokes tokens.</td>
+      </tr>
+  </tbody>
+</table>
+<p>The id part of a token or invite is public (it shows in <code>token list</code>, in the
+logs and in <code>created_by</code>). The secret is 256 random bits; the server stores
+only its SHA-256 digest, so a lost token cannot be recovered, only revoked and
+reissued.</p>
+<p>Every token runs as the same principal (the team org and the team scope).
+Each token has its own user record, used only to attribute rows
+(<code>created_by</code>), never to filter them.</p>
+<h2 id="deploying-a-shared-online-memory">Deploying a shared online memory</h2>
+<p>Team mode needs at least one network transport, MCP Streamable HTTP
+(<code>--mcp-http</code>) and/or the HTTP API (<code>--http</code>):</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="c"># config.yaml</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w"></span><span class="nt">team-mode</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="w">          </span><span class="c"># GOMEM_TEAM_MODE=true</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w"></span><span class="nt">mcp-http</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w"></span><span class="nt">mcp-http-addr</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;:3000&#34;</span><span class="w">   </span><span class="c"># MCP clients connect here (/mcp)</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w"></span><span class="nt">http</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w"></span><span class="nt">http-addr</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;:8080&#34;</span><span class="w">       </span><span class="c"># HTTP API: /health, /team/invites, /team/redeem</span><span class="w">
+</span></span></span></code></pre></div><p>Until a team exists, MCP and the HTTP API answer <code>503 Service Unavailable</code>
+with a message that points at <code>remembrances-mcp team init</code>. Only <code>GET /health</code>
+answers <code>200</code>, on both listeners, so orchestrators see a live process.</p>
+<p>Team mode refuses to start next to another auth provider (for example the
+AlchemAI Mem module): two identity sources would disagree about who a caller
+is.</p>
+<p><strong>Always put TLS in front.</strong> A bearer token over plain HTTP on a network is
+readable by anyone on the path. Team mode does not terminate TLS itself.</p>
+<h3 id="docker-with-caddy-recommended">Docker with Caddy (recommended)</h3>
+<p>The Docker images default to team mode, with MCP on port 3000 and the HTTP API
+on 8080. The repository ships <code>docker/compose.team.yml</code>, which puts Caddy in
+front with automatic HTTPS. Neither Remembrances port is published; only Caddy
+reaches them.</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="nv">TEAM_DOMAIN</span><span class="o">=</span>memory.example.com docker compose -f docker/compose.team.yml up -d
+</span></span><span class="line"><span class="cl">docker compose -f docker/compose.team.yml <span class="nb">exec</span> remembrances <span class="se">\
+</span></span></span><span class="line"><span class="cl"><span class="se"></span>  remembrances-mcp team init --name <span class="s2">&#34;Acme&#34;</span>
+</span></span></code></pre></div><p>The relevant part of the compose file:</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">services</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">remembrances</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l">ghcr.io/madeindigio/remembrances-mcp:cpu</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">expose</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&#34;3000&#34;</span><span class="p">,</span><span class="w"> </span><span class="s2">&#34;8080&#34;</span><span class="p">]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">environment</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="c"># Trust only Caddy&#39;s own address, not the subnet (see Trusted proxies).</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">GOMEM_TRUSTED_PROXIES</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;172.30.42.10/32&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">networks</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="l">team]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">volumes</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">remembrances-data:/data</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">remembrances-kb:/knowledge-base</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">caddy</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l">caddy:2</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">ports</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&#34;80:80&#34;</span><span class="p">,</span><span class="w"> </span><span class="s2">&#34;443:443&#34;</span><span class="p">,</span><span class="w"> </span><span class="s2">&#34;443:443/udp&#34;</span><span class="p">]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">environment</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">TEAM_DOMAIN</span><span class="p">:</span><span class="w"> </span><span class="l">${TEAM_DOMAIN:?set TEAM_DOMAIN to the public host name}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">networks</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">team</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">ipv4_address</span><span class="p">:</span><span class="w"> </span><span class="m">172.30.42.10</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">volumes</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">./Caddyfile.team:/etc/caddy/Caddyfile:ro</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w"></span><span class="nt">networks</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">team</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">ipam</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">config</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span>- <span class="nt">subnet</span><span class="p">:</span><span class="w"> </span><span class="m">172.30.42.0</span><span class="l">/24</span><span class="w">
+</span></span></span></code></pre></div><p>And <code>docker/Caddyfile.team</code>, which sends <code>/team/*</code> and <code>/health</code> to the HTTP
+API and everything else (<code>/mcp</code>) to the MCP listener:</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-caddyfile" data-lang="caddyfile"><span class="line"><span class="cl"><span class="se">{$TEAM_DOMAIN}</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">	<span class="k">encode</span> <span class="s">zstd</span> <span class="s">gzip</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">	<span class="k">handle</span> <span class="nd">/team/*</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">		<span class="k">reverse_proxy</span> <span class="n">remembrances</span><span class="p">:</span><span class="mi">8080</span>
+</span></span><span class="line"><span class="cl">	<span class="p">}</span>
+</span></span><span class="line"><span class="cl">	<span class="k">handle</span> <span class="nd">/health</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">		<span class="k">reverse_proxy</span> <span class="n">remembrances</span><span class="p">:</span><span class="mi">8080</span>
+</span></span><span class="line"><span class="cl">	<span class="p">}</span>
+</span></span><span class="line"><span class="cl">	<span class="k">handle</span> <span class="p">{</span><span class="c1">
+</span></span></span><span class="line"><span class="cl"><span class="c1">		# MCP Streamable HTTP streams server-sent events: do not buffer.
+</span></span></span><span class="line"><span class="cl"><span class="c1"></span>		<span class="k">reverse_proxy</span> <span class="n">remembrances</span><span class="p">:</span><span class="mi">3000</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">			<span class="k">flush_interval</span> <span class="s">-1</span>
+</span></span><span class="line"><span class="cl">		<span class="p">}</span>
+</span></span><span class="line"><span class="cl">	<span class="p">}</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span>
+</span></span></code></pre></div><p>With a single container instead of compose, bind the ports to loopback and
+put your own TLS proxy in front:</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">docker run -d --name remembrances-mcp <span class="se">\
+</span></span></span><span class="line"><span class="cl"><span class="se"></span>  -p 127.0.0.1:3000:3000 -p 127.0.0.1:8080:8080 <span class="se">\
+</span></span></span><span class="line"><span class="cl"><span class="se"></span>  -v /path/to/data:/data -v /path/to/kb:/knowledge-base <span class="se">\
+</span></span></span><span class="line"><span class="cl"><span class="se"></span>  ghcr.io/madeindigio/remembrances-mcp:cpu
+</span></span><span class="line"><span class="cl">docker <span class="nb">exec</span> remembrances-mcp remembrances-mcp team init --name <span class="s2">&#34;Acme&#34;</span>
+</span></span></code></pre></div><p><code>docker exec</code> runs as the container&rsquo;s user, which is what the admin socket
+(<code>/data/admin.sock</code>) requires.</p>
+<p>To run a Docker image <strong>without</strong> authentication instead, which is only safe
+on a private machine, set <code>GOMEM_TEAM_MODE=false</code> and
+<code>GOMEM_INSECURE_NO_AUTH=true</code>.</p>
+<h3 id="bare-binary">Bare binary</h3>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">remembrances-mcp --team-mode <span class="se">\
+</span></span></span><span class="line"><span class="cl"><span class="se"></span>  --mcp-http --mcp-http-addr :3000 <span class="se">\
+</span></span></span><span class="line"><span class="cl"><span class="se"></span>  --http --http-addr :8080 <span class="se">\
+</span></span></span><span class="line"><span class="cl"><span class="se"></span>  --db-path surrealkv:///srv/remembrances/remembrances.db
+</span></span></code></pre></div><p>Then, as the same OS user, in another shell:</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">remembrances-mcp team init --name <span class="s2">&#34;Acme&#34;</span> --db-path surrealkv:///srv/remembrances/remembrances.db
+</span></span></code></pre></div><p>Put a TLS reverse proxy (Caddy, nginx, a load balancer) in front, routing
+<code>/mcp</code> to port 3000 and <code>/team/*</code> and <code>/health</code> to port 8080, as in the
+Caddyfile above. If the proxy runs on the same host, you can bind
+<code>127.0.0.1:3000</code> and <code>127.0.0.1:8080</code> so that nothing else reaches the ports.</p>
+<h2 id="bootstrap-team-init">Bootstrap: <code>team init</code></h2>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">remembrances-mcp team init --name <span class="s2">&#34;Acme&#34;</span>
+</span></span></code></pre></div><p>This creates the team and prints its first token, labelled <code>admin</code>, to
+<strong>stdout, once</strong>. Everything else goes to stderr, so the token can be captured:</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="nv">TOKEN</span><span class="o">=</span><span class="k">$(</span>remembrances-mcp team init --name <span class="s2">&#34;Acme&#34;</span><span class="k">)</span>
+</span></span></code></pre></div><p>For unattended setups, write it to a file. The file is created with mode 0600
+and an existing file is never overwritten:</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">remembrances-mcp team init --name <span class="s2">&#34;Acme&#34;</span> --token-file /run/secrets/rm-admin-token
+</span></span><span class="line"><span class="cl"><span class="c1"># or</span>
+</span></span><span class="line"><span class="cl"><span class="nv">REMEMBRANCES_TEAM_TOKEN_FILE</span><span class="o">=</span>/run/secrets/rm-admin-token remembrances-mcp team init --name <span class="s2">&#34;Acme&#34;</span>
+</span></span></code></pre></div><h2 id="tokens">Tokens</h2>
+<p>Issue one token per person or machine, so that you can revoke them one by one:</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">remembrances-mcp team token issue --label <span class="s2">&#34;alice laptop&#34;</span>
+</span></span><span class="line"><span class="cl">remembrances-mcp team token issue --label <span class="s2">&#34;ci runner&#34;</span> --expires 30d
+</span></span><span class="line"><span class="cl">remembrances-mcp team token issue --label <span class="s2">&#34;bob&#34;</span> --expires 2026-12-31T00:00:00Z --token-file ./bob.token
+</span></span><span class="line"><span class="cl">remembrances-mcp team token list            <span class="c1"># add --json for scripts</span>
+</span></span><span class="line"><span class="cl">remembrances-mcp team token revoke &lt;id&gt;
+</span></span></code></pre></div><p><code>--expires</code> takes a duration (<code>72h</code>, <code>30d</code>) or an RFC 3339 time; the default
+is never. <code>last_used_at</code> is updated at most once a minute per token.</p>
+<p><strong>Revocation</strong> takes effect on the next request (there is no token cache). It
+also revokes every invite that token created, the tokens redeemed from those
+invites, and in turn their invites, so a member about to leave cannot mint an
+invite and come back with a fresh token. People invited by a revoked member
+lose access with it; issue them new tokens. A lost token is revoked, not
+rotated.</p>
+<p>Managing tokens (issue, list, revoke) is CLI only; a team token cannot do it.</p>
+<h2 id="invites">Invites</h2>
+<p>An invite code lets a newcomer get a token without the operator handing one
+out. It has a use count (default 1) and an expiry (default 7 days).</p>
+<h3 id="operator-invites-cli">Operator invites (CLI)</h3>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">remembrances-mcp team invite create --max-uses <span class="m">5</span> --expires 14d
+</span></span><span class="line"><span class="cl">remembrances-mcp team invite create --expires never
+</span></span><span class="line"><span class="cl">remembrances-mcp team invite list
+</span></span><span class="line"><span class="cl">remembrances-mcp team invite revoke &lt;id&gt;
+</span></span></code></pre></div><p>Operator invites from the CLI are not capped.</p>
+<h3 id="member-invites-mcp-tools-and-http">Member invites (MCP tools and HTTP)</h3>
+<p>Any member can create invites with their own token, unless the operator set
+<code>team-invites: admin-cli</code>. Member invites expire after 7 days by default,
+at most 30 days ahead, and allow at most 1000 uses.</p>
+<p>MCP tools, registered only in team mode:</p>
+<table>
+  <thead>
+      <tr>
+          <th>Tool</th>
+          <th>Arguments</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td><code>team_create_invite</code></td>
+          <td><code>max_uses</code> (default 1), <code>expires_in_hours</code> (default 168)</td>
+      </tr>
+      <tr>
+          <td><code>team_list_invites</code></td>
+          <td>none; shows id, uses, creator, expiry, status (never the codes)</td>
+      </tr>
+      <tr>
+          <td><code>team_revoke_invite</code></td>
+          <td><code>id</code></td>
+      </tr>
+  </tbody>
+</table>
+<p>HTTP API, <code>POST /team/invites</code> (both fields optional):</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">curl -X POST https://memory.example.com/team/invites <span class="se">\
+</span></span></span><span class="line"><span class="cl"><span class="se"></span>  -H <span class="s2">&#34;Authorization: Bearer rmt_...&#34;</span> <span class="se">\
+</span></span></span><span class="line"><span class="cl"><span class="se"></span>  -d <span class="s1">&#39;{&#34;max_uses&#34;: 1, &#34;expires_at&#34;: &#34;2026-12-31T00:00:00Z&#34;}&#39;</span>
+</span></span></code></pre></div><p>With <code>team-invites: admin-cli</code> (<code>GOMEM_TEAM_INVITES=admin-cli</code>) the tools and
+<code>POST /team/invites</code> answer 403, and only the CLI can create, list or revoke
+invites.</p>
+<p>Revoking an invite stops further redemptions; tokens already redeemed from it
+stay valid and are revoked one by one.</p>
+<h3 id="redeeming-an-invite">Redeeming an invite</h3>
+<p>The newcomer trades the code for a token:</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">curl -X POST https://memory.example.com/team/redeem <span class="se">\
+</span></span></span><span class="line"><span class="cl"><span class="se"></span>  -d <span class="s1">&#39;{&#34;code&#34;: &#34;rmi_...&#34;, &#34;label&#34;: &#34;bob laptop&#34;}&#39;</span>
+</span></span><span class="line"><span class="cl"><span class="c1"># {&#34;token&#34;: &#34;rmt_...&#34;, &#34;token_id&#34;: &#34;...&#34;}</span>
+</span></span></code></pre></div><ul>
+<li><code>POST /team/redeem</code> is the only team mode route without authentication.</li>
+<li>The token is returned once, with <code>Cache-Control: no-store</code>.</li>
+<li>Every refused code gets the same <code>400 {&quot;error&quot;: &quot;invalid or unusable invite code&quot;}</code>,
+whether it does not exist, expired, was revoked or is used up.</li>
+<li>Redemption is one database transaction, so concurrent redemptions of the
+last use yield exactly one token.</li>
+<li>It is rate limited per client IP (per /64 for IPv6): <code>team-redeem-rate</code>
+attempts per minute (default 5), answering <code>429</code> with <code>Retry-After</code>.</li>
+</ul>
+<h2 id="connecting-mcp-clients">Connecting MCP clients</h2>
+<p>Members configure their MCP client with the server&rsquo;s <code>/mcp</code> URL and their
+token as a bearer token.</p>
+<p>Generic MCP JSON (Claude Code <code>.mcp.json</code>, and clients with the same format):</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">{</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;mcpServers&#34;</span><span class="p">:</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;remembrances&#34;</span><span class="p">:</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">      <span class="nt">&#34;type&#34;</span><span class="p">:</span> <span class="s2">&#34;http&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">      <span class="nt">&#34;url&#34;</span><span class="p">:</span> <span class="s2">&#34;https://memory.example.com/mcp&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">      <span class="nt">&#34;headers&#34;</span><span class="p">:</span> <span class="p">{</span> <span class="nt">&#34;Authorization&#34;</span><span class="p">:</span> <span class="s2">&#34;Bearer rmt_...&#34;</span> <span class="p">}</span>
+</span></span><span class="line"><span class="cl">    <span class="p">}</span>
+</span></span><span class="line"><span class="cl">  <span class="p">}</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span>
+</span></span></code></pre></div><p>Claude Code from the command line:</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">claude mcp add --transport http remembrances https://memory.example.com/mcp <span class="se">\
+</span></span></span><span class="line"><span class="cl"><span class="se"></span>  --header <span class="s2">&#34;Authorization: Bearer rmt_...&#34;</span>
+</span></span></code></pre></div><p>Keep the token out of shared, committed config files; it is a password to the
+whole team memory.</p>
+<h2 id="the-admin-socket-and-the-team-cli">The admin socket and the team CLI</h2>
+<p>The CLI finds the server the same way the server finds its datastore: from
+<code>--config</code>, the standard config location, <code>GOMEM_*</code> variables and the
+connection flags (<code>--db-path</code>, <code>--surrealdb-url</code>, &hellip;).</p>
+<ol>
+<li>It first talks to the running server over <code>admin.sock</code> in the datastore&rsquo;s
+directory. For <code>db-path: surrealkv:///data/remembrances.db</code> that is
+<code>/data/admin.sock</code>. Override it with <code>admin-socket</code> (<code>GOMEM_ADMIN_SOCKET</code>).</li>
+<li>When nothing answers, it opens the datastore itself. An embedded datastore
+admits one process at a time, so this offline path is for when the server
+is stopped. <code>--offline</code> skips the socket.</li>
+</ol>
+<p>The socket is mode 0600 (created under umask 0077). A connection whose peer
+uid is neither the server&rsquo;s nor root is closed unanswered. Run the CLI as the
+server&rsquo;s user (<code>docker exec</code> does that in the images).</p>
+<p>On <strong>Windows</strong> there is no admin socket: the CLI works offline only, with the
+server stopped.</p>
+<p>Full CLI reference:</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">remembrances-mcp team init [--name NAME] [--token-file FILE] [--adopt-legacy [--adopt-legacy-all-users]]
+</span></span><span class="line"><span class="cl">remembrances-mcp team token issue [--label LABEL] [--expires 30d|RFC3339] [--token-file FILE]
+</span></span><span class="line"><span class="cl">remembrances-mcp team token list [--json]
+</span></span><span class="line"><span class="cl">remembrances-mcp team token revoke ID
+</span></span><span class="line"><span class="cl">remembrances-mcp team invite create [--max-uses N] [--expires 7d|RFC3339|never] [--token-file FILE]
+</span></span><span class="line"><span class="cl">remembrances-mcp team invite list [--json]
+</span></span><span class="line"><span class="cl">remembrances-mcp team invite revoke ID
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">connection flags (every command):
+</span></span><span class="line"><span class="cl">  --config FILE  --db-path PATH  --admin-socket PATH  --surrealdb-url URL
+</span></span><span class="line"><span class="cl">  --surrealdb-user U  --surrealdb-pass P  --surrealdb-namespace NS  --surrealdb-database DB
+</span></span><span class="line"><span class="cl">  --embedding-dimension N  --offline
+</span></span></code></pre></div><h2 id="trusted-proxies-and-tls">Trusted proxies and TLS</h2>
+<p>The redeem rate limit uses the connection&rsquo;s peer address. <code>X-Forwarded-For</code> is
+a header any client can send, so by default it is ignored, and behind a
+reverse proxy every client then shares the proxy&rsquo;s bucket.</p>
+<p>To give each client its own bucket, list the proxy&rsquo;s <strong>own</strong> addresses in
+<code>trusted-proxies</code> (CIDRs or single addresses):</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="nv">GOMEM_TRUSTED_PROXIES</span><span class="o">=</span>172.30.42.10/32,fd00:42::10/128
+</span></span></code></pre></div><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">trusted-proxies</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&#34;172.30.42.10/32&#34;</span><span class="p">]</span><span class="w">
+</span></span></span></code></pre></div><ul>
+<li>Name only the proxy&rsquo;s addresses, <strong>never a whole Docker network</strong>: the
+network also holds its gateway, which every client arriving through
+docker-proxy appears as, and trusting it would put them all in one bucket.
+The compose file trusts Caddy&rsquo;s <code>/32</code> for that reason.</li>
+<li>The header is read only when the direct peer is a trusted proxy, and only
+right to left: the first address that is not itself a trusted proxy is the
+client.</li>
+<li>List only proxies you run, and make sure they overwrite or append to the
+header instead of passing a client&rsquo;s value through. Caddy&rsquo;s <code>reverse_proxy</code>
+does this by default; do not add <code>trusted_proxies</code> to the Caddyfile unless
+another proxy of yours sits in front of Caddy.</li>
+</ul>
+<h2 id="adopting-an-existing-memory">Adopting an existing memory</h2>
+<p>A datastore used before team mode keeps its rows in the legacy single-user
+org, which team members cannot see. <code>--adopt-legacy</code> copies the local user&rsquo;s
+legacy memory (its personal scope and the unassigned scope, what stdio mode
+reads) into the team scope:</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">remembrances-mcp team init --name <span class="s2">&#34;Acme&#34;</span> --adopt-legacy
+</span></span></code></pre></div><p>An HTTP deployment that told users apart by <code>user_id</code> also holds one personal
+scope per label. Those are left out by default, because every team member can
+read whatever is adopted; the CLI says how many rows it left out. To copy them
+as well:</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">remembrances-mcp team init --name <span class="s2">&#34;Acme&#34;</span> --adopt-legacy --adopt-legacy-all-users
+</span></span></code></pre></div><ul>
+<li>It prints how many rows of each table it will copy, then copies them.</li>
+<li>It <strong>copies, never moves</strong>: the originals stay, so stdio mode keeps seeing them.</li>
+<li>Copies get deterministic ids, so running it again copies only new rows.</li>
+<li>Facts, vectors, knowledge base documents, events and entities are adopted.
+Graph relationships and code indexes are not: re-index projects in team mode.</li>
+<li>Without <code>--adopt-legacy</code>, <code>team init</code> does not touch legacy data.</li>
+</ul>
+<h2 id="stdio-and-require-principal">stdio and <code>require-principal</code></h2>
+<p>When <code>--http</code> is the only network transport, the stdio MCP transport also
+runs, and stdio calls run as the local single-user principal in the legacy
+org, not as the team. stdio is reachable only by whoever started the process;
+it does not see the team memory and team members do not see it.</p>
+<p>Team mode does not turn on <code>--require-principal</code>. Every networked request
+already carries a principal; <code>--require-principal</code> would additionally refuse
+the stdio local principal. Turn it on separately if no local stdio use is
+wanted.</p>
+<p>Code tools called by team members (any token caller is a tenant) only work on
+directories inside <code>code-tools-roots</code>; with no roots configured they are
+disabled for members. In team mode the MCP server instructions do not list
+indexed code projects; members run <code>code_list_projects</code>.</p>
+<h2 id="unauthenticated-servers-are-refused">Unauthenticated servers are refused</h2>
+<p>Independently of team mode, serving without any authentication on a
+non-loopback address is now a <strong>startup error</strong>. Binding <code>:3000</code>, <code>3000</code>,
+<code>0.0.0.0:8080</code> or a public address with no auth provider fails with:</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">refusing to serve without authentication on a non-loopback address: --mcp-http-addr &#34;:3000&#34; listens on every interface or a public one;
+</span></span><span class="line"><span class="cl">enable --team-mode, bind a loopback address (for example 127.0.0.1:3000), or pass --insecure-no-auth to accept the risk
+</span></span></code></pre></div><p>Fixes, from best to worst: enable <code>--team-mode</code>, bind <code>127.0.0.1</code>, or pass
+<code>--insecure-no-auth</code> (<code>GOMEM_INSECURE_NO_AUTH=true</code>) on a private machine only.
+stdio mode is unaffected.</p>
+<h2 id="threat-model-and-limits">Threat model and limits</h2>
+<p><strong>A team token can</strong> do everything any MCP tool or HTTP route can do, on the
+whole team memory: read every row, write, update and delete any row, index
+code, and create and revoke invites (unless <code>team-invites: admin-cli</code>). Treat
+it like a password to the shared memory. There is no read-only or
+&ldquo;own rows only&rdquo; token.</p>
+<p><strong>A team token cannot</strong> reach rows outside the team scope (the legacy
+single-user org, or another org), manage tokens, or touch the admin socket.</p>
+<p><strong>Secrets</strong> never appear in the server log: logs carry token and invite ids
+only. The CLI prints a secret only to its own stdout or a 0600 file.</p>
+<p><strong>Transport security</strong> is your proxy&rsquo;s job: terminate TLS in front of the
+server.</p>
+<p>Limits:</p>
+<ul>
+<li>One team per datastore.</li>
+<li>No per-member permissions.</li>
+<li>Windows: no admin socket; the CLI works offline only.</li>
+<li><code>--adopt-legacy</code> does not adopt graph relationships or code indexes.</li>
+</ul>
+<h2 id="team-mode-vs-alchemai-mem">Team mode vs AlchemAI Mem</h2>
+<p>Team mode is the open-source, all-or-nothing option: <strong>everyone with a token
+sees and changes everything</strong>. If you need any of the following, that is the
+commercial <strong>AlchemAI Mem</strong> module, not team mode:</p>
+<ul>
+<li>roles, ACLs or per-user permissions;</li>
+<li>private and group scopes, grants, read-only or &ldquo;own rows only&rdquo; access;</li>
+<li>SSO / an external identity provider.</li>
+</ul>
+<p>The two cannot run together: team mode refuses to start when another auth
+provider such as AlchemAI Mem is loaded.</p>
+<h2 id="configuration-keys">Configuration keys</h2>
+<table>
+  <thead>
+      <tr>
+          <th>Key</th>
+          <th>Env</th>
+          <th>Default</th>
+          <th>Meaning</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td><code>team-mode</code></td>
+          <td><code>GOMEM_TEAM_MODE</code></td>
+          <td><code>false</code></td>
+          <td>Enable team mode (needs <code>mcp-http</code> or <code>http</code>)</td>
+      </tr>
+      <tr>
+          <td><code>insecure-no-auth</code></td>
+          <td><code>GOMEM_INSECURE_NO_AUTH</code></td>
+          <td><code>false</code></td>
+          <td>Allow serving without auth on a non-loopback address</td>
+      </tr>
+      <tr>
+          <td><code>admin-socket</code></td>
+          <td><code>GOMEM_ADMIN_SOCKET</code></td>
+          <td><code>admin.sock</code> next to the datastore</td>
+          <td>Admin socket path</td>
+      </tr>
+      <tr>
+          <td><code>team-invites</code></td>
+          <td><code>GOMEM_TEAM_INVITES</code></td>
+          <td><code>members</code></td>
+          <td>Who may create invites: <code>members</code> or <code>admin-cli</code></td>
+      </tr>
+      <tr>
+          <td><code>team-redeem-rate</code></td>
+          <td><code>GOMEM_TEAM_REDEEM_RATE</code></td>
+          <td><code>5</code></td>
+          <td>Redemptions per client IP per minute</td>
+      </tr>
+      <tr>
+          <td><code>trusted-proxies</code></td>
+          <td><code>GOMEM_TRUSTED_PROXIES</code></td>
+          <td>empty</td>
+          <td>Proxy addresses/CIDRs whose <code>X-Forwarded-For</code> is believed (comma separated in the env)</td>
+      </tr>
+  </tbody>
+</table>
+<p>Team mode tables are created by schema migration v15. See also
+<a href="/remembrances-mcp/en/docs/configuration/">Configuration</a> and <a href="/remembrances-mcp/en/docs/surrealdb/">SurrealDB 4</a>.</p>
+
+  <div class="section-index">
+    
+    
+    </div>
+<nav class="rm-pager" aria-label="Previous / Next">
+  <a class="rm-pager__link" href="/remembrances-mcp/en/docs/surrealdb/" rel="prev"><span>Previous</span><strong>SurrealDB 4</strong></a>
+    <a class="rm-pager__link rm-pager__link--next" href="/remembrances-mcp/en/docs/troubleshooting/" rel="next"><span>Next</span><strong>Troubleshooting</strong></a>
+    </nav>
+</div>
+
+          </main>
+        </div>
+      </div>
+      <footer class="rm-footer d-print-none">
+  <div class="rm-footer__inner">
+    <a class="rm-footer__brand" href="https://digio.es" rel="noopener"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 56" width="108" height="56" class="rm-digio" role="img" aria-label="Digio"><title>Digio</title>
+<path fill="currentColor" transform="translate(80.611 15.786) scale(1.00191 0.99997)" d="M27.3366 13.8072C27.3366 21.7435 21.3396 27.6143 13.6683 27.6143C5.99696 27.6143 0 21.6921 0 13.8072C0 5.92225 6.14218 0 13.6683 0C21.1944 0 27.3366 5.81941 27.3366 13.8072ZM5.46731 13.8072C5.46731 18.9066 9.06378 22.4206 13.6683 22.4206C18.2728 22.4206 21.8692 18.9066 21.8692 13.8072C21.8692 8.70768 18.2301 5.19376 13.6683 5.19376C9.10649 5.19376 5.46731 8.70768 5.46731 13.8072Z"/>
+<path fill="currentColor" transform="translate(40.165 15.786) scale(1.00191 0.99997)" d="M27.3366 13.8072C27.3366 21.7435 21.3396 27.6143 13.6683 27.6143C5.99696 27.6143 0 21.6921 0 13.8072C0 5.92225 6.14218 0 13.6683 0C21.1944 0 27.3366 5.81941 27.3366 13.8072ZM5.46731 13.8072C5.46731 18.9066 9.06378 22.4206 13.6683 22.4206C18.2728 22.4206 21.8692 18.9066 21.8692 13.8072C21.8692 8.70768 18.2301 5.19376 13.6683 5.19376C9.10649 5.19376 5.46731 8.70768 5.46731 13.8072Z"/>
+<path fill="currentColor" transform="translate(0.000 15.786) scale(1.00191 0.99997)" d="M27.3366 13.8072C27.3366 21.7435 21.3396 27.6143 13.6683 27.6143C5.99696 27.6143 0 21.6921 0 13.8072C0 5.92225 6.14218 0 13.6683 0C21.1944 0 27.3366 5.81941 27.3366 13.8072ZM5.46731 13.8072C5.46731 18.9066 9.06378 22.4206 13.6683 22.4206C18.2728 22.4206 21.8692 18.9066 21.8692 13.8072C21.8692 8.70768 18.2301 5.19376 13.6683 5.19376C9.10649 5.19376 5.46731 8.70768 5.46731 13.8072Z"/>
+<path fill="currentColor" transform="translate(71.690 16.363) scale(1.00102 0.99989)" d="M5.41605 0H0V26.4573H5.41605V0Z"/>
+<path fill="currentColor" transform="translate(31.493 16.363) scale(1.00302 0.99989)" d="M5.41605 0H0V26.4573H5.41605V0Z"/>
+<path fill="currentColor" transform="translate(62.122 16.363) scale(1.00102 0.99989)" d="M5.41605 0H0V34.2479H5.41605V0Z"/>
+<path fill="currentColor" transform="translate(43.708 50.607) scale(1.00211 1.00036)" d="M18.3753 0H0V5.39088H18.3753V0Z"/>
+<path fill="currentColor" transform="translate(21.913 0.000) scale(1.00102 0.99998)" d="M5.41605 0H0V42.8185H5.41605V0Z"/>
+</svg>
+<span>Made in Digio</span>
+    </a>
+    <nav class="rm-footer__links" aria-label="Footer">
+      <a href="/remembrances-mcp/en/docs/">Docs</a>
+      <a href="https://github.com/madeindigio/remembrances-mcp" rel="noopener">GitHub</a>
+      <a href="https://github.com/madeindigio/remembrances-mcp/releases" rel="noopener">Releases</a>
+      <a href="https://github.com/madeindigio/remembrances-mcp/blob/main/LICENSE.txt" rel="noopener">License</a>
+      <a href="https://digio.es/privacidad" rel="noopener">Privacy</a>
+    </nav>
+  </div>
+</footer>
+
+    </div>
+    <script src="/remembrances-mcp/js/main.min.d276dabb71aa4f31fbb7db73dc85ce6a5f5a12ef3b165a1440b0fb2541a30584.js" integrity="sha256-0nbau3GqTzH7t9tz3IXOal9aEu87FloUQLD7JUGjBYQ=" crossorigin="anonymous"></script>
+<script defer src="/remembrances-mcp/js/click-to-copy.min.73478a7d4807698aed7e355eb23f9890ca18fea3158604c8471746d046702bad.js" integrity="sha256-c0eKfUgHaYrtfjVesj&#43;YkMoY/qMVhgTIRxdG0EZwK60=" crossorigin="anonymous"></script>
+<script src='/remembrances-mcp/js/tabpane-persist.js'></script>
+
+  </body>
+</html>

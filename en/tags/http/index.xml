@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>Http on Remembrances</title>
+    <link>https://madeindigio.github.io/remembrances-mcp/en/tags/http/</link>
+    <description>Recent content in Http on Remembrances</description>
+    <generator>Hugo</generator>
+    <language>en</language>
+    <lastBuildDate>Sat, 20 Dec 2025 00:00:00 +0000</lastBuildDate>
+    <atom:link href="https://madeindigio.github.io/remembrances-mcp/en/tags/http/index.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>Release 1.17.1</title>
+      <link>https://madeindigio.github.io/remembrances-mcp/en/blog/2025/release-1.17.1/</link>
+      <pubDate>Sat, 20 Dec 2025 00:00:00 +0000</pubDate>
+      <guid>https://madeindigio.github.io/remembrances-mcp/en/blog/2025/release-1.17.1/</guid>
+      <description>&lt;p&gt;Version &lt;strong&gt;1.17.1&lt;/strong&gt; of Remembrances-MCP is now available! This update introduces a major new feature for HTTP communication and several improvements to the installation process.&lt;/p&gt;&#xA;&lt;h2 id=&#34;whats-new&#34;&gt;What&amp;rsquo;s New&lt;/h2&gt;&#xA;&lt;h3 id=&#34;streamable-http-mode-support&#34;&gt;Streamable HTTP Mode Support&lt;/h3&gt;&#xA;&lt;p&gt;The star feature of this release is &lt;strong&gt;streamable HTTP mode&lt;/strong&gt;, which allows real-time streaming communication over HTTP protocol. This enables:&lt;/p&gt;&#xA;&lt;ul&gt;&#xA;&lt;li&gt;&lt;strong&gt;Real-time responses:&lt;/strong&gt; Get progressive results as they&amp;rsquo;re generated instead of waiting for complete responses&lt;/li&gt;&#xA;&lt;li&gt;&lt;strong&gt;Better integration:&lt;/strong&gt; Easier integration with web applications and HTTP-based clients&lt;/li&gt;&#xA;&lt;li&gt;&lt;strong&gt;Improved user experience:&lt;/strong&gt; See results streaming in, perfect for long-running operations&lt;/li&gt;&#xA;&lt;/ul&gt;&#xA;&lt;p&gt;To use streamable HTTP mode, simply configure the appropriate port in your settings. The system will automatically handle streaming without the &amp;lsquo;:&amp;rsquo; character prefix issue that existed in early implementations.&lt;/p&gt;</description>
+    </item>
+  </channel>
+</rss>
