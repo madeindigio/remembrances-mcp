@@ -16,20 +16,30 @@ defaultContentLanguageInSubdir = true
       time_format_default = "2006-01-02"
       time_format_blog = "2006-01-02"
     [[languages.en.menu.main]]
-      name = "About"
+      name = "Docs"
       weight = 10
-      identifier = "about"
-      url = "about/"
-    [[languages.en.menu.main]]
-      name = "Documentation"
-      weight = 20
       identifier = "docs"
       url = "docs/"
     [[languages.en.menu.main]]
-      name = "Blog"
+      name = "Tools"
+      weight = 20
+      identifier = "tools"
+      url = "docs/tools-memory/"
+    [[languages.en.menu.main]]
+      name = "Team mode"
       weight = 30
+      identifier = "team"
+      url = "docs/team-mode/"
+    [[languages.en.menu.main]]
+      name = "Blog"
+      weight = 40
       identifier = "blog"
       url = "blog/"
+    [[languages.en.menu.main]]
+      name = "About"
+      weight = 50
+      identifier = "about"
+      url = "about/"
 
   [languages.es]
     languageName = 'Español'
@@ -41,20 +51,30 @@ defaultContentLanguageInSubdir = true
       time_format_default = "02/01/2006"
       time_format_blog = "02/01/2006"
     [[languages.es.menu.main]]
-      name = "Acerca de"
+      name = "Docs"
       weight = 10
-      identifier = "about"
-      url = "about/"
-    [[languages.es.menu.main]]
-      name = "Documentación"
-      weight = 20
       identifier = "docs"
       url = "docs/"
     [[languages.es.menu.main]]
-      name = "Blog"
+      name = "Herramientas"
+      weight = 20
+      identifier = "tools"
+      url = "docs/tools-memory/"
+    [[languages.es.menu.main]]
+      name = "Modo equipo"
       weight = 30
+      identifier = "team"
+      url = "docs/team-mode/"
+    [[languages.es.menu.main]]
+      name = "Blog"
+      weight = 40
       identifier = "blog"
       url = "blog/"
+    [[languages.es.menu.main]]
+      name = "Acerca de"
+      weight = 50
+      identifier = "about"
+      url = "about/"
 
 [module]
   [module.hugoVersion]
@@ -81,6 +101,9 @@ defaultContentLanguageInSubdir = true
     target = "assets/vendor/Font-Awesome"
 
 [markup]
+  [markup.highlight]
+    # Chroma emits CSS classes; the palette lives in assets/scss/_styles_project.scss
+    noClasses = false
   [markup.goldmark]
     [markup.goldmark.renderer]
       unsafe = true
@@ -90,6 +113,10 @@ defaultContentLanguageInSubdir = true
   version_menu = "Releases"
   archived_version = false
   repository_url = "https://github.com/madeindigio/remembrances-mcp"
+  # Default og:image / twitter:image for every page (1200x630)
+  images = ["images/og-card.png"]
+  # Docsy offline search (lunr), shown in the navbar outside the home page
+  offlineSearch = true
 
   [params.ui]
     breadcrumb_disable = false
@@ -99,8 +126,7 @@ defaultContentLanguageInSubdir = true
 
   # Language configuration
   [params.ui.readingtime]
-    enable = false
-
-  # Enable language selector in navbar
-  [params.ui.showLightDarkModeMenu]
     enable = true
+
+  # The site uses one dark palette (Digio design system), so the Docsy
+  # light/dark menu is disabled (params.ui.showLightDarkModeMenu unset).

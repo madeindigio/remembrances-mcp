@@ -1,0 +1,41 @@
+# Project strings for the redesigned layout (merged with Docsy's i18n).
+[rm_skip]
+other = "Saltar al contenido"
+[rm_nav_main]
+other = "Principal"
+[rm_nav_home]
+other = "Inicio"
+[rm_nav_language]
+other = "Idioma"
+[rm_install]
+other = "Instalar"
+[rm_copy]
+other = "Copiar"
+[rm_copied]
+other = "Copiado"
+[rm_copy_command]
+other = "Copiar comando"
+[rm_docs_nav]
+other = "Documentación"
+[rm_docs_menu]
+other = "Menú de la documentación"
+[rm_more]
+other = "Más"
+[rm_prev]
+other = "Anterior"
+[rm_next]
+other = "Siguiente"
+[rm_footer_made]
+other = "Made in Digio"
+[rm_footer_docs]
+other = "Docs"
+[rm_footer_releases]
+other = "Versiones"
+[rm_footer_license]
+other = "Licencia"
+[rm_footer_privacy]
+other = "Privacidad"
+[rm_footer_nav]
+other = "Pie de página"
+[rm_read_guide]
+other = "Leer la guía de actualización."

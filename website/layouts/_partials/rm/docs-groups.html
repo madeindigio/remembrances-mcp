@@ -1,0 +1,34 @@
+{{- /*
+  Returns the docs sidebar groups for the current language:
+  a slice of dicts {title, pages}, where pages are Page objects, following
+  data/docs_nav.yaml. Docs pages missing from the data file are appended in a
+  final "More" group (by weight), so nothing is ever left out.
+  Context: any page of the site.
+*/ -}}
+{{ $lang := .Site.Language.Lang -}}
+{{ $docs := .Site.GetPage "/docs" -}}
+{{ $groups := slice -}}
+{{ $seen := slice -}}
+{{ with $docs -}}
+  {{ range site.Data.docs_nav.groups -}}
+    {{ $pages := slice -}}
+    {{ range .pages -}}
+      {{ with $docs.GetPage . -}}
+        {{ $pages = $pages | append . -}}
+        {{ $seen = $seen | append .RelPermalink -}}
+      {{ end -}}
+    {{ end -}}
+    {{ if $pages -}}
+      {{ $title := index .title $lang | default (index .title "en") -}}
+      {{ $groups = $groups | append (dict "title" $title "pages" $pages) -}}
+    {{ end -}}
+  {{ end -}}
+  {{ $rest := slice -}}
+  {{ range $docs.Pages.ByWeight -}}
+    {{ if not (in $seen .RelPermalink) }}{{ $rest = $rest | append . }}{{ end -}}
+  {{ end -}}
+  {{ if $rest -}}
+    {{ $groups = $groups | append (dict "title" (T "rm_more") "pages" $rest) -}}
+  {{ end -}}
+{{ end -}}
+{{ return $groups -}}

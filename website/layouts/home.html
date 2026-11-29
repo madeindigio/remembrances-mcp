@@ -1,0 +1,160 @@
+{{- /*
+  Home page of the Remembrances redesign. The copy lives in the front matter
+  of content/<lang>/_index.md; this template only lays it out.
+  Behaviour (tabs, copy buttons, scroll reveal) is in assets/js/rm-home.js and
+  degrades to a static page without JavaScript.
+*/ -}}
+{{ define "main" -}}
+{{ $p := .Params -}}
+{{ $docs := "docs/" | relLangURL -}}
+{{ $repo := .Site.Params.repository_url -}}
+{{ $arrow := `<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="18" height="18" class="rm-icon"><line x1="4" y1="12" x2="19" y2="12" stroke="currentColor" stroke-width="2"></line><line x1="13" y1="6" x2="19" y2="12" stroke="currentColor" stroke-width="2"></line><line x1="13" y1="18" x2="19" y2="12" stroke="currentColor" stroke-width="2"></line></svg>` -}}
+{{ $copyIcon := `<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="18" height="18" class="rm-icon"><rect x="8" y="8" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"></rect><polyline points="4,16 4,4 16,4" fill="none" stroke="currentColor" stroke-width="2"></polyline></svg>` -}}
+
+<div class="rm rm-home" id="content">
+
+{{ with $p.hero -}}
+<section id="top" class="rm-hero">
+  <div class="rm-hero__copy">
+    <span class="rm-badge"><span class="rm-badge__dot" aria-hidden="true"></span>{{ .badge }}</span>
+    <h1 class="rm-hero__title">{{ delimit .title "<br>" | safeHTML }}</h1>
+    <p class="rm-hero__lead">{{ .lead }}</p>
+    <div class="rm-actions">
+      <a class="rm-btn rm-btn--primary" href="#install">{{ .install }} {{ $arrow | safeHTML }}</a>
+      <a class="rm-btn" href="{{ $repo }}" rel="noopener"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="18" height="18" class="rm-icon"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"></circle><rect x="11" y="7" width="2" height="10" fill="currentColor"></rect></svg> {{ .github }}</a>
+    </div>
+    <p class="rm-hero__meta">{{ .meta }}</p>
+  </div>
+  <div class="rm-hero__art">{{ partial "rm/hero-field.html" .image_alt }}</div>
+</section>
+{{- end }}
+
+{{ with $p.layers -}}
+<section id="layers" class="rm-section rm-reveal" data-rm-tabs>
+  {{ partial "rm/section-head.html" . }}
+  <div class="rm-layers">
+    <div class="rm-tabs" role="group" aria-label="{{ .group_label }}">
+      {{ range $i, $l := .items -}}
+      <button type="button" class="rm-tab{{ if eq $i 0 }} on{{ end }}" data-rm-tab="{{ $i }}" aria-controls="layer-{{ $l.id }}" aria-pressed="{{ if eq $i 0 }}true{{ else }}false{{ end }}">
+        {{- partial "rm/layer-icon.html" $l.id -}}<span>{{ $l.name }}</span>
+      </button>
+      {{ end -}}
+    </div>
+    <div class="rm-panels">
+      {{ range $i, $l := .items -}}
+      <div class="rm-panel" id="layer-{{ $l.id }}" data-rm-panel="{{ $i }}">
+        <div class="rm-panel__kicker">
+          <span class="rm-eyebrow">{{ $l.kicker }}</span>
+          {{ with $l.badge }}<span class="rm-chip rm-chip--violet">{{ . }}</span>{{ end }}
+        </div>
+        <h3 class="rm-panel__title">{{ $l.title }}</h3>
+        <p class="rm-panel__text">{{ $l.text }}</p>
+        <div class="rm-codebox"><pre class="rm-code rm-code--green">{{ $l.code }}</pre></div>
+        <p class="rm-panel__tools">{{ $l.tools }}</p>
+      </div>
+      {{ end -}}
+    </div>
+  </div>
+</section>
+{{- end }}
+
+{{ with $p.how -}}
+<section class="rm-section rm-reveal">
+  {{ partial "rm/section-head.html" . }}
+  <img class="rm-how__img" src="{{ "images/how-it-works.svg" | relURL }}" alt="{{ .image_alt }}" width="1120" height="300" loading="lazy" decoding="async">
+  <div class="rm-steps">
+    {{ range $i, $s := .steps -}}
+    <div class="rm-step">
+      <span class="rm-step__num">{{ printf "%02d" (add $i 1) }}</span>
+      <h3>{{ $s.title }}</h3>
+      <p>{{ $s.text }}</p>
+    </div>
+    {{ end -}}
+  </div>
+</section>
+{{- end }}
+
+{{ with $p.tagline -}}
+<section class="rm-section rm-tagline rm-reveal" aria-label="{{ .label }}" data-rm-words>
+  <p class="rm-tagline__text">
+    {{- range $i, $w := split .text " " -}}
+      <span class="rm-w" style="transition-delay: {{ mul $i 70 }}ms">{{ $w }} </span>
+    {{- end -}}
+  </p>
+</section>
+{{- end }}
+
+{{ with $p.features -}}
+<section id="team" class="rm-section rm-reveal">
+  {{ partial "rm/section-head.html" . }}
+  <div class="rm-features">
+    {{ range $i, $f := .items -}}
+    <article class="rm-feature">
+      <span class="rm-feature__num" aria-hidden="true">{{ printf "%02d." (add $i 1) }}</span>
+      <h3>{{ $f.title }}</h3>
+      <p>{{ $f.text }}</p>
+    </article>
+    {{ end -}}
+  </div>
+</section>
+{{- end }}
+
+{{ with $p.install -}}
+<section id="install" class="rm-install rm-reveal" data-rm-tabs>
+  <div class="rm-install__inner">
+    <div class="rm-install__head">
+      <span class="rm-eyebrow">{{ .eyebrow }}</span>
+      <h2>{{ delimit .title "<br>" | safeHTML }}</h2>
+      <p>{{ .text }}</p>
+    </div>
+    <div class="rm-install__box">
+      <div class="rm-pills" role="group" aria-label="{{ .group_label }}">
+        {{ range $i, $m := .methods -}}
+        <button type="button" class="rm-pill{{ if eq $i 0 }} on{{ end }}" data-rm-tab="{{ $i }}" aria-controls="install-{{ $i }}" aria-pressed="{{ if eq $i 0 }}true{{ else }}false{{ end }}">{{ $m.label }}</button>
+        {{ end -}}
+      </div>
+      {{ range $i, $m := .methods -}}
+      <div class="rm-panel" id="install-{{ $i }}" data-rm-panel="{{ $i }}">
+        <span class="rm-panel__label">{{ $m.label }}</span>
+        <div class="rm-cmd">
+          <span class="rm-cmd__prompt" aria-hidden="true">$</span>
+          <pre class="rm-code">{{ $m.cmd }}</pre>
+          <button type="button" class="rm-btn rm-btn--copy" data-rm-copy aria-label="{{ T "rm_copy_command" }}" data-label-copied="{{ T "rm_copied" }}">{{ $copyIcon | safeHTML }}<span>{{ T "rm_copy" }}</span></button>
+        </div>
+        <p class="rm-cmd__note">{{ $m.note }}</p>
+      </div>
+      {{ end -}}
+    </div>
+  </div>
+</section>
+{{- end }}
+
+{{ with $p.faq -}}
+<section id="faq" class="rm-section rm-faq rm-reveal">
+  <div class="rm-faq__head">{{ partial "rm/section-head.html" . }}</div>
+  <div class="rm-faq__list">
+    {{ range .items -}}
+    <details class="rm-faq__item">
+      <summary>{{ .q }}</summary>
+      <p>{{ .a }}{{ with .link }} <a href="{{ . | relLangURL }}">{{ T "rm_read_guide" }}</a>{{ end }}</p>
+    </details>
+    {{ end -}}
+  </div>
+</section>
+{{- end }}
+
+{{ with $p.cta -}}
+<section class="rm-cta">
+  <h2>{{ delimit .title "<br>" | safeHTML }}</h2>
+  <div class="rm-actions">
+    <a class="rm-btn rm-btn--primary" href="#install">{{ .install }} {{ $arrow | safeHTML }}</a>
+    <a class="rm-btn" href="{{ $docs }}">{{ .docs }}</a>
+  </div>
+</section>
+{{- end }}
+
+</div>
+{{ $js := resources.Get "js/rm-home.js" -}}
+{{ if hugo.IsProduction }}{{ $js = $js | minify | fingerprint }}{{ end -}}
+<script src="{{ $js.RelPermalink }}" {{- with $js.Data.Integrity }} integrity="{{ . }}" crossorigin="anonymous"{{ end }} defer></script>
+{{ end -}}

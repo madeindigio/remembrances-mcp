@@ -1,0 +1,17 @@
+{{- /* Site footer of the Remembrances redesign (replaces Docsy's footer). */ -}}
+{{ $repo := .Site.Params.repository_url -}}
+<footer class="rm-footer d-print-none">
+  <div class="rm-footer__inner">
+    <a class="rm-footer__brand" href="https://digio.es" rel="noopener">
+      {{- partial "rm/digio-logo.html" . -}}
+      <span>{{ T "rm_footer_made" }}</span>
+    </a>
+    <nav class="rm-footer__links" aria-label="{{ T "rm_footer_nav" }}">
+      <a href="{{ "docs/" | relLangURL }}">{{ T "rm_footer_docs" }}</a>
+      <a href="{{ $repo }}" rel="noopener">GitHub</a>
+      <a href="{{ $repo }}/releases" rel="noopener">{{ T "rm_footer_releases" }}</a>
+      <a href="{{ $repo }}/blob/main/LICENSE.txt" rel="noopener">{{ T "rm_footer_license" }}</a>
+      <a href="https://digio.es/privacidad" rel="noopener">{{ T "rm_footer_privacy" }}</a>
+    </nav>
+  </div>
+</footer>

@@ -1,0 +1,17 @@
+# Grouping of the docs sidebar (layouts/_partials/sidebar.html).
+# Each entry is a docs section path relative to content/<lang>/docs/.
+# Docs pages not listed here still appear, under the "More" group, so a new
+# page is never hidden. The order here is also the Previous/Next order.
+groups:
+  - title: { en: "Getting started", es: "Primeros pasos" }
+    pages: [getting-started, ai-clients-setup, how-to-use, examples]
+  - title: { en: "Memory tools", es: "Herramientas de memoria" }
+    pages: [tools-memory, tools-events, events]
+  - title: { en: "Knowledge base", es: "Base de conocimiento" }
+    pages: [tools-kb]
+  - title: { en: "Code", es: "Código" }
+    pages: [tools-code, code-indexing]
+  - title: { en: "Operate", es: "Operación" }
+    pages: [configuration, gguf-models, surrealdb, team-mode, troubleshooting]
+  - title: { en: "Project", es: "Proyecto" }
+    pages: [roadmap]

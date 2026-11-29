@@ -1,0 +1,23 @@
+{{- /* Previous / Next cards for docs pages, in sidebar order (data/docs_nav.yaml). */ -}}
+{{ $order := slice -}}
+{{ with .Site.GetPage "/docs" }}{{ $order = $order | append . }}{{ end -}}
+{{ range partial "rm/docs-groups.html" . }}{{ $order = $order | append .pages }}{{ end -}}
+{{ $here := .RelPermalink -}}
+{{ $idx := -1 -}}
+{{ range $i, $pg := $order }}{{ if eq $pg.RelPermalink $here }}{{ $idx = $i }}{{ end }}{{ end -}}
+{{ if ge $idx 0 -}}
+<nav class="rm-pager" aria-label="{{ T "rm_prev" }} / {{ T "rm_next" }}">
+  {{ if gt $idx 0 -}}
+    {{ with index $order (sub $idx 1) -}}
+    <a class="rm-pager__link" href="{{ .RelPermalink }}" rel="prev"><span>{{ T "rm_prev" }}</span><strong>{{ .LinkTitle }}</strong></a>
+    {{ end -}}
+  {{ else -}}
+    <span></span>
+  {{ end -}}
+  {{ if lt (add $idx 1) (len $order) -}}
+    {{ with index $order (add $idx 1) -}}
+    <a class="rm-pager__link rm-pager__link--next" href="{{ .RelPermalink }}" rel="next"><span>{{ T "rm_next" }}</span><strong>{{ .LinkTitle }}</strong></a>
+    {{ end -}}
+  {{ end -}}
+</nav>
+{{ end -}}

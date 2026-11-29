@@ -1,0 +1,5 @@
+{{- /* Section heading: thin rule, eyebrow, display title (list of lines). */ -}}
+<div class="rm-head">
+  <span class="rm-eyebrow">{{ .eyebrow }}</span>
+  <h2>{{ delimit .title "<br>" | safeHTML }}</h2>
+</div>

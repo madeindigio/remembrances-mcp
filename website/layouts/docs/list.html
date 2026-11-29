@@ -1,0 +1,4 @@
+{{- /* Docs page (all docs are sections): Docsy's content block plus meta chips and the Previous/Next pager. */ -}}
+{{ define "main" -}}
+{{ partial "rm/docs-content.html" (dict "page" . "sectionIndex" true) -}}
+{{ end -}}

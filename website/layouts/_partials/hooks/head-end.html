@@ -1,0 +1,7 @@
+{{- /* Remembrances redesign: dark-only palette, self-hosted fonts, SVG favicon. */ -}}
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#191e25">
+<link rel="icon" type="image/svg+xml" href="{{ "favicons/favicon.svg" | relURL }}">
+<link rel="preload" href="{{ "fonts/gt-ultra-median-regular.woff2" | relURL }}" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{{ "fonts/manrope-variable-latin.woff2" | relURL }}" as="font" type="font/woff2" crossorigin>
+<script>document.documentElement.classList.add('rm-js');</script>

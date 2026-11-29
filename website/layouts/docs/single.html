@@ -1,0 +1,4 @@
+{{- /* Docs leaf page: same content block as docs/list.html, without the section index. */ -}}
+{{ define "main" -}}
+{{ partial "rm/docs-content.html" (dict "page" . "sectionIndex" false) -}}
+{{ end -}}

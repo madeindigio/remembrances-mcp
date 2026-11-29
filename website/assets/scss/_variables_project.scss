@@ -1,0 +1,94 @@
+// Remembrances: Bootstrap / Docsy variables for the Digio design system.
+// One dark palette for the whole site: binary black ground, soft off-white
+// text, softcore green accent, transformation violet for paths and badges.
+// Thin rules, square corners, no gradients, no shadows.
+
+$rm-black: #191e25;
+$rm-ink: #e6e2dd;
+$rm-green: #bcffe9;
+$rm-violet: #583cff;
+$rm-muted: #adabaa;
+$rm-deep: #0f1318; // code and inset panels
+$rm-rule: rgba(230, 226, 221, 0.25);
+$rm-rule-strong: rgba(230, 226, 221, 0.35);
+
+$rm-font-display: "GT Ultra Median", "Manrope", system-ui, sans-serif;
+$rm-font-body: "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
+$rm-font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+$rm-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+// Bootstrap options
+$enable-gradients: false;
+$enable-shadows: false;
+$enable-rounded: false;
+$enable-dark-mode: false;
+
+// Theme colours
+$primary: $rm-green;
+$secondary: $rm-muted;
+$success: $rm-green;
+$info: $rm-violet;
+$warning: #ffd27a;
+$danger: #ff8a7a;
+$light: $rm-ink;
+$dark: $rm-black;
+
+// Body, text and borders (Bootstrap "light" mode carries the dark palette)
+$body-bg: $rm-black;
+$body-color: $rm-ink;
+$body-secondary-color: $rm-muted;
+$body-secondary-bg: #20262f;
+$body-tertiary-color: rgba(230, 226, 221, 0.5);
+$body-tertiary-bg: $rm-deep;
+$body-emphasis-color: #ffffff;
+$border-color: $rm-rule;
+$headings-color: $rm-ink;
+$link-color: $rm-ink;
+$link-hover-color: $rm-green;
+$link-decoration: underline;
+$code-color: $rm-green;
+$text-muted: $rm-muted;
+
+// Typography
+$font-family-sans-serif: $rm-font-body;
+$font-family-monospace: $rm-font-mono;
+$td-font-family-monospace: $rm-font-mono;
+$headings-font-family: $rm-font-display;
+$headings-font-weight: 400;
+$font-weight-bold: 700;
+$line-height-base: 1.5;
+
+// Components
+$table-color: $rm-ink;
+$table-bg: transparent;
+$table-striped-bg: rgba(230, 226, 221, 0.04);
+$table-border-color: $rm-rule;
+$dropdown-bg: $rm-black;
+$dropdown-color: $rm-ink;
+$dropdown-link-color: $rm-ink;
+$dropdown-link-hover-color: $rm-black;
+$dropdown-link-hover-bg: $rm-green;
+$dropdown-border-color: $rm-rule;
+$popover-bg: $rm-black;
+$popover-border-color: $rm-rule;
+$popover-body-color: $rm-ink;
+$popover-header-bg: $rm-deep;
+$popover-max-width: 420px;
+$input-bg: transparent;
+$input-color: $rm-ink;
+$input-border-color: $rm-rule;
+$input-placeholder-color: $rm-muted;
+$input-focus-bg: transparent;
+$input-focus-color: $rm-ink;
+$input-focus-border-color: $rm-green;
+$input-focus-box-shadow: none;
+$btn-focus-box-shadow: none;
+$card-bg: transparent;
+$card-border-color: $rm-rule;
+$breadcrumb-divider-color: $rm-muted;
+$breadcrumb-active-color: $rm-ink;
+
+// Docsy
+$td-enable-google-fonts: false;
+$td-box-colors: $rm-black, $rm-deep, $rm-black, $rm-deep, $rm-black, $rm-deep,
+  $rm-black, $rm-deep, $rm-black, $rm-deep, $rm-black, $rm-deep, $rm-black;

@@ -1,0 +1,64 @@
+{{- /*
+  Floating navbar of the Remembrances redesign (replaces Docsy's navbar).
+  Brand, main menu, language switcher, then the docs search (offline search)
+  or, on the home page, the Install call to action.
+*/ -}}
+{{ $p := . -}}
+{{ $here := .RelPermalink -}}
+{{ $home := .Site.Home.RelPermalink -}}
+
+{{- /* Active menu entry: the longest menu URL that prefixes this page's URL. */ -}}
+{{ $best := "" -}}
+{{ range .Site.Menus.main -}}
+  {{ $href := .URL | relLangURL }}{{ with .Page }}{{ $href = .RelPermalink }}{{ end -}}
+  {{ if and (strings.HasPrefix $here $href) (gt (len $href) (len $best)) -}}
+    {{ $best = $href -}}
+  {{ end -}}
+{{ end -}}
+
+<a class="rm-skip" href="#content">{{ T "rm_skip" }}</a>
+<nav class="rm-nav" aria-label="{{ T "rm_nav_main" }}">
+  <div class="rm-navbar">
+    <a class="rm-brand" href="{{ $home }}">
+      {{- partial "rm/mark.html" . -}}
+      <span class="rm-brand__name">{{ lower .Site.Title }}</span>
+    </a>
+    <div class="rm-navlinks">
+      <a href="{{ $home }}" {{- if .IsHome }} class="cur" aria-current="page"{{ end }}>{{ T "rm_nav_home" }}</a>
+      {{ range .Site.Menus.main -}}
+        {{ $href := .URL | relLangURL }}{{ with .Page }}{{ $href = .RelPermalink }}{{ end -}}
+        {{ $active := and (not $p.IsHome) (eq $href $best) -}}
+        <a href="{{ $href }}" {{- if $active }} class="cur"{{ if eq $href $here }} aria-current="page"{{ end }}{{ end }}>{{ .Name }}</a>
+      {{ end -}}
+    </div>
+    {{ if gt (len .Site.Languages) 1 -}}
+    <div class="rm-lang" role="group" aria-label="{{ T "rm_nav_language" }}">
+      {{ $i := 0 -}}
+      {{ range .Site.Languages -}}
+        {{ $lang := .Lang -}}
+        {{ if gt $i 0 }}<span aria-hidden="true">·</span>{{ end -}}
+        {{ if eq $lang $p.Site.Language.Lang -}}
+          <span class="rm-lang__cur" lang="{{ $lang }}" title="{{ .LanguageName }}">{{ upper $lang }}</span>
+        {{- else -}}
+          {{ $target := "" -}}
+          {{ range $p.Translations -}}
+            {{ if eq .Language.Lang $lang }}{{ $target = .RelPermalink }}{{ end -}}
+          {{ end -}}
+          {{ if not $target -}}
+            {{ range $p.Site.Home.AllTranslations -}}
+              {{ if eq .Language.Lang $lang }}{{ $target = .RelPermalink }}{{ end -}}
+            {{ end -}}
+          {{ end -}}
+          <a href="{{ $target }}" hreflang="{{ $lang }}" lang="{{ $lang }}" title="{{ .LanguageName }}">{{ upper $lang }}</a>
+        {{- end }}
+        {{ $i = add $i 1 -}}
+      {{ end -}}
+    </div>
+    {{ end -}}
+    {{ if .IsHome -}}
+      <a class="rm-btn rm-btn--primary rm-btn--sm" href="#install">{{ T "rm_install" }}</a>
+    {{- else if .Site.Params.offlineSearch -}}
+      <div class="rm-search">{{ partial "search-input.html" . }}</div>
+    {{- end }}
+  </div>
+</nav>

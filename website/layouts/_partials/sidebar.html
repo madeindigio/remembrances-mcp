@@ -1,0 +1,39 @@
+{{- /*
+  Sidebar of the Remembrances redesign (replaces Docsy's sidebar tree).
+  Docs: grouped list from data/docs_nav.yaml. Other sections (blog): the
+  section page and its pages, newest first. On small screens the list
+  collapses behind a toggle (Bootstrap collapse, already loaded by Docsy).
+*/ -}}
+{{ $p := . -}}
+{{ $here := .RelPermalink -}}
+{{ $section := .FirstSection -}}
+<div class="rm-side">
+  <button class="rm-side__toggle d-md-none" type="button" data-bs-toggle="collapse" data-bs-target="#rm-side-nav" aria-controls="rm-side-nav" aria-expanded="false">
+    {{- T "rm_docs_menu" -}}
+  </button>
+  <nav class="rm-side__nav collapse d-md-block" id="rm-side-nav" aria-label="{{ T "rm_docs_nav" }}">
+    {{ if eq .Section "docs" -}}
+      {{ with .Site.GetPage "/docs" -}}
+      <div class="rm-side__group">
+        <a class="rm-side__link{{ if eq .RelPermalink $here }} cur{{ end }}" href="{{ .RelPermalink }}" {{- if eq .RelPermalink $here }} aria-current="page"{{ end }}>{{ .LinkTitle }}</a>
+      </div>
+      {{ end -}}
+      {{ range partial "rm/docs-groups.html" . -}}
+      <div class="rm-side__group">
+        <span class="rm-side__title">{{ .title }}</span>
+        {{ range .pages -}}
+          {{ $cur := or (eq .RelPermalink $here) ($p.IsDescendant .) -}}
+          <a class="rm-side__link{{ if $cur }} cur{{ end }}" href="{{ .RelPermalink }}" {{- if eq .RelPermalink $here }} aria-current="page"{{ end }}>{{ .LinkTitle }}</a>
+        {{ end -}}
+      </div>
+      {{ end -}}
+    {{ else -}}{{ with $section -}}
+      <div class="rm-side__group">
+        <a class="rm-side__link{{ if eq .RelPermalink $here }} cur{{ end }}" href="{{ .RelPermalink }}" {{- if eq .RelPermalink $here }} aria-current="page"{{ end }}>{{ .LinkTitle }}</a>
+        {{ range .RegularPagesRecursive.ByDate.Reverse -}}
+          <a class="rm-side__link{{ if eq .RelPermalink $here }} cur{{ end }}" href="{{ .RelPermalink }}" {{- if eq .RelPermalink $here }} aria-current="page"{{ end }}>{{ .LinkTitle }}</a>
+        {{ end -}}
+      </div>
+    {{ end -}}{{ end -}}
+  </nav>
+</div>
