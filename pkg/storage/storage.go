@@ -253,6 +253,9 @@ var (
 
 	// ErrCompanionNotCommitted reports a transaction that was cancelled.
 	ErrCompanionNotCommitted = storage.ErrCompanionNotCommitted
+
+	// ErrCompanionReturns reports a companion refused for using RETURN.
+	ErrCompanionReturns = storage.ErrCompanionReturns
 )
 
 // NewSurrealDBStorage returns the storage the server itself uses, not yet

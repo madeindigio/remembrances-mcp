@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync/atomic"
 )
@@ -34,8 +35,9 @@ import (
 //     a write that silently goes without it.
 //   - A parameter whose name starts with "__" or repeats one of the write's
 //     own is refused, and the companion must not rebind $__written.
-//   - The statements must not use RETURN, which would leave the block they
-//     run in. What they yield is discarded.
+//   - The statements must not use RETURN, not even as a clause: it would end
+//     the whole write before it is confirmed. A write whose companion has the
+//     word is refused before it runs. What the statements yield is discarded.
 //   - The statements must not contain BEGIN, COMMIT or CANCEL, and they may run
 //     more than once: a transaction that loses a write conflict is replayed.
 //   - The statements are executed as given, with the authority of the storage.
@@ -59,10 +61,17 @@ var (
 	// committed with another write, or is in use by one.
 	ErrCompanionUsed = errors.New("storage: the write companion was already used")
 
+	// ErrCompanionReturns is returned, before anything is written, by a write
+	// whose companion uses RETURN.
+	ErrCompanionReturns = errors.New("storage: a write companion must not use RETURN")
+
 	// ErrCompanionNotCommitted is returned when the engine reported no error
 	// but the transaction did not reach its end, so nothing was stored.
 	ErrCompanionNotCommitted = errors.New("storage: the write and its companion were not committed")
 )
+
+// returnKeyword matches RETURN as a word of its own, not $return or a.return.
+var returnKeyword = regexp.MustCompile("(?i)(^|[^\\w$.`])RETURN\\b")
 
 // WrittenRow identifies a row a typed write stored or invalidated.
 type WrittenRow struct {
@@ -138,6 +147,9 @@ type companionWrite struct {
 // commitWithCompanion runs w and c in one transaction and returns the written
 // rows as the engine reported them (id, version and created_at).
 func (s *SurrealDBStorage) commitWithCompanion(ctx context.Context, c *WriteCompanion, w companionWrite, params map[string]interface{}) ([]map[string]interface{}, error) {
+	if returnKeyword.MatchString(c.statements) {
+		return nil, ErrCompanionReturns
+	}
 	if !c.state.CompareAndSwap(companionIdle, companionRunning) {
 		return nil, ErrCompanionUsed
 	}
@@ -159,7 +171,11 @@ func (s *SurrealDBStorage) commitWithCompanion(ctx context.Context, c *WriteComp
 		merged[k] = v
 	}
 
-	stmts := append([]string{"BEGIN TRANSACTION"}, w.before...)
+	// Everything runs in one block, which is one statement and so one
+	// transaction. BEGIN ... COMMIT would be as atomic, but the embedded engine
+	// answers only the first statement of a request, and the evidence that the
+	// write was committed would be lost with the others.
+	stmts := append([]string(nil), w.before...)
 	stmts = append(stmts, fmt.Sprintf("LET %s = (SELECT id, version, created_at FROM (%s))", WrittenVar, trimStatement(w.rows)))
 	stmts = append(stmts, w.after...)
 	// The companion runs in a block bound to a variable. Its own variables stay
@@ -167,23 +183,23 @@ func (s *SurrealDBStorage) commitWithCompanion(ctx context.Context, c *WriteComp
 	if own := trimStatement(c.statements); own != "" {
 		stmts = append(stmts, "LET $__companion = {\n"+own+";\nNONE\n}")
 	}
-	stmts = append(stmts,
-		fmt.Sprintf("RETURN [{ %s: true, rows: %s }]", companionMarker, WrittenVar),
-		"COMMIT TRANSACTION")
+	stmts = append(stmts, fmt.Sprintf("RETURN [{ %s: true, rows: %s }]", companionMarker, WrittenVar))
 	var b strings.Builder
+	b.WriteString("{\n")
 	for _, stmt := range stmts {
 		if stmt = trimStatement(stmt); stmt != "" {
 			b.WriteString(stmt)
 			b.WriteString(";\n")
 		}
 	}
+	b.WriteString("};")
 
 	result, err := s.query(ctx, b.String(), merged)
 	if err != nil {
 		return nil, err
 	}
-	// The embedded engine can report a cancelled transaction as a success, so
-	// the row its last statement returns is the evidence, not a nil error.
+	// Older embedded engines can report a failed statement as a success, so the
+	// row the block returns is the evidence, not a nil error.
 	rows, ok := companionRows(result)
 	if !ok {
 		return nil, ErrCompanionNotCommitted

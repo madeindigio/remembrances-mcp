@@ -297,6 +297,30 @@ func TestACompanionMayReturnAnything(t *testing.T) {
 	}
 }
 
+// A RETURN would end the write's block early: the rows would be stored and the
+// write would report that they were not. It is refused before anything runs.
+func TestACompanionWithReturnIsRefused(t *testing.T) {
+	tn := newTenants(t)
+	for _, stmts := range []string{
+		"RETURN 1",
+		"CREATE companion_any SET n = 1; IF true { return 5 }",
+		"CREATE companion_any SET n = 1 RETURN NONE",
+	} {
+		c := NewWriteCompanion(stmts, nil)
+		err := tn.st.SaveFact(WithWriteCompanion(as(tn.alice), c), "", "k", "v")
+		if !errors.Is(err, ErrCompanionReturns) || c.Committed() {
+			t.Errorf("%q: err %v, committed %v", stmts, err, c.Committed())
+		}
+	}
+	if got := liveCount(t, tn.st, "kv_memories"); got != 0 {
+		t.Errorf("refused writes stored %d facts", got)
+	}
+	c := NewWriteCompanion("LET $return = 1; LET $x = { return_code: $return }", nil)
+	if err := tn.st.SaveFact(WithWriteCompanion(as(tn.alice), c), "", "k", "v"); err != nil {
+		t.Errorf("a name that contains the word was refused: %v", err)
+	}
+}
+
 func TestACompanionServesOneWrite(t *testing.T) {
 	tn := newTenants(t)
 	c := NewWriteCompanion("", nil)
