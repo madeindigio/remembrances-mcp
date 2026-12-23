@@ -51,7 +51,7 @@ func (s *SurrealDBStorage) CreateEntity(ctx context.Context, entityType, name st
 		"user_id":     t.Principal().LegacyUserID,
 	})
 
-	if _, err := s.query(ctx, query, params); err != nil {
+	if err := s.runWrite(ctx, query, params); err != nil {
 		return fmt.Errorf("failed to create entity: %w", err)
 	}
 
@@ -174,7 +174,7 @@ func (s *SurrealDBStorage) CreateRelationship(ctx context.Context, fromEntity, t
 		"user_id":           t.Principal().LegacyUserID,
 	})
 
-	if _, err := s.query(ctx, query, params); err != nil {
+	if err := s.runWrite(ctx, query, params); err != nil {
 		return fmt.Errorf("failed to create relationship: %w", err)
 	}
 
@@ -410,7 +410,7 @@ func (s *SurrealDBStorage) DeleteEntity(ctx context.Context, entityID string) er
 
 	condition, own := entityLookup(entityID)
 	query := fmt.Sprintf("UPDATE entities SET %s %s", t.invalidateSet(), t.where(condition))
-	if _, err := s.query(ctx, query, t.params(own)); err != nil {
+	if err := s.runWrite(ctx, query, t.params(own)); err != nil {
 		return fmt.Errorf("failed to delete entity: %w", err)
 	}
 
