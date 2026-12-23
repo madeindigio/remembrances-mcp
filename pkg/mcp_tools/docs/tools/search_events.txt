@@ -17,6 +17,13 @@ Use when you need to:
 - Query recent events (last N hours/days/months)
 - Combine subject, text, and time filters
 
+WHEN NOT TO CALL
+----------------
+These events are the free-form notes stored with save_event, not a log of
+activity. For "what happened" questions (who changed which memory, and when),
+use memory_timeline if this server offers it: it is provided by an optional
+module and is not part of every installation.
+
 ARGUMENTS
 ---------
 user_id: string (required)
@@ -113,4 +120,5 @@ SEARCH MODES
 RELATED TOOLS
 -------------
 - save_event: Store new events
+- memory_timeline: What happened to the memory, when the server offers it
 - how_to_use("events"): Full events documentation
