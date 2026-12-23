@@ -25,7 +25,7 @@ func (tm *ToolManager) saveEventTool() *protocol.Tool {
 }
 
 func (tm *ToolManager) searchEventsTool() *protocol.Tool {
-	tool, err := protocol.NewTool("search_events", `Search events with hybrid text+vector search and time filters. Use how_to_use("search_events") for details.`, SearchEventsInput{})
+	tool, err := protocol.NewTool("search_events", `Search events saved with save_event, with hybrid text+vector search and time filters. For what happened to the memory itself (who changed what, and when), use memory_timeline if this server offers it. Use how_to_use("search_events") for details.`, SearchEventsInput{})
 	if err != nil {
 		slog.Error("failed to create tool", "name", "search_events", "err", err)
 		return nil
