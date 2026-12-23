@@ -77,8 +77,7 @@ func (s *SurrealDBStorage) SaveEventPieces(ctx context.Context, userID, subject,
 			metadata: $metadata,
 			created_at: time::now(),
 			content_hash: %s
-		} RETURN id, created_at
-	`, t.contentFields(), pieceField, migrations.ContentHashSurrealExpr("$content"))
+		}`, t.contentFields(), pieceField, migrations.ContentHashSurrealExpr("$content"))
 
 	params := t.params(map[string]interface{}{
 		"subject": subject,
@@ -93,8 +92,14 @@ func (s *SurrealDBStorage) SaveEventPieces(ctx context.Context, userID, subject,
 		params["piece_embeddings"] = pieceVecs
 	}
 
-	result, err := s.query(ctx, query, params)
-	if err != nil {
+	var result *[]QueryResult
+	if c := WriteCompanionFromContext(ctx); c != nil {
+		rows, err := s.commitWithCompanion(ctx, c, companionWrite{rows: query}, params)
+		if err != nil {
+			return "", time.Time{}, fmt.Errorf("failed to save event: %w", err)
+		}
+		result = &[]QueryResult{{Status: "OK", Result: rows}}
+	} else if result, err = s.query(ctx, query+" RETURN id, created_at", params); err != nil {
 		return "", time.Time{}, fmt.Errorf("failed to save event: %w", err)
 	}
 
@@ -349,7 +354,7 @@ func (s *SurrealDBStorage) DeleteEvent(ctx context.Context, eventID, userID stri
 	}
 	query := fmt.Sprintf("UPDATE events SET %s %s", t.invalidateSet(),
 		t.where("id = type::record('events', $id_key)"))
-	if _, err := s.query(ctx, query, t.params(map[string]interface{}{"id_key": key})); err != nil {
+	if err := s.runWrite(ctx, query, t.params(map[string]interface{}{"id_key": key})); err != nil {
 		return fmt.Errorf("failed to delete event: %w", err)
 	}
 

@@ -222,3 +222,40 @@ var (
 // runs as. A commercial module implements it to mint a real service principal
 // of the org that owns the process.
 type ServicePrincipalProvider = storage.ServicePrincipalProvider
+
+// Write companions: statements a module commits in the transaction of a typed
+// write. The contract is documented in internal/storage/write_companion.go.
+type (
+	// WriteCompanion is a set of statements to commit with one typed write.
+	WriteCompanion = storage.WriteCompanion
+
+	// WrittenRow identifies a row the write stored or invalidated.
+	WrittenRow = storage.WrittenRow
+)
+
+// WrittenVar is the variable a companion reads the written rows from: an
+// array of { id, version }.
+const WrittenVar = storage.WrittenVar
+
+var (
+	// NewWriteCompanion returns a companion that runs statements with params.
+	NewWriteCompanion = storage.NewWriteCompanion
+
+	// WithWriteCompanion returns a context whose next typed write commits the
+	// companion.
+	WithWriteCompanion = storage.WithWriteCompanion
+
+	// WriteCompanionFromContext returns the companion a context carries.
+	WriteCompanionFromContext = storage.WriteCompanionFromContext
+
+	// ErrCompanionUsed reports a companion that already served a write.
+	ErrCompanionUsed = storage.ErrCompanionUsed
+
+	// ErrCompanionNotCommitted reports a transaction that was cancelled.
+	ErrCompanionNotCommitted = storage.ErrCompanionNotCommitted
+)
+
+// NewSurrealDBStorage returns the storage the server itself uses, not yet
+// connected: call Connect and then InitializeSchema. It lets a module kept
+// outside this repository test its storage wrapper against the real one.
+var NewSurrealDBStorage = storage.NewSurrealDBStorage
