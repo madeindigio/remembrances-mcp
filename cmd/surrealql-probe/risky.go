@@ -118,6 +118,7 @@ func observations() []observation {
 
 		// BM25 and search::score, the events search shapes.
 		{Name: "BM25 search::score text-only (events shape)", Query: `SELECT record::id(id) AS id, search::score(1) AS relevance FROM risky_txt WHERE content @1@ $q ORDER BY relevance DESC`, Params: map[string]interface{}{"q": "quick fox"}, Show: true},
+		{Name: "BM25 text-only, any term (events shape)", Query: `SELECT record::id(id) AS id, search::score(1) AS relevance FROM risky_txt WHERE content @1,OR@ $q ORDER BY relevance DESC, id`, Params: map[string]interface{}{"q": "quick zarquon"}, Show: true},
 		{Name: "BM25 + cosine hybrid (events shape)", Query: `SELECT record::id(id) AS id, (search::score(1) * 0.5 + vector::similarity::cosine(embedding, $e) * 0.5) AS relevance FROM risky_txt WHERE (content @1@ $q OR vector::similarity::cosine(embedding, $e) > 0.3) ORDER BY relevance DESC`, Params: map[string]interface{}{"q": "quick fox", "e": []float64{1, 0, 0, 0}}, Show: true},
 		{Name: "BM25 single-term score", Query: `SELECT record::id(id) AS id, search::score(1) AS s FROM risky_txt WHERE content @1@ 'fox' ORDER BY s DESC`, Show: true},
 

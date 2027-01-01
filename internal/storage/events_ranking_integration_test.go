@@ -7,6 +7,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The events hybrid ranking fixtures (A3). They pin the order SearchEvents
@@ -81,7 +82,7 @@ func rankedNames(t *testing.T, got []EventSearchResult) []string {
 // before the re-tune, 4.0 put "partial" above "semantic" in hybrid mode.
 var expectedRanking = map[string][]string{
 	"hybrid": {"both", "semantic", "partial", "lexical"},
-	"text":   {"lexical", "both"}, // @1@ needs every term: "partial" is out
+	"text":   {"lexical", "both", "partial"}, // every term first, then "partial"
 	"vector": {"semantic", "both", "partial"},
 }
 
@@ -113,5 +114,85 @@ func TestEventsHybridRanking(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A question rarely repeats every word of the event that answers it. Without
+// an embedding there is no semantic leg to recover it, so one shared term is
+// enough, and an event without any shared term stays out.
+func TestEventsTextSearchMatchesAnyTerm(t *testing.T) {
+	tn, ctx := seedRanking(t)
+
+	search := func(query string, limit int) []string {
+		t.Helper()
+		got, err := tn.st.SearchEvents(ctx, EventSearchParams{Subject: "ranking", Query: query, Limit: limit})
+		if err != nil {
+			t.Fatalf("SearchEvents %q: %v", query, err)
+		}
+		return rankedNames(t, got)
+	}
+
+	if got := search("which machine makes the coffee", 1); len(got) != 1 || got[0] != "noise4" {
+		t.Errorf("a question sharing some terms = %v, want [noise4]", got)
+	}
+	if got := search("?! ...", 10); len(got) != 0 {
+		t.Errorf("a query of punctuation = %v, want nothing", got)
+	}
+	if got := search("zarquon", 10); len(got) != 0 {
+		t.Errorf("a query sharing no term = %v, want nothing", got)
+	}
+
+	other, err := tn.st.SearchEvents(as(tn.bob), EventSearchParams{Query: "deploy coffee", Limit: 10})
+	if err != nil {
+		t.Fatalf("SearchEvents as the other org: %v", err)
+	}
+	if len(other) != 0 {
+		t.Errorf("another org sees %d events, want none", len(other))
+	}
+}
+
+// An event with every term keeps its place whatever BM25 thinks of the partial
+// ones: here short events with one term score above the long event with both.
+func TestEventsTextSearchPutsEveryTermFirst(t *testing.T) {
+	tn := newTenants(t)
+	ctx := as(tn.alice)
+	save := func(subject, content string) {
+		t.Helper()
+		if _, _, err := tn.st.SaveEvent(ctx, "", subject, content, axisVec(map[int]float32{0: 1}), nil); err != nil {
+			t.Fatalf("SaveEvent: %v", err)
+		}
+	}
+	full := "kafka and zookeeper " + strings.Repeat("were reviewed along with many other parts of the platform ", 12)
+	save("ops", full)
+	for i := 0; i < 6; i++ {
+		save("ops", "zookeeper zookeeper zookeeper "+strings.Repeat("x", i+1))
+	}
+	save("other", "zookeeper")
+
+	got, err := tn.st.SearchEvents(ctx, EventSearchParams{Subject: "ops", Query: "kafka zookeeper", Limit: 3})
+	if err != nil {
+		t.Fatalf("SearchEvents: %v", err)
+	}
+	if len(got) != 3 || got[0].Event.Content != full {
+		t.Fatalf("got %d events, want 3 with the one that has every term first", len(got))
+	}
+	seen := map[string]bool{}
+	for _, r := range got {
+		if r.Event.Subject != "ops" {
+			t.Errorf("the subject filter let %q through", r.Event.Subject)
+		}
+		if seen[r.Event.ID] {
+			t.Errorf("event %s returned twice", r.Event.ID)
+		}
+		seen[r.Event.ID] = true
+	}
+
+	past := time.Now().Add(-time.Hour)
+	old, err := tn.st.SearchEvents(ctx, EventSearchParams{Query: "zookeeper", ToDate: &past, Limit: 10})
+	if err != nil {
+		t.Fatalf("SearchEvents with to_date: %v", err)
+	}
+	if len(old) != 0 {
+		t.Errorf("the date filter let %d events through", len(old))
 	}
 }
