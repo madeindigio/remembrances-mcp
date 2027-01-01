@@ -1,5 +1,36 @@
 # Changelog
 
+## [v3.1.1](https://github.com/madeindigio/remembrances-mcp/compare/v3.1.0...v3.1.1) (2027-01-01)
+
+### Security
+
+* **storage:** Saving, updating and deleting need the write scope. Before,
+  they also changed rows in scopes the caller could only read: facts, vector
+  memories, events, entities, documents and the code index
+  - an update or a delete of something the caller can read but not change
+    returns `storage.ErrReadOnlyScope`. Something it cannot read still looks
+    as if it did not exist
+  - the code editing tools refuse a project the caller can only read, before
+    they touch its source files. Watching and indexing it are refused too
+  - team mode and a single local user are not affected
+
+### Behaviour changes
+
+* **storage:** To replace or delete content of a shared scope, use a token
+  whose write scope is that scope
+* **storage:** Saving a fact or a document under a name that exists in another
+  readable scope creates one in the write scope and leaves the other
+* **indexer:** At startup the server restores only the watch of a project its
+  service identity may write. Start the others again by hand
+
+### Upgrading
+
+* No data migration from v3.0.0 or v3.1.0
+* Older versions let a caller that could only read a project index it, which
+  left rows in that caller's scope. If symbols are missing from the owner's
+  searches: the owner deletes the project with `code_delete_project`, the
+  other caller does the same, and the owner indexes the project again
+
 ## [v3.1.0](https://github.com/madeindigio/remembrances-mcp/compare/v3.0.0...v3.1.0) (2026-11-29)
 
 ### Breaking changes
