@@ -27,6 +27,8 @@ subject: string (optional)
 
 query: string (optional)
     Text or semantic query. Triggers hybrid search.
+    If the query cannot be embedded, the search falls back to text only and
+    returns the events with every term first, then events with some of them.
 
 from_date: string (optional)
     Start date in RFC3339 format (e.g., "2025-01-01T00:00:00Z").

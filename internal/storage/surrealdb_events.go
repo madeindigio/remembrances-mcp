@@ -235,19 +235,7 @@ func (s *SurrealDBStorage) SearchEvents(ctx context.Context, params EventSearchP
 			LIMIT $limit
 		`, bm25Normalised, eventsLexicalWeight, eventsCosine, eventsSemanticWeight, whereClause, eventsCosine, eventsCosineFloor)
 	} else if hasTextOnly {
-		// Text-only search using BM25
-		queryParams["text_query"] = params.Query
-
-		query = fmt.Sprintf(`
-			SELECT 
-				id, user_id, subject, content, metadata, created_at,
-				%s AS relevance
-			FROM events
-			%s
-			AND content @1@ $text_query
-			ORDER BY relevance DESC
-			LIMIT $limit
-		`, bm25Normalised, whereClause)
+		return s.searchEventsByText(ctx, t, params, whereClause, queryParams)
 	} else if hasVectorOnly {
 		// Vector-only search
 		queryParams["query_embedding"] = normalizeEmbedding(params.Embedding)
@@ -280,6 +268,61 @@ func (s *SurrealDBStorage) SearchEvents(ctx context.Context, params EventSearchP
 	}
 
 	return s.parseEventResults(result)
+}
+
+// searchEventsByText is the search without an embedding. Events that carry
+// every term of the query come first, and the ones that share only some of
+// them fill what is left of the limit: a question rarely repeats every word of
+// the event that answers it, and without an embedding nothing else would find
+// it.
+//
+// The two are separate queries because one BM25 order cannot keep that
+// promise: it also weighs length and frequency, so a short event with one of
+// the terms can outrank a long one with all of them. The hybrid search needs
+// no second query, because there the embedding recovers the partial matches.
+func (s *SurrealDBStorage) searchEventsByText(ctx context.Context, t *tenancy, params EventSearchParams,
+	whereClause string, queryParams map[string]interface{}) ([]EventSearchResult, error) {
+	queryParams["text_query"] = params.Query
+
+	search := func(operator string) ([]EventSearchResult, error) {
+		result, err := s.query(ctx, fmt.Sprintf(`
+			SELECT 
+				id, user_id, subject, content, metadata, created_at,
+				%s AS relevance
+			FROM events
+			%s
+			AND content %s $text_query
+			ORDER BY relevance DESC, id
+			LIMIT $limit
+		`, bm25Normalised, whereClause, operator), t.params(queryParams))
+		if err != nil {
+			return nil, fmt.Errorf("failed to search events: %w", err)
+		}
+		return s.parseEventResults(result)
+	}
+
+	found, err := search("@1@")
+	if err != nil || len(found) >= params.Limit {
+		return found, err
+	}
+	partial, err := search("@1,OR@")
+	if err != nil {
+		return nil, err
+	}
+
+	seen := make(map[string]bool, len(found))
+	for _, r := range found {
+		seen[r.Event.ID] = true
+	}
+	for _, r := range partial {
+		if len(found) >= params.Limit {
+			break
+		}
+		if !seen[r.Event.ID] {
+			found = append(found, r)
+		}
+	}
+	return found, nil
 }
 
 // parseEventResults converts query results to EventSearchResult slice
