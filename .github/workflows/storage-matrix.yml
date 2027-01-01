@@ -10,7 +10,9 @@ name: storage matrix
 on:
   push:
     paths:
-      - 'internal/storage/**'
+      - 'internal/**'
+      - 'pkg/**'
+      - 'modules/**'
       - 'cmd/**'
       - 'go.mod'
       - 'go.sum'
@@ -20,6 +22,16 @@ on:
 
 permissions:
   contents: read
+
+env:
+  # Every package with a test behind the `integration` tag. Add a package here
+  # when it gets its first one.
+  INTEGRATION_PACKAGES: >-
+    ./internal/storage/...
+    ./internal/kb/...
+    ./internal/team/...
+    ./pkg/mcp_tools/...
+    ./cmd/remembrances-mcp/...
 
 jobs:
   unit:
@@ -74,7 +86,7 @@ jobs:
         # parser and executor before the suite runs, so a dialect regression is
         # reported as itself rather than as a failing test somewhere downstream.
         run: go run -tags surrealprobe ./cmd/surrealql-probe
-      - run: go test -tags integration ./internal/storage/...
+      - run: go test -tags integration $INTEGRATION_PACKAGES
 
   remote:
     name: integration (remote surrealdb ${{ matrix.surrealdb }})
@@ -109,7 +121,7 @@ jobs:
           SURREALDB_URL: ws://localhost:8000
           SURREALDB_USER: root
           SURREALDB_PASS: root
-        run: go test -tags integration ./internal/storage/...
+        run: go test -tags integration $INTEGRATION_PACKAGES
 
   remote-3x-refused:
     name: remote surrealdb v3.3 is refused
