@@ -1220,14 +1220,19 @@ func TestV13RepairKeepsTheNewestDocument(t *testing.T) {
 // slowExec holds its first batch for a while, so a second repair can start
 // while the first one owns the lock.
 type slowExec struct {
-	st    *SurrealDBStorage
-	delay time.Duration
-	once  sync.Once
+	st *SurrealDBStorage
+	// reached is closed when the first batch is about to run, which then
+	// waits for resume.
+	reached, resume chan struct{}
+	once            sync.Once
 }
 
 func (s *slowExec) Query(ctx context.Context, q string, p map[string]interface{}) ([]map[string]interface{}, error) {
 	if strings.Contains(q, "LET $batch") {
-		s.once.Do(func() { time.Sleep(s.delay) })
+		s.once.Do(func() {
+			close(s.reached)
+			<-s.resume
+		})
 	}
 	return s.st.Query(ctx, q, p)
 }
@@ -1262,24 +1267,25 @@ func TestTwoConcurrentRepairsDoTheWorkOnce(t *testing.T) {
 		report *migrations.V13RepairReport
 		err    error
 	}
+	slow := &slowExec{st: st, reached: make(chan struct{}), resume: make(chan struct{})}
 	first := make(chan result, 1)
 	go func() {
-		r, err := migrations.RepairV13(ctx, &slowExec{st: st, delay: 1500 * time.Millisecond}, migrations.V13Options{})
+		r, err := migrations.RepairV13(ctx, slow, migrations.V13Options{})
 		first <- result{r, err}
 	}()
 
-	deadline := time.Now().Add(10 * time.Second)
-	var markDuring int
-	for {
-		owner, mark := readState()
-		if owner != "" && mark > 0 {
-			markDuring = mark
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the first repair never took the lock")
-		}
-		time.Sleep(20 * time.Millisecond)
+	// The first repair refreshes its lease after it records the mark, so the
+	// state is only still once it is stopped at its first batch.
+	select {
+	case <-slow.reached:
+	case r := <-first:
+		t.Fatalf("the first repair ended without a batch: %+v, %v", r.report, r.err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the first repair never reached its first batch")
+	}
+	owner, markDuring := readState()
+	if owner == "" || markDuring == 0 {
+		t.Errorf("the first repair works without the lock or a mark: %q, %d", owner, markDuring)
 	}
 
 	stateRow := func() string {
@@ -1303,6 +1309,7 @@ func TestTwoConcurrentRepairsDoTheWorkOnce(t *testing.T) {
 		t.Errorf("the second repair overwrote the mark: %d -> %d", markDuring, mark)
 	}
 
+	close(slow.resume)
 	r := <-first
 	if r.err != nil || r.report.Busy || r.report.StrandedRows["kv_memories"] != 4 {
 		t.Fatalf("the first repair must do the work, got %+v, %v", r.report, r.err)
