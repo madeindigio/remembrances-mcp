@@ -196,7 +196,15 @@ func (wm *WatcherManager) resolveWatchProject(ctx context.Context, projectID str
 		"requested", projectID,
 		"activating", similarProject.ProjectID,
 		"name", similarProject.Name)
-	return similarProject, nil
+	// Read again by id: the list does not say whether the caller may write it.
+	project, err = wm.storage.GetCodeProject(ctx, similarProject.ProjectID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get project: %w", err)
+	}
+	if project == nil {
+		return nil, fmt.Errorf("project not found: %s", similarProject.ProjectID)
+	}
+	return project, nil
 }
 
 // takeSlot does the locked half of ActivateProject: it resolves the
@@ -214,6 +222,12 @@ func (wm *WatcherManager) takeSlot(ctx context.Context, requested string) (*Code
 		return nil, requested, "", err
 	}
 	projectID := project.ProjectID
+
+	// A watch writes to the index. One that cannot would hold the only slot
+	// and leave the project's owner without it.
+	if !project.Writable {
+		return nil, projectID, "", storage.ErrReadOnlyScope
+	}
 
 	if err := CheckCodeToolsRoot(ctx, project.RootPath); err != nil {
 		return nil, projectID, "", err

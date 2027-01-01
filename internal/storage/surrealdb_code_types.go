@@ -20,6 +20,12 @@ type CodeProject struct {
 	WatcherEnabled bool                        `json:"watcher_enabled"`
 	CreatedAt      time.Time                   `json:"created_at"`
 	UpdatedAt      time.Time                   `json:"updated_at"`
+
+	// Writable is true when the caller may change the project, not only read
+	// it. Only GetCodeProject fills it, so false also means "not known": a
+	// tool that edits the source files must require true, because the files
+	// are outside the database, where the storage methods cannot refuse.
+	Writable bool `json:"writable,omitempty"`
 }
 
 // CodeFile represents a stored code file

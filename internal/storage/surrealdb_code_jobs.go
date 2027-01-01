@@ -75,11 +75,14 @@ func (s *SurrealDBStorage) UpdateIndexingJob(ctx context.Context, jobID string, 
 		UPDATE code_indexing_jobs SET
 			%s%s
 		%s;
-	`, t.updateSet(), assignments, t.where("id = type::record('code_indexing_jobs', $job_key)"))
+	`, t.updateSet(), assignments, t.whereWritable("id = type::record('code_indexing_jobs', $job_key)"))
 
 	key, ok := keyOfTable(jobID, "code_indexing_jobs")
 	if !ok {
 		return fmt.Errorf("invalid indexing job id %q", jobID)
+	}
+	if err := s.requireWritable(ctx, t, "code_indexing_jobs", "id = type::record('code_indexing_jobs', $job_key)", map[string]interface{}{"job_key": key}); err != nil {
+		return err
 	}
 	params := t.params(map[string]interface{}{
 		"job_key":       key,

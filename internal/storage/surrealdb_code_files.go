@@ -133,12 +133,17 @@ func (s *SurrealDBStorage) DeleteCodeFile(ctx context.Context, projectID, filePa
 		return err
 	}
 
+	where, err := s.codeIndexRows(ctx, t, projectID)
+	if err != nil {
+		return err
+	}
+
 	// Delete chunks and symbols first, then the file. See DeleteCodeProject
 	// for why the code index deletes rather than invalidates.
 	queries := []string{
-		fmt.Sprintf("DELETE FROM code_chunks %s;", t.whereAny("project_id = $project_id", "file_path = $file_path")),
-		fmt.Sprintf("DELETE FROM code_symbols %s;", t.whereAny("project_id = $project_id", "file_path = $file_path")),
-		fmt.Sprintf("DELETE FROM code_files %s;", t.whereAny("project_id = $project_id", "file_path = $file_path")),
+		fmt.Sprintf("DELETE FROM code_chunks %s;", where("project_id = $project_id", "file_path = $file_path")),
+		fmt.Sprintf("DELETE FROM code_symbols %s;", where("project_id = $project_id", "file_path = $file_path")),
+		fmt.Sprintf("DELETE FROM code_files %s;", where("project_id = $project_id", "file_path = $file_path")),
 	}
 	params := t.params(map[string]interface{}{
 		"project_id": projectID,

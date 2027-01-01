@@ -292,11 +292,8 @@ COMMIT TRANSACTION;`,
 //
 // It acts on one row: the one GetKBDocument picks (the write scope wins), and
 // on the chunks of that row's scope only, so a patch never reaches a copy of
-// the same path in another scope. Write permission follows the rule of every
-// other update and delete path of the storage layer: a principal may change
-// any live row of a scope it can read (ReadScopes); narrowing what a caller
-// may change is the job of the scope set its resolver hands over (Mem), not
-// of this layer. So a copy visible only in a read scope is patched there.
+// the same path in another scope. A copy the caller can only read is refused
+// with ErrReadOnlyScope.
 func (s *SurrealDBStorage) UpdateKBDocumentMetadata(ctx context.Context, filePath string, patch KBMetadataPatch) (*KBDoc, error) {
 	t, err := s.scope(ctx, "")
 	if err != nil {
@@ -310,6 +307,9 @@ func (s *SurrealDBStorage) UpdateKBDocumentMetadata(ctx context.Context, filePat
 	scopeKey, ok := keyOfTable(scopeOf(row), "mem_scope")
 	if !ok {
 		return nil, fmt.Errorf("kb document: stored row has no readable scope")
+	}
+	if !t.canWrite(scopeOf(row)) {
+		return nil, ErrReadOnlyScope
 	}
 
 	if patch.Reason != nil && strings.TrimSpace(*patch.Reason) != "" &&
@@ -417,8 +417,8 @@ func (s *SurrealDBStorage) UpdateKBDocumentMetadata(ctx context.Context, filePat
 // rows stored under the same paths, in one scope: the scope of the row
 // GetKBDocument picks, or, when only legacy chunk rows exist, the write scope
 // if it holds some, else the first scope (by id) that does. Copies in other
-// scopes stay; a second call reaches the next one. Write permission follows
-// UpdateKBDocumentMetadata.
+// scopes stay. A scope the caller can only read is refused with
+// ErrReadOnlyScope.
 func (s *SurrealDBStorage) DeleteKBDocument(ctx context.Context, filePath string, altPaths ...string) (bool, error) {
 	t, err := s.scope(ctx, "")
 	if err != nil {
@@ -459,6 +459,9 @@ func (s *SurrealDBStorage) DeleteKBDocument(ctx context.Context, filePath string
 	scopeKey, ok := keyOfTable(scope, "mem_scope")
 	if !ok {
 		return false, fmt.Errorf("kb document: stored row has no readable scope")
+	}
+	if !t.canWrite(scope) {
+		return false, ErrReadOnlyScope
 	}
 
 	params := t.params(map[string]interface{}{"paths": paths, "kb_scope_key": scopeKey})

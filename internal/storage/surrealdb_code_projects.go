@@ -56,7 +56,7 @@ func (s *SurrealDBStorage) codeProjectTaken(ctx context.Context, projectID strin
 // row or plant rows under another tenant's id; both are refused here with
 // ErrCodeProjectUnavailable, as is a check that could not run.
 func (s *SurrealDBStorage) requireCodeProject(ctx context.Context, t *tenancy, projectID string) error {
-	query := fmt.Sprintf("SELECT id FROM code_projects %s LIMIT 1;", t.where("project_id = $project_id"))
+	query := fmt.Sprintf("SELECT id FROM code_projects %s LIMIT 1;", t.whereWritable("project_id = $project_id"))
 	result, err := s.query(ctx, query, t.params(map[string]interface{}{"project_id": projectID}))
 	if err != nil {
 		return codeProjectUnavailable("require", err)
@@ -65,6 +65,23 @@ func (s *SurrealDBStorage) requireCodeProject(ctx context.Context, t *tenancy, p
 		return codeProjectUnavailable("require", nil)
 	}
 	return nil
+}
+
+// codeIndexRows returns the WHERE builder for deleting rows of a project's
+// index. The project decides: project_id is unique in the whole datastore, so
+// whoever may write the project owns every row indexed under it, including
+// those an older version let another caller save from a different scope. A
+// project the caller can only read is refused. Without a visible project only
+// the caller's own leftovers are reachable.
+func (s *SurrealDBStorage) codeIndexRows(ctx context.Context, t *tenancy, projectID string) (func(...string) string, error) {
+	if err := s.requireWritable(ctx, t, "code_projects", "project_id = $project_id", map[string]interface{}{"project_id": projectID}); err != nil {
+		return nil, err
+	}
+	err := s.requireCodeProject(ctx, t, projectID)
+	if errors.Is(err, ErrCodeProjectUnavailable) {
+		return t.whereAnyWritable, nil
+	}
+	return t.whereAny, err
 }
 
 // CreateCodeProject creates a code project, or updates it when the caller
@@ -92,6 +109,9 @@ func (s *SurrealDBStorage) CreateCodeProject(ctx context.Context, project *trees
 		return codeProjectUnavailable("lookup", err)
 	}
 	if existing != nil {
+		if err := s.requireCodeProject(ctx, t, project.ProjectID); err != nil {
+			return err
+		}
 		return s.updateCodeProject(ctx, t, project)
 	}
 	taken, err := s.codeProjectTaken(ctx, project.ProjectID)
@@ -111,7 +131,7 @@ func (s *SurrealDBStorage) CreateCodeProject(ctx context.Context, project *trees
 	// is there now (two indexing runs of the same project) this is an
 	// update; anything else, including a re-check that cannot run, is the
 	// fixed refusal.
-	if existing, err := s.GetCodeProject(ctx, project.ProjectID); err == nil && existing != nil {
+	if err := s.requireCodeProject(ctx, t, project.ProjectID); err == nil {
 		return s.updateCodeProject(ctx, t, project)
 	}
 	return codeProjectUnavailable("create", createErr)
@@ -185,7 +205,7 @@ func (s *SurrealDBStorage) updateCodeProject(ctx context.Context, t *tenancy, pr
 	}
 
 	query := fmt.Sprintf("UPDATE code_projects SET\n\t\t\t%s%s\n\t\t%s;",
-		t.updateSet(), assignments, t.where("project_id = $project_id"))
+		t.updateSet(), assignments, t.whereWritable("project_id = $project_id"))
 	if _, err := s.query(ctx, query, params); err != nil {
 		return codeProjectUnavailable("update", err)
 	}
@@ -199,7 +219,8 @@ func (s *SurrealDBStorage) GetCodeProject(ctx context.Context, projectID string)
 		return nil, err
 	}
 
-	query := fmt.Sprintf("SELECT * FROM code_projects %s ORDER BY updated_at DESC LIMIT 1;", t.where("project_id = $project_id"))
+	query := fmt.Sprintf("SELECT *, (%s) AS writable FROM code_projects %s ORDER BY updated_at DESC LIMIT 1;",
+		t.writable(), t.where("project_id = $project_id"))
 	params := t.params(map[string]interface{}{"project_id": projectID})
 
 	result, err := s.query(ctx, query, params)
@@ -243,11 +264,14 @@ func (s *SurrealDBStorage) UpdateProjectStatus(ctx context.Context, projectID st
 		return err
 	}
 
+	if err := s.requireWritable(ctx, t, "code_projects", "project_id = $project_id", map[string]interface{}{"project_id": projectID}); err != nil {
+		return err
+	}
 	query := fmt.Sprintf(`
 		UPDATE code_projects SET
 			%sindexing_status = $status
 		%s;
-	`, t.updateSet(), t.where("project_id = $project_id"))
+	`, t.updateSet(), t.whereWritable("project_id = $project_id"))
 	params := t.params(map[string]interface{}{
 		"project_id": projectID,
 		"status":     string(status),
@@ -264,11 +288,14 @@ func (s *SurrealDBStorage) UpdateProjectWatcher(ctx context.Context, projectID s
 		return err
 	}
 
+	if err := s.requireWritable(ctx, t, "code_projects", "project_id = $project_id", map[string]interface{}{"project_id": projectID}); err != nil {
+		return err
+	}
 	query := fmt.Sprintf(`
 		UPDATE code_projects SET
 			%swatcher_enabled = $enabled
 		%s;
-	`, t.updateSet(), t.where("project_id = $project_id"))
+	`, t.updateSet(), t.whereWritable("project_id = $project_id"))
 	params := t.params(map[string]interface{}{
 		"project_id": projectID,
 		"enabled":    enabled,
@@ -292,13 +319,18 @@ func (s *SurrealDBStorage) DeleteCodeProject(ctx context.Context, projectID stri
 		return err
 	}
 
+	where, err := s.codeIndexRows(ctx, t, projectID)
+	if err != nil {
+		return err
+	}
+
 	// Delete in order: chunks, symbols, files, jobs, project
 	queries := []string{
-		fmt.Sprintf("DELETE FROM code_chunks %s;", t.whereAny("project_id = $project_id")),
-		fmt.Sprintf("DELETE FROM code_symbols %s;", t.whereAny("project_id = $project_id")),
-		fmt.Sprintf("DELETE FROM code_files %s;", t.whereAny("project_id = $project_id")),
-		fmt.Sprintf("DELETE FROM code_indexing_jobs %s;", t.whereAny("project_id = $project_id")),
-		fmt.Sprintf("DELETE FROM code_projects %s;", t.whereAny("project_id = $project_id")),
+		fmt.Sprintf("DELETE FROM code_chunks %s;", where("project_id = $project_id")),
+		fmt.Sprintf("DELETE FROM code_symbols %s;", where("project_id = $project_id")),
+		fmt.Sprintf("DELETE FROM code_files %s;", where("project_id = $project_id")),
+		fmt.Sprintf("DELETE FROM code_indexing_jobs %s;", where("project_id = $project_id")),
+		fmt.Sprintf("DELETE FROM code_projects %s;", t.whereAnyWritable("project_id = $project_id")),
 	}
 	params := t.params(map[string]interface{}{"project_id": projectID})
 
