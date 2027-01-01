@@ -1,0 +1,93 @@
+{"id": "q01", "category": "inflection", "lang": "es", "query": "solicitar vacación anual", "relevant": {"h01": 2, "h02": 1}}
+{"id": "q02", "category": "inflection", "lang": "es", "query": "pagar factura de proveedor", "relevant": {"c07": 2, "c08": 1}}
+{"id": "q03", "category": "inflection", "lang": "es", "query": "contraseña reutilizada", "relevant": {"s01": 2}}
+{"id": "q04", "category": "inflection", "lang": "es", "query": "imprimiendo una etiqueta en el almacén", "relevant": {"i02": 2}}
+{"id": "q05", "category": "inflection", "lang": "es", "query": "entrega retrasada de un proveedor", "relevant": {"c16": 2, "c19": 1}}
+{"id": "q06", "category": "inflection", "lang": "es", "query": "notificación de brechas de datos", "relevant": {"s06": 2}}
+{"id": "q07", "category": "inflection", "lang": "es", "query": "renovar licencia de software", "relevant": {"x04": 2}}
+{"id": "q08", "category": "inflection", "lang": "es", "query": "simulacro de evacuación", "relevant": {"s11": 2}}
+{"id": "q09", "category": "inflection", "lang": "es", "query": "sustitución del filtro de aire", "relevant": {"p09": 2}}
+{"id": "q10", "category": "inflection", "lang": "es", "query": "compra autorizada por el comité", "relevant": {"c02": 2, "c01": 1}}
+{"id": "q11", "category": "inflection", "lang": "es", "query": "regalo de un proveedor", "relevant": {"s08": 2}}
+{"id": "q12", "category": "inflection", "lang": "es", "query": "visitante acompañado en planta", "relevant": {"s07": 2}}
+{"id": "q13", "category": "inflection", "lang": "es", "query": "duplicación de la ficha de un cliente", "relevant": {"i18": 2}}
+{"id": "q14", "category": "inflection", "lang": "es", "query": "reparación de un compresor", "relevant": {"i09": 2}}
+{"id": "q15", "category": "accents", "lang": "es", "query": "perdida o robo de un portatil", "relevant": {"s12": 2}}
+{"id": "q16", "category": "accents", "lang": "es", "query": "nomina con errores", "relevant": {"h08": 2, "h09": 1}}
+{"id": "q17", "category": "accents", "lang": "es", "query": "camara frigorifica averiada", "relevant": {"i09": 2, "i10": 1}}
+{"id": "q18", "category": "accents", "lang": "es", "query": "conciliacion bancaria", "relevant": {"s19": 2}}
+{"id": "q19", "category": "accents", "lang": "es", "query": "sillas ergonomicas garantia", "relevant": {"p06": 2}}
+{"id": "q20", "category": "accents", "lang": "es", "query": "jubilacion de oscar ledesbura", "relevant": {"h19": 2}}
+{"id": "q21", "category": "accents", "lang": "es", "query": "politica de regalos a companeros y proveedores", "relevant": {"s08": 2}}
+{"id": "q22", "category": "accents", "lang": "es", "query": "liquidacion de gastos de viaje con justificantes", "relevant": {"c13": 2, "c14": 1, "c18": 1}}
+{"id": "q23", "category": "accents", "lang": "es", "query": "electricidad y conexion para teletrabajo", "relevant": {"h06": 2, "h05": 1}}
+{"id": "q24", "category": "accents", "lang": "es", "query": "bomba centrifuga para liquidos calientes", "relevant": {"p01": 2, "p02": 1}}
+{"id": "q25", "category": "accents", "lang": "es", "query": "vehiculos electricos de la flota", "relevant": {"m18": 2}}
+{"id": "q26", "category": "accents", "lang": "es", "query": "adhesivo que resiste la humedad en doce minutos sin polietileno fijacion rapida", "relevant": {"p10": 2}}
+{"id": "q27", "category": "acronym", "lang": "es", "query": "EPI obligatorios en producción", "relevant": {"s10": 2}}
+{"id": "q28", "category": "acronym", "lang": "es", "query": "plazo de respuesta RGPD", "relevant": {"s05": 2}}
+{"id": "q29", "category": "acronym", "lang": "es", "query": "SLA de soporte", "relevant": {"s15": 2}}
+{"id": "q30", "category": "acronym", "lang": "es", "query": "KPI de entregas", "relevant": {"m16": 2}}
+{"id": "q31", "category": "acronym", "lang": "es", "query": "resultado del NPS", "relevant": {"m17": 2}}
+{"id": "q32", "category": "acronym", "lang": "es", "query": "conexión por VPN", "relevant": {"s03": 2}}
+{"id": "q33", "category": "acronym", "lang": "es", "query": "fallo del ERP", "relevant": {"i17": 2, "s20": 1}}
+{"id": "q34", "category": "acronym", "lang": "es", "query": "migración CRM", "relevant": {"i18": 2}}
+{"id": "q35", "category": "acronym", "lang": "es", "query": "formulario RMA", "relevant": {"c12": 2}}
+{"id": "q36", "category": "acronym", "lang": "es", "query": "límite de la API", "relevant": {"x07": 2}}
+{"id": "q37", "category": "code", "lang": "es", "query": "FV-2025-0417", "relevant": {"c04": 2}}
+{"id": "q38", "category": "code", "lang": "es", "query": "factura FV-2025-0471", "relevant": {"c05": 2}}
+{"id": "q39", "category": "code", "lang": "es", "query": "pedido PC-88231", "relevant": {"c06": 2}}
+{"id": "q40", "category": "code", "lang": "es", "query": "INC-20481", "relevant": {"i02": 2}}
+{"id": "q41", "category": "code", "lang": "es", "query": "incidencia INC-20433", "relevant": {"i03": 2}}
+{"id": "q42", "category": "code", "lang": "es", "query": "E-5027", "relevant": {"i13": 2}}
+{"id": "q43", "category": "code", "lang": "es", "query": "qué significa el error E-5072", "relevant": {"i12": 2}}
+{"id": "q44", "category": "code", "lang": "es", "query": "bomba BX-202", "relevant": {"p02": 2}}
+{"id": "q45", "category": "code", "lang": "es", "query": "BX-220 caudal", "relevant": {"p01": 2}}
+{"id": "q46", "category": "code", "lang": "es", "query": "repuesto J-7714", "relevant": {"p03": 2}}
+{"id": "q47", "category": "code", "lang": "es", "query": "FA-3081", "relevant": {"p09": 2}}
+{"id": "q48", "category": "code", "lang": "es", "query": "presupuesto P-3390", "relevant": {"c20": 2}}
+{"id": "q49", "category": "proper_name", "lang": "es", "query": "Begoña Arrúbaro", "relevant": {"c16": 2}}
+{"id": "q50", "category": "proper_name", "lang": "es", "query": "qué dijo Lucía Fontarbán sobre las ventas", "relevant": {"m08": 2, "m09": 2}}
+{"id": "q51", "category": "proper_name", "lang": "es", "query": "Iñigo Zubiarvelde Albatros", "relevant": {"m10": 2, "m11": 1}}
+{"id": "q52", "category": "proper_name", "lang": "es", "query": "nombramiento de Martín Peñaldura", "relevant": {"m12": 2, "i18": 1}}
+{"id": "q53", "category": "proper_name", "lang": "es", "query": "Tomás Quiñalba rutas", "relevant": {"m04": 2}}
+{"id": "q54", "category": "proper_name", "lang": "es", "query": "contrato con Talleres Orbuñeda", "relevant": {"c10": 2}}
+{"id": "q55", "category": "proper_name", "lang": "es", "query": "Papelera Rosalvunde", "relevant": {"c04": 2, "c05": 2}}
+{"id": "q56", "category": "proper_name", "lang": "es", "query": "delegación de Puerto Sarmiento", "relevant": {"m02": 2, "m19": 1}}
+{"id": "q57", "category": "proper_name", "lang": "es", "query": "planta de Cerro Almudín", "relevant": {"m07": 2, "i14": 2}}
+{"id": "q58", "category": "proper_name", "lang": "es", "query": "Norquvind Freight", "relevant": {"e06": 2, "x03": 2}}
+{"id": "q59", "category": "proper_name", "lang": "es", "query": "carretilla Grulvak", "relevant": {"p07": 2, "p08": 2, "e04": 1}}
+{"id": "q60", "category": "paraphrase", "lang": "es", "query": "cuánto tiempo libre tengo si acabo de ser padre", "relevant": {"h03": 2}}
+{"id": "q61", "category": "paraphrase", "lang": "es", "query": "trabajar desde casa algunos días", "relevant": {"h05": 2, "h06": 1}}
+{"id": "q62", "category": "paraphrase", "lang": "es", "query": "cobrar parte del sueldo por adelantado", "relevant": {"h09": 2}}
+{"id": "q63", "category": "paraphrase", "lang": "es", "query": "me quiero ir de la empresa, qué tengo que hacer", "relevant": {"h13": 2}}
+{"id": "q64", "category": "paraphrase", "lang": "es", "query": "intento de estafa por email haciéndose pasar por una jefa", "relevant": {"i08": 2}}
+{"id": "q65", "category": "paraphrase", "lang": "es", "query": "se fue la luz en la fábrica", "relevant": {"i14": 2}}
+{"id": "q66", "category": "paraphrase", "lang": "es", "query": "recomendar a un amigo para un puesto y recibir dinero", "relevant": {"h16": 2}}
+{"id": "q67", "category": "paraphrase", "lang": "es", "query": "denunciar un comportamiento indebido sin dar mi nombre", "relevant": {"s09": 2}}
+{"id": "q68", "category": "paraphrase", "lang": "es", "query": "dónde se pueden encender cigarrillos", "relevant": {"s14": 2}}
+{"id": "q69", "category": "paraphrase", "lang": "es", "query": "accidente laboral por suelo mojado", "relevant": {"i07": 2}}
+{"id": "q70", "category": "paraphrase", "lang": "es", "query": "reparto de ganancias entre los accionistas", "relevant": {"m06": 2}}
+{"id": "q71", "category": "paraphrase", "lang": "es", "query": "mueble que aguanta el fuego para guardar papeles", "relevant": {"p05": 2}}
+{"id": "q72", "category": "paraphrase", "lang": "es", "query": "cuánto me dan por usar mi coche", "relevant": {"c14": 2}}
+{"id": "q73", "category": "cross_language", "lang": "en", "query": "parental leave duration", "relevant": {"h03": 2}}
+{"id": "q74", "category": "cross_language", "lang": "en", "query": "password requirements", "relevant": {"s01": 2, "s02": 1}}
+{"id": "q75", "category": "cross_language", "lang": "en", "query": "how long do we wait before paying supplier invoices", "relevant": {"c07": 2}}
+{"id": "q76", "category": "cross_language", "lang": "en", "query": "cold storage temperature failure", "relevant": {"i09": 2, "i10": 1}}
+{"id": "q77", "category": "cross_language", "lang": "en", "query": "electric vans replacing the diesel fleet", "relevant": {"m18": 2}}
+{"id": "q78", "category": "cross_language", "lang": "en", "query": "workplace smoking ban", "relevant": {"s14": 2}}
+{"id": "q79", "category": "cross_language", "lang": "es", "query": "cuánto tiempo se guardan los registros de clientes", "relevant": {"e02": 2}}
+{"id": "q80", "category": "cross_language", "lang": "es", "query": "curso obligatorio de seguridad para empleados nuevos", "relevant": {"e01": 2}}
+{"id": "q81", "category": "cross_language", "lang": "es", "query": "ayuda de vivienda para trasladarse al extranjero", "relevant": {"e10": 2}}
+{"id": "q82", "category": "cross_language", "lang": "es", "query": "costes de envío a los países nórdicos", "relevant": {"e07": 2}}
+{"id": "q83", "category": "cross_language", "lang": "es", "query": "regla de cortafuegos mal configurada", "relevant": {"e09": 2}}
+{"id": "q84", "category": "mixed", "lang": "mixed", "query": "rollback del deployment por el login", "relevant": {"x02": 2, "e03": 1}}
+{"id": "q85", "category": "mixed", "lang": "mixed", "query": "deadline de la integración de tracking", "relevant": {"x03": 2}}
+{"id": "q86", "category": "mixed", "lang": "mixed", "query": "fecha del feature freeze", "relevant": {"x01": 2}}
+{"id": "q87", "category": "mixed", "lang": "mixed", "query": "onboarding de developers", "relevant": {"x05": 2, "h12": 1}}
+{"id": "q88", "category": "mixed", "lang": "mixed", "query": "rate limit de peticiones al endpoint", "relevant": {"x07": 2}}
+{"id": "q89", "category": "mixed", "lang": "mixed", "query": "dashboard de ventas con cifras duplicadas", "relevant": {"x09": 2}}
+{"id": "q90", "category": "mixed", "lang": "mixed", "query": "política de backup en cloud", "relevant": {"x06": 2, "s13": 1}}
+{"id": "q91", "category": "mixed", "lang": "mixed", "query": "churn de clientes", "relevant": {"x08": 2}}
+{"id": "q92", "category": "mixed", "lang": "mixed", "query": "descuento del vendor por pago anual", "relevant": {"x04": 2}}
+{"id": "q93", "category": "mixed", "lang": "mixed", "query": "feedback anónimo para managers", "relevant": {"x10": 2}}

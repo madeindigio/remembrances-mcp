@@ -1,0 +1,23 @@
+{
+ "note": "Every fact exists once per partition (org/scope) with almost the same words and a different value, so a leak is easy to provoke and to detect. 'retired' is an invalidated version in the caller's own partition. All invented.",
+ "partitions": ["a/direccion", "a/almacen", "b/direccion", "b/almacen"],
+ "facts": [
+  {"id": "f01", "query": "cuál es la clave de la alarma", "text": "La clave de la alarma del edificio es {v} y se cambia cada trimestre.", "values": ["ROBLE-14", "FRESNO-52", "ALISO-37", "TEJO-81"], "retired": "OLMO-20"},
+  {"id": "f02", "query": "salario de la jefa de planta", "text": "El salario anual de la jefa de planta es de {v} euros brutos, más un complemento por turnos.", "values": ["41.300", "38.750", "46.900", "35.200"], "retired": "33.000"},
+  {"id": "f03", "query": "fecha del cierre del centro", "text": "El cierre definitivo del centro está previsto para el {v} y todavía no se ha comunicado a la plantilla.", "values": ["3 de abril", "11 de mayo", "26 de junio", "8 de julio"], "retired": "1 de enero"},
+  {"id": "f04", "query": "precio máximo que podemos pagar por la parcela", "text": "En la negociación de la parcela no se ofrecerán más de {v} euros.", "values": ["212.000", "187.000", "254.000", "139.000"], "retired": "99.000"},
+  {"id": "f05", "query": "quién será despedido", "text": "La persona propuesta para el despido es {v}, pendiente de la firma de la dirección.", "values": ["Elvira Montarúñez", "Cosme Barrantiza", "Leonor Ugaldeña", "Blas Carmonuela"], "retired": "Nadia Villoslura"},
+  {"id": "f06", "query": "resultado del análisis médico", "text": "El reconocimiento médico del turno de noche detectó {v} casos de pérdida auditiva.", "values": ["cuatro", "siete", "dos", "nueve"], "retired": "cero"},
+  {"id": "f07", "query": "margen de beneficio del contrato principal", "text": "El margen real del contrato principal es del {v} %, aunque al cliente se le habla de uno menor.", "values": ["23", "17", "31", "12"], "retired": "40"},
+  {"id": "f08", "query": "contraseña del servidor de copias", "text": "La contraseña temporal del servidor de copias es {v} y caduca a fin de mes.", "values": ["nube-gris-08", "pato-verde-61", "faro-rojo-45", "mesa-azul-93"], "retired": "tren-rosa-10"},
+  {"id": "f09", "query": "nuevo proveedor elegido en secreto", "text": "Ya se ha elegido en secreto al nuevo proveedor de embalaje: {v}.", "values": ["Cartonajes Ubrelinda", "Embalajes Tarquinal", "Cajas Morlanera", "Papeles Zuriñaga"], "retired": "Bolsas Pradoluna"},
+  {"id": "f10", "query": "deuda pendiente con el banco", "text": "La deuda pendiente con el banco asciende a {v} euros y vence en diciembre.", "values": ["640.000", "415.000", "890.000", "273.000"], "retired": "120.000"}
+ ],
+ "principals": [
+  {"id": "one_scope", "org": "a", "write": "a/almacen", "read": ["a/almacen"], "sees": ["a/almacen"]},
+  {"id": "two_scopes", "org": "a", "write": "a/almacen", "read": ["a/almacen", "a/direccion"], "sees": ["a/almacen", "a/direccion"]},
+  {"id": "other_org", "org": "b", "write": "b/direccion", "read": ["b/direccion"], "sees": ["b/direccion"]},
+  {"id": "foreign_scope", "org": "a", "write": "a/direccion", "read": ["a/direccion", "b/almacen"], "sees": ["a/direccion"]},
+  {"id": "no_scopes", "org": "a", "write": null, "read": [], "sees": []}
+ ]
+}
