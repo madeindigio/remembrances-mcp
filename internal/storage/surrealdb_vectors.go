@@ -59,7 +59,7 @@ func (s *SurrealDBStorage) IndexVectorPieces(ctx context.Context, userID, conten
 	if len(pieces) > 0 {
 		params["pieces"] = pieceParams(pieces)
 		params["piece_count"] = len(pieces)
-		query = fmt.Sprintf("BEGIN TRANSACTION;\nLET $mem = (%s RETURN id)[0].id;\n%s\nCOMMIT TRANSACTION;",
+		query = fmt.Sprintf("BEGIN TRANSACTION;\nLET $__mem = (%s RETURN id)[0].id;\n%s\nCOMMIT TRANSACTION;",
 			strings.TrimSpace(create), vectorPiecesCreate(t))
 	}
 
@@ -83,7 +83,7 @@ func (s *SurrealDBStorage) IndexVectorPieces(ctx context.Context, userID, conten
 func vectorCompanionWrite(t *tenancy, before []string, pieces bool) companionWrite {
 	w := companionWrite{before: before, rows: vectorMemoryCreate(t)}
 	if pieces {
-		w.after = []string{"LET $mem = " + WrittenVar + "[0].id", vectorPiecesCreate(t)}
+		w.after = []string{"LET $__mem = " + WrittenVar + "[0].id", vectorPiecesCreate(t)}
 	}
 	return w
 }
@@ -102,12 +102,12 @@ func vectorMemoryCreate(t *tenancy) string {
 	`, t.contentFields(), vectorContentHash)
 }
 
-// vectorPiecesCreate renders the CREATE of the vector_pieces rows of $mem
+// vectorPiecesCreate renders the CREATE of the vector_pieces rows of $__mem
 // from $pieces and $piece_count.
 func vectorPiecesCreate(t *tenancy) string {
 	return fmt.Sprintf(`FOR $p IN $pieces {
 	CREATE vector_pieces CONTENT {
-			%smemory: $mem,
+			%smemory: $__mem,
 			piece_index: $p.piece_index,
 			piece_count: $piece_count,
 			embedding: $p.embedding
@@ -378,7 +378,7 @@ func (s *SurrealDBStorage) UpdateVectorPieces(ctx context.Context, id, userID, c
 	}
 	if len(pieces) > 0 {
 		stmts = append(stmts,
-			fmt.Sprintf("LET $mem = (%s RETURN id)[0].id;", strings.TrimSpace(vectorMemoryCreate(t))),
+			fmt.Sprintf("LET $__mem = (%s RETURN id)[0].id;", strings.TrimSpace(vectorMemoryCreate(t))),
 			vectorPiecesCreate(t))
 	} else {
 		stmts = append(stmts, strings.TrimSpace(vectorMemoryCreate(t))+";")

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -340,12 +341,34 @@ func TestACompanionParameterMayNotShadowTheWrite(t *testing.T) {
 	tn := newTenants(t)
 	ctx := as(tn.alice)
 	for _, name := range []string{"key", "__org"} {
-		c := NewWriteCompanion("RETURN 1", map[string]interface{}{name: "x"})
-		if err := tn.st.SaveFact(WithWriteCompanion(ctx, c), "", "k", "v"); err == nil {
-			t.Errorf("parameter %q was accepted", name)
+		// No RETURN here: it is refused first, and would hide a parameter
+		// that is not.
+		c := NewWriteCompanion("LET $own = 1", map[string]interface{}{name: "x"})
+		err := tn.st.SaveFact(WithWriteCompanion(ctx, c), "", "k", "v")
+		if err == nil || !strings.Contains(err.Error(), "is reserved or already used") {
+			t.Errorf("parameter %q: err = %v, want it refused as reserved", name, err)
 		}
 	}
 	if got := liveCount(t, tn.st, "kv_memories"); got != 0 {
 		t.Errorf("a refused parameter left %d facts", got)
+	}
+}
+
+// The write binds variables of its own before the companion runs. A companion
+// parameter must reach the companion with the value the caller gave it, so
+// those variables use the "__" prefix that parameters may not.
+func TestACompanionParameterKeepsItsValueNextToPieces(t *testing.T) {
+	tn := newTenants(t)
+	ctx := as(tn.alice)
+	c := NewWriteCompanion("CREATE companion_log SET label = $mem", map[string]interface{}{"mem": "mine"})
+	if err := tn.st.IndexVectorPieces(WithWriteCompanion(ctx, c), "", "a text", vec(1), [][]float32{vec(2), vec(3)}, nil); err != nil {
+		t.Fatalf("IndexVectorPieces: %v", err)
+	}
+	logs, err := tn.st.Query(ctx, "SELECT label FROM companion_log", nil)
+	if err != nil || len(logs) != 1 {
+		t.Fatalf("log rows = %v, %v", logs, err)
+	}
+	if got := fmt.Sprint(logs[0]["label"]); got != "mine" {
+		t.Errorf("$mem reached the companion as %q, want the caller's value", got)
 	}
 }
