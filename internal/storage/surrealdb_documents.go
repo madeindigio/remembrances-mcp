@@ -40,10 +40,6 @@ func (s *SurrealDBStorage) SaveDocument(ctx context.Context, filePath, content s
 
 	invalidate := fmt.Sprintf("UPDATE knowledge_base SET %s %s",
 		t.invalidateSet(), t.where("file_path = $file_path"))
-	if _, err := s.query(ctx, invalidate, params); err != nil {
-		return fmt.Errorf("failed to invalidate the existing document: %w", err)
-	}
-
 	create := fmt.Sprintf(`
 		CREATE knowledge_base CONTENT {
 			%suser_id: $user_id,
@@ -54,8 +50,17 @@ func (s *SurrealDBStorage) SaveDocument(ctx context.Context, filePath, content s
 			content_hash: %s
 		}
 	`, t.contentFields(), documentContentHash)
-	if _, err := s.query(ctx, create, params); err != nil {
-		return fmt.Errorf("failed to create document: %w", err)
+	if c := WriteCompanionFromContext(ctx); c != nil {
+		if _, err := s.commitWithCompanion(ctx, c, companionWrite{before: []string{invalidate}, rows: create}, params); err != nil {
+			return fmt.Errorf("failed to save document: %w", err)
+		}
+	} else {
+		if _, err := s.query(ctx, invalidate, params); err != nil {
+			return fmt.Errorf("failed to invalidate the existing document: %w", err)
+		}
+		if _, err := s.query(ctx, create, params); err != nil {
+			return fmt.Errorf("failed to create document: %w", err)
+		}
 	}
 
 	if err := s.updateUserStat(ctx, t.Principal().LegacyUserID, "document_count", 1); err != nil {
@@ -104,7 +109,7 @@ func (s *SurrealDBStorage) DeleteDocument(ctx context.Context, filePath string) 
 
 	query := fmt.Sprintf("UPDATE knowledge_base SET %s %s", t.invalidateSet(),
 		t.where("(source_file = $file_path OR file_path = $file_path)"))
-	if _, err := s.query(ctx, query, t.params(map[string]interface{}{"file_path": filePath})); err != nil {
+	if err := s.runWrite(ctx, query, t.params(map[string]interface{}{"file_path": filePath})); err != nil {
 		return fmt.Errorf("failed to delete document: %w", err)
 	}
 
@@ -230,6 +235,16 @@ func (s *SurrealDBStorage) SaveDocumentChunks(ctx context.Context, filePath stri
 		metadata = map[string]interface{}{}
 	}
 
+	if c := WriteCompanionFromContext(ctx); c != nil {
+		if err := s.saveDocumentChunksWithCompanion(ctx, t, c, filePath, chunks, embeddings, metadata); err != nil {
+			return err
+		}
+		if err := s.updateUserStat(ctx, t.Principal().LegacyUserID, "document_count", 1); err != nil {
+			slog.Warn("failed to update document_count stat", "error", err)
+		}
+		return nil
+	}
+
 	// Invalidate the previous generation of chunks first, so the unique
 	// (org_id, scope, file_path, valid_to) key is free for the new ones.
 	invalidate := fmt.Sprintf("UPDATE knowledge_base SET %s %s", t.invalidateSet(),
@@ -257,20 +272,12 @@ func (s *SurrealDBStorage) SaveDocumentChunks(ctx context.Context, filePath stri
 	`, t.contentFields(), documentContentHash)
 
 	for i, chunk := range chunks {
-		// Chunk metadata is the document metadata plus the chunk coordinates.
-		chunkMetadata := make(map[string]interface{}, len(metadata)+2)
-		for k, v := range metadata {
-			chunkMetadata[k] = v
-		}
-		chunkMetadata["chunk_index"] = i
-		chunkMetadata["chunk_count"] = chunkCount
-
 		params := t.params(map[string]interface{}{
 			// A unique file_path per chunk keeps the uniqueness index usable.
-			"file_path":   fmt.Sprintf("%s#chunk%d", filePath, i),
+			"file_path":   documentChunkPath(filePath, i),
 			"content":     chunk,
 			"embedding":   normalizeEmbedding(embeddings[i]),
-			"metadata":    chunkMetadata,
+			"metadata":    documentChunkMetadata(metadata, i, chunkCount),
 			"chunk_index": i,
 			"chunk_count": chunkCount,
 			"source_file": filePath,
@@ -287,6 +294,67 @@ func (s *SurrealDBStorage) SaveDocumentChunks(ctx context.Context, filePath stri
 		slog.Warn("failed to update document_count stat", "error", err)
 	}
 
+	return nil
+}
+
+// documentChunkPath is the file_path of one chunk row.
+func documentChunkPath(filePath string, index int) string {
+	return fmt.Sprintf("%s#chunk%d", filePath, index)
+}
+
+// documentChunkMetadata is the document metadata plus the chunk coordinates.
+func documentChunkMetadata(metadata map[string]interface{}, index, count int) map[string]interface{} {
+	out := make(map[string]interface{}, len(metadata)+2)
+	for k, v := range metadata {
+		out[k] = v
+	}
+	out["chunk_index"] = index
+	out["chunk_count"] = count
+	return out
+}
+
+// saveDocumentChunksWithCompanion stores the rows SaveDocumentChunks stores,
+// all of them and the companion in one transaction.
+func (s *SurrealDBStorage) saveDocumentChunksWithCompanion(ctx context.Context, t *tenancy, c *WriteCompanion, filePath string, chunks []string, embeddings [][]float32, metadata map[string]interface{}) error {
+	rows := make([]map[string]interface{}, len(chunks))
+	for i, chunk := range chunks {
+		rows[i] = map[string]interface{}{
+			"file_path":   documentChunkPath(filePath, i),
+			"content":     chunk,
+			"embedding":   normalizeEmbedding(embeddings[i]),
+			"metadata":    documentChunkMetadata(metadata, i, len(chunks)),
+			"chunk_index": i,
+		}
+	}
+	live := t.where("(source_file = $file_path OR file_path = $file_path)")
+	create := fmt.Sprintf(`FOR $c IN $chunks {
+	CREATE knowledge_base CONTENT {
+			%suser_id: $user_id,
+			file_path: $c.file_path,
+			content: $c.content,
+			embedding: $c.embedding,
+			metadata: $c.metadata,
+			chunk_index: $c.chunk_index,
+			chunk_count: $chunk_count,
+			source_file: $file_path,
+			content_hash: %s
+		} RETURN NONE;
+}`, t.contentFields(), migrations.ContentHashSurrealExpr("$c.content"))
+
+	// The previous generation is invalidated first, so the live rows of the
+	// path are exactly the ones the loop creates.
+	_, err := s.commitWithCompanion(ctx, c, companionWrite{
+		before: []string{fmt.Sprintf("UPDATE knowledge_base SET %s %s", t.invalidateSet(), live), create},
+		rows:   "SELECT id, version, created_at, chunk_index FROM knowledge_base " + live + " ORDER BY chunk_index ASC",
+	}, t.params(map[string]interface{}{
+		"file_path":   filePath,
+		"chunks":      rows,
+		"chunk_count": len(chunks),
+		"user_id":     t.Principal().LegacyUserID,
+	}))
+	if err != nil {
+		return fmt.Errorf("failed to save document chunks: %w", err)
+	}
 	return nil
 }
 

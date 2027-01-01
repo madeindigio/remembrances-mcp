@@ -41,10 +41,6 @@ func (s *SurrealDBStorage) SaveFact(ctx context.Context, userID, key string, val
 
 	invalidate := fmt.Sprintf("UPDATE kv_memories SET %s %s",
 		t.invalidateSet(), t.where("key = $key"))
-	if _, err := s.query(ctx, invalidate, params); err != nil {
-		return fmt.Errorf("failed to invalidate the existing fact: %w", err)
-	}
-
 	create := fmt.Sprintf(`
 		CREATE kv_memories CONTENT {
 			%suser_id: $user_id,
@@ -53,8 +49,17 @@ func (s *SurrealDBStorage) SaveFact(ctx context.Context, userID, key string, val
 			content_hash: %s
 		}
 	`, t.contentFields(), factContentHash)
-	if _, err := s.query(ctx, create, params); err != nil {
-		return fmt.Errorf("failed to save fact: %w", err)
+	if c := WriteCompanionFromContext(ctx); c != nil {
+		if _, err := s.commitWithCompanion(ctx, c, companionWrite{before: []string{invalidate}, rows: create}, params); err != nil {
+			return fmt.Errorf("failed to save fact: %w", err)
+		}
+	} else {
+		if _, err := s.query(ctx, invalidate, params); err != nil {
+			return fmt.Errorf("failed to invalidate the existing fact: %w", err)
+		}
+		if _, err := s.query(ctx, create, params); err != nil {
+			return fmt.Errorf("failed to save fact: %w", err)
+		}
 	}
 
 	// Recalculate statistics after mutation
@@ -122,7 +127,7 @@ func (s *SurrealDBStorage) DeleteFact(ctx context.Context, userID, key string) e
 	}
 
 	query := fmt.Sprintf("UPDATE kv_memories SET %s %s", t.invalidateSet(), t.where("key = $key"))
-	if _, err := s.query(ctx, query, t.params(map[string]interface{}{"key": key})); err != nil {
+	if err := s.runWrite(ctx, query, t.params(map[string]interface{}{"key": key})); err != nil {
 		return fmt.Errorf("failed to delete fact: %w", err)
 	}
 

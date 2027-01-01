@@ -88,6 +88,7 @@ func (tm *ToolManager) withPrincipal(reg toolRegistrar) toolRegistrar {
 func withPrincipalResolver(reg toolRegistrar, own ToolPrincipalResolver) toolRegistrar {
 	return func(name string, tool *protocol.Tool, handler func(context.Context, *protocol.CallToolRequest) (*protocol.CallToolResult, error)) error {
 		wrapped := func(ctx context.Context, req *protocol.CallToolRequest) (*protocol.CallToolResult, error) {
+			ctx = NewToolNameContext(ctx, name)
 			resolver := own
 			if resolver == nil {
 				resolver = DefaultPrincipalResolver()
