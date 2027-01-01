@@ -55,7 +55,7 @@ func (s *SurrealDBStorage) saveCodeChunkAttempt(ctx context.Context, chunk *Code
 
 	// Check if the chunk is already stored in one of the caller's scopes.
 	existsQuery := fmt.Sprintf("SELECT id FROM code_chunks %s",
-		t.where("symbol_id = $symbol_id", "chunk_index = $chunk_index"))
+		t.where("project_id = $project_id", "symbol_id = $symbol_id", "chunk_index = $chunk_index"))
 	existsResult, err := s.query(ctx, existsQuery, params)
 	if err != nil {
 		return fmt.Errorf("failed to check existing chunk: %w", err)
@@ -103,7 +103,7 @@ func (s *SurrealDBStorage) saveCodeChunkAttempt(ctx context.Context, chunk *Code
 				symbol_type = $symbol_type,
 				language = $language
 			%s
-		`, t.updateSet(), t.where("symbol_id = $symbol_id", "chunk_index = $chunk_index"))
+		`, t.updateSet(), t.where("project_id = $project_id", "symbol_id = $symbol_id", "chunk_index = $chunk_index"))
 		if _, err := s.query(ctx, query, params); err != nil {
 			return fmt.Errorf("failed to update chunk: %w", err)
 		}
@@ -143,7 +143,11 @@ func (s *SurrealDBStorage) DeleteChunksBySymbol(ctx context.Context, symbolID st
 		return err
 	}
 
-	query := fmt.Sprintf("DELETE FROM code_chunks %s;", t.whereAny("symbol_id = $symbol_id"))
+	if err := s.requireWritable(ctx, t, "code_chunks", "symbol_id = $symbol_id", map[string]interface{}{"symbol_id": symbolID}); err != nil {
+		return err
+	}
+
+	query := fmt.Sprintf("DELETE FROM code_chunks %s;", t.whereAnyWritable("symbol_id = $symbol_id"))
 	params := t.params(map[string]interface{}{"symbol_id": symbolID})
 	return s.withTxnRetry(ctx, func(ctx context.Context) error {
 		_, err := s.query(ctx, query, params)
@@ -158,8 +162,13 @@ func (s *SurrealDBStorage) DeleteChunksByFile(ctx context.Context, projectID, fi
 		return err
 	}
 
+	where, err := s.codeIndexRows(ctx, t, projectID)
+	if err != nil {
+		return err
+	}
+
 	query := fmt.Sprintf("DELETE FROM code_chunks %s;",
-		t.whereAny("project_id = $project_id", "file_path = $file_path"))
+		where("project_id = $project_id", "file_path = $file_path"))
 	params := t.params(map[string]interface{}{
 		"project_id": projectID,
 		"file_path":  filePath,

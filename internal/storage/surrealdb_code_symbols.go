@@ -337,8 +337,13 @@ func (s *SurrealDBStorage) DeleteSymbolsByFile(ctx context.Context, projectID, f
 		return err
 	}
 
+	where, err := s.codeIndexRows(ctx, t, projectID)
+	if err != nil {
+		return err
+	}
+
 	query := fmt.Sprintf("DELETE FROM code_symbols %s;",
-		t.whereAny("project_id = $project_id", "file_path = $file_path"))
+		where("project_id = $project_id", "file_path = $file_path"))
 	params := t.params(map[string]interface{}{
 		"project_id": projectID,
 		"file_path":  filePath,

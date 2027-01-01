@@ -243,6 +243,9 @@ func kbStorageError(what, code string, err error) error {
 	if errors.Is(err, storage.ErrKBReasonWithoutStatusChange) {
 		return fmt.Errorf("%s: a reason is recorded only with a status change, and the document already has this status: give a different status or leave reason out", what)
 	}
+	if errors.Is(err, storage.ErrReadOnlyScope) {
+		return fmt.Errorf("%s: %w", what, err)
+	}
 	slog.Warn("kb: storage call failed", "code", code)
 	return fmt.Errorf("%s: storage error (code=%s)", what, code)
 }

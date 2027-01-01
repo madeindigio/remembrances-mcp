@@ -428,6 +428,11 @@ func (jm *JobManager) ReindexProject(ctx context.Context, projectID string) (*Jo
 		return nil, fmt.Errorf("project not found: %s", projectID)
 	}
 
+	// Refused here rather than in the queued job, which could only fail.
+	if !project.Writable {
+		return nil, storage.ErrReadOnlyScope
+	}
+
 	// Submit new job
 	return jm.SubmitJob(ctx, project.RootPath, project.Name)
 }

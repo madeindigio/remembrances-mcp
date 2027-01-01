@@ -40,7 +40,7 @@ func (s *SurrealDBStorage) SaveFact(ctx context.Context, userID, key string, val
 	})
 
 	invalidate := fmt.Sprintf("UPDATE kv_memories SET %s %s",
-		t.invalidateSet(), t.where("key = $key"))
+		t.invalidateSet(), t.whereWritable("key = $key"))
 	if _, err := s.query(ctx, invalidate, params); err != nil {
 		return fmt.Errorf("failed to invalidate the existing fact: %w", err)
 	}
@@ -121,7 +121,10 @@ func (s *SurrealDBStorage) DeleteFact(ctx context.Context, userID, key string) e
 		return err
 	}
 
-	query := fmt.Sprintf("UPDATE kv_memories SET %s %s", t.invalidateSet(), t.where("key = $key"))
+	if err := s.requireWritable(ctx, t, "kv_memories", "key = $key", map[string]interface{}{"key": key}); err != nil {
+		return err
+	}
+	query := fmt.Sprintf("UPDATE kv_memories SET %s %s", t.invalidateSet(), t.whereWritable("key = $key"))
 	if _, err := s.query(ctx, query, t.params(map[string]interface{}{"key": key})); err != nil {
 		return fmt.Errorf("failed to delete fact: %w", err)
 	}

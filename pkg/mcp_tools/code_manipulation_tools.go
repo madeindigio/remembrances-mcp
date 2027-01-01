@@ -193,6 +193,13 @@ func (cmtm *CodeManipulationToolManager) resolveSymbol(ctx context.Context, proj
 		return nil, fmt.Errorf("project not found: %s", projectID)
 	}
 
+	// Reading a project does not allow editing its files. This comes before
+	// anything touches the disk: the index refuses the change too, but only
+	// after the file has been rewritten.
+	if !project.Writable {
+		return nil, storage.ErrReadOnlyScope
+	}
+
 	// For a tenant the project root itself must be inside one of
 	// the operator's code-tools-roots.
 	if err := indexer.CheckCodeToolsRoot(ctx, project.RootPath); err != nil {

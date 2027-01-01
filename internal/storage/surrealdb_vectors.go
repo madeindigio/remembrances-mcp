@@ -339,6 +339,9 @@ func (s *SurrealDBStorage) UpdateVectorPieces(ctx context.Context, id, userID, c
 		return fmt.Errorf("invalid vector id %q: expected vector_memories:<key>", id)
 	}
 
+	if err := s.requireWritable(ctx, t, "vector_memories", "id = type::record('vector_memories', $id_key)", map[string]interface{}{"id_key": key}); err != nil {
+		return err
+	}
 	params := t.params(map[string]interface{}{
 		"id_key":    key,
 		"content":   content,
@@ -373,8 +376,8 @@ func (s *SurrealDBStorage) UpdateVectorPieces(ctx context.Context, id, userID, c
 func vectorInvalidate(t *tenancy) string {
 	return fmt.Sprintf("UPDATE vector_memories SET %[1]s %[2]s;\nUPDATE vector_pieces SET %[1]s %[3]s",
 		t.invalidateSet(),
-		t.where("id = type::record('vector_memories', $id_key)"),
-		t.where("memory = type::record('vector_memories', $id_key)"))
+		t.whereWritable("id = type::record('vector_memories', $id_key)"),
+		t.whereWritable("memory = type::record('vector_memories', $id_key)"))
 }
 
 // DeleteVector invalidates a vector memory and its pieces in the caller's
@@ -388,6 +391,9 @@ func (s *SurrealDBStorage) DeleteVector(ctx context.Context, id, userID string) 
 	key, ok := keyOfTable(id, "vector_memories")
 	if !ok {
 		return fmt.Errorf("invalid vector id %q: expected vector_memories:<key>", id)
+	}
+	if err := s.requireWritable(ctx, t, "vector_memories", "id = type::record('vector_memories', $id_key)", map[string]interface{}{"id_key": key}); err != nil {
+		return err
 	}
 	query := "BEGIN TRANSACTION;\n" + vectorInvalidate(t) + ";\nCOMMIT TRANSACTION;"
 	if _, err := s.query(ctx, query, t.params(map[string]interface{}{"id_key": key})); err != nil {

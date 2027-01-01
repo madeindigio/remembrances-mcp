@@ -364,6 +364,9 @@ func (idx *Indexer) ReindexFile(ctx context.Context, projectID, filePath string)
 	if project == nil {
 		return fmt.Errorf("project not found: %s", projectID)
 	}
+	if !project.Writable {
+		return storage.ErrReadOnlyScope
+	}
 	if err := CheckCodeToolsRoot(ctx, project.RootPath); err != nil {
 		return err
 	}

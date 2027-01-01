@@ -39,7 +39,7 @@ func (s *SurrealDBStorage) SaveDocument(ctx context.Context, filePath, content s
 	})
 
 	invalidate := fmt.Sprintf("UPDATE knowledge_base SET %s %s",
-		t.invalidateSet(), t.where("file_path = $file_path"))
+		t.invalidateSet(), t.whereWritable("file_path = $file_path"))
 	if _, err := s.query(ctx, invalidate, params); err != nil {
 		return fmt.Errorf("failed to invalidate the existing document: %w", err)
 	}
@@ -102,8 +102,11 @@ func (s *SurrealDBStorage) DeleteDocument(ctx context.Context, filePath string) 
 		return err
 	}
 
+	if err := s.requireWritable(ctx, t, "knowledge_base", "(source_file = $file_path OR file_path = $file_path)", map[string]interface{}{"file_path": filePath}); err != nil {
+		return err
+	}
 	query := fmt.Sprintf("UPDATE knowledge_base SET %s %s", t.invalidateSet(),
-		t.where("(source_file = $file_path OR file_path = $file_path)"))
+		t.whereWritable("(source_file = $file_path OR file_path = $file_path)"))
 	if _, err := s.query(ctx, query, t.params(map[string]interface{}{"file_path": filePath})); err != nil {
 		return fmt.Errorf("failed to delete document: %w", err)
 	}
@@ -233,7 +236,7 @@ func (s *SurrealDBStorage) SaveDocumentChunks(ctx context.Context, filePath stri
 	// Invalidate the previous generation of chunks first, so the unique
 	// (org_id, scope, file_path, valid_to) key is free for the new ones.
 	invalidate := fmt.Sprintf("UPDATE knowledge_base SET %s %s", t.invalidateSet(),
-		t.where("(source_file = $file_path OR file_path = $file_path)"))
+		t.whereWritable("(source_file = $file_path OR file_path = $file_path)"))
 	if err := s.withTxnRetry(ctx, func(ctx context.Context) error {
 		_, err := s.query(ctx, invalidate, t.params(map[string]interface{}{"file_path": filePath}))
 		return err

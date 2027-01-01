@@ -409,7 +409,10 @@ func (s *SurrealDBStorage) DeleteEntity(ctx context.Context, entityID string) er
 	}
 
 	condition, own := entityLookup(entityID)
-	query := fmt.Sprintf("UPDATE entities SET %s %s", t.invalidateSet(), t.where(condition))
+	if err := s.requireWritable(ctx, t, "entities", condition, own); err != nil {
+		return err
+	}
+	query := fmt.Sprintf("UPDATE entities SET %s %s", t.invalidateSet(), t.whereWritable(condition))
 	if _, err := s.query(ctx, query, t.params(own)); err != nil {
 		return fmt.Errorf("failed to delete entity: %w", err)
 	}

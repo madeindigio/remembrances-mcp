@@ -76,7 +76,17 @@ func (s *scopedStorage) GetCodeProject(ctx context.Context, projectID string) (*
 	if err := s.record(ctx, "GetCodeProject"); err != nil {
 		return nil, err
 	}
-	return s.project, nil
+	return ownProject(s.project), nil
+}
+
+// ownProject is p as GetCodeProject answers it to a caller that may write it.
+func ownProject(p *storage.CodeProject) *storage.CodeProject {
+	if p == nil {
+		return nil
+	}
+	own := *p
+	own.Writable = true
+	return &own
 }
 
 func (s *scopedStorage) UpdateProjectWatcher(ctx context.Context, projectID string, enabled bool) error {

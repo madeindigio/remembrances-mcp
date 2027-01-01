@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -348,6 +349,61 @@ func (t *tenancy) params(own map[string]interface{}) map[string]interface{} {
 // tenant clauses so the index-serving prefix comes first.
 func (t *tenancy) where(conditions ...string) string {
 	return t.whereWith(livePredicate, conditions...)
+}
+
+// writable renders the condition that a row is in the caller's write scope.
+// Being able to read a scope does not allow replacing or deleting what others
+// keep in it.
+//
+// A legacy principal also changes the rows the v13 backfill could not assign
+// to anybody. They are its own rows from before scopes existed, and it writes
+// to no other scope that could hold them.
+func (t *tenancy) writable() string {
+	condition := "scope = type::record($" + paramScope + ")"
+	if t.p.FromLegacyPath() {
+		condition = "(" + condition + " OR scope = " + migrations.LegacyUnassignedScopeID + ")"
+	}
+	return condition
+}
+
+// canWrite is writable for a scope id already read from a row.
+func (t *tenancy) canWrite(scope string) bool {
+	return scope == t.p.WriteScope || (t.p.FromLegacyPath() && scope == migrations.LegacyUnassignedScopeID)
+}
+
+// whereWritable is where for the rows a mutation may change.
+func (t *tenancy) whereWritable(conditions ...string) string {
+	return t.where(append([]string{t.writable()}, conditions...)...)
+}
+
+// whereAnyWritable is whereWritable without the valid_to restriction, for the
+// code index, which deletes rows instead of invalidating them.
+func (t *tenancy) whereAnyWritable(conditions ...string) string {
+	return t.whereAny(append([]string{t.writable()}, conditions...)...)
+}
+
+// ErrReadOnlyScope is returned by an update or a delete of something the
+// caller can read but not change.
+var ErrReadOnlyScope = errors.New("storage: this is in a scope the caller can read but not write")
+
+// requireWritable refuses a mutation whose target exists only in scopes the
+// caller can read. A target the caller cannot see is not an error here, so the
+// answer never tells whether one exists. It explains a refusal; what keeps the
+// other scopes untouched is whereWritable in the mutation itself.
+func (s *SurrealDBStorage) requireWritable(ctx context.Context, t *tenancy, table, condition string, own map[string]interface{}) error {
+	result, err := s.query(ctx, fmt.Sprintf("SELECT %s AS writable FROM %s %s", t.writable(), table, t.where(condition)), t.params(own))
+	if err != nil {
+		return fmt.Errorf("failed to check the write scope: %w", err)
+	}
+	if result == nil || len(*result) == 0 || len((*result)[0].Result) == 0 {
+		return nil
+	}
+	for _, row := range (*result)[0].Result {
+		if ok, _ := row["writable"].(bool); ok {
+			return nil
+		}
+	}
+	return ErrReadOnlyScope
 }
 
 // whereAny is where without the valid_to restriction, for the few callers that

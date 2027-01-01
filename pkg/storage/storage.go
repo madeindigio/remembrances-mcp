@@ -191,6 +191,9 @@ var (
 	// ErrNoPrincipal is the fail-closed error: no principal, deny.
 	ErrNoPrincipal = storage.ErrNoPrincipal
 
+	// ErrReadOnlyScope refuses a change to something the caller can only read.
+	ErrReadOnlyScope = storage.ErrReadOnlyScope
+
 	// SetEmbeddingDimension sets the vector dimension the schema is built
 	// for. A module that provides its own embedder has to be able to declare
 	// the dimension it produces.

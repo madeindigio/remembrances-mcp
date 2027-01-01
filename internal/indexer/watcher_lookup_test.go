@@ -34,7 +34,7 @@ func (s *byIDStorage) GetCodeProject(ctx context.Context, projectID string) (*st
 		return nil, err
 	}
 	p, _ := principal.FromContext(ctx)
-	return s.projects[p.Org][projectID], nil
+	return ownProject(s.projects[p.Org][projectID]), nil
 }
 
 func (s *byIDStorage) ListCodeProjects(ctx context.Context) ([]storage.CodeProject, error) {
