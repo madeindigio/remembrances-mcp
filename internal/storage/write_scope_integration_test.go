@@ -350,6 +350,7 @@ func TestACompanionWriteStaysInTheWriteScope(t *testing.T) {
 	for _, err := range []error{
 		tn.st.SaveFact(owner, "", "colour", "green"),
 		tn.st.SaveDocument(owner, "doc.md", "text", vec(1), nil),
+		tn.st.SaveDocumentChunks(owner, "long.md", []string{"one", "two"}, [][]float32{vec(1), vec(2)}, nil),
 		tn.st.IndexVectorPieces(owner, "", "text", vec(1), [][]float32{vec(2), vec(3)}, nil),
 	} {
 		if err != nil {
@@ -364,6 +365,9 @@ func TestACompanionWriteStaysInTheWriteScope(t *testing.T) {
 	}{
 		"SaveFact":     {false, func(ctx context.Context) error { return tn.st.SaveFact(ctx, "", "colour", "red") }},
 		"SaveDocument": {false, func(ctx context.Context) error { return tn.st.SaveDocument(ctx, "doc.md", "mine", vec(5), nil) }},
+		"SaveDocumentChunks": {false, func(ctx context.Context) error {
+			return tn.st.SaveDocumentChunks(ctx, "long.md", []string{"mine"}, [][]float32{vec(5)}, nil)
+		}},
 		"UpdateVector": {true, func(ctx context.Context) error { return tn.st.UpdateVector(ctx, vector, "", "new", vec(4), nil) }},
 		"DeleteVector": {true, func(ctx context.Context) error { return tn.st.DeleteVector(ctx, vector, "") }},
 	} {
@@ -376,7 +380,7 @@ func TestACompanionWriteStaysInTheWriteScope(t *testing.T) {
 			t.Errorf("%s: committed = %v", name, c.Committed())
 		}
 	}
-	for table, want := range map[string]int{"kv_memories": 1, "knowledge_base": 1, "vector_memories": 1, "vector_pieces": 2} {
+	for table, want := range map[string]int{"kv_memories": 1, "knowledge_base": 3, "vector_memories": 1, "vector_pieces": 2} {
 		if got := len(liveIDs(t, tn.st, table, "mem_scope:a1")); got != want {
 			t.Errorf("%s: the other scope has %d live rows, want %d", table, got, want)
 		}

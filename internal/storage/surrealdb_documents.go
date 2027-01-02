@@ -329,7 +329,7 @@ func (s *SurrealDBStorage) saveDocumentChunksWithCompanion(ctx context.Context, 
 			"chunk_index": i,
 		}
 	}
-	live := t.where("(source_file = $file_path OR file_path = $file_path)")
+	live := t.whereWritable("(source_file = $file_path OR file_path = $file_path)")
 	create := fmt.Sprintf(`FOR $c IN $chunks {
 	CREATE knowledge_base CONTENT {
 			%suser_id: $user_id,
