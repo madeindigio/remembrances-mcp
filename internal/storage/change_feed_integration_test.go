@@ -282,6 +282,11 @@ func TestFeedWithManyWriters(t *testing.T) {
 	if err != nil {
 		want = 500
 	}
+	// A page is empty when all its rows change again during the wait. This one
+	// does not, so the first page has a row however slow the machine is.
+	if err := st.SaveFact(ctx, "", "rests", "x"); err != nil {
+		t.Fatal(err)
+	}
 	var writes atomic.Int64
 	var writers sync.WaitGroup
 	for g := range 8 {
