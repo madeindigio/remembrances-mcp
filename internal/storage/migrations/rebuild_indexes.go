@@ -15,7 +15,8 @@ const rebuildPoll = 200 * time.Millisecond
 
 // rebuildBytesPerValue is how much more memory the engine needs while it builds
 // an index, for each number in its vectors: measured with 100,140 rows, 23
-// bytes with 1,024 dimensions and 24 with 768; with 20,140 rows, 15.
+// bytes with 1,024 dimensions and 24 with 768; with 20,140 rows, 15. That was an
+// engine in memory: one on disk also caches what it reads, and took 32 to 50.
 const rebuildBytesPerValue = 24
 
 // RebuildVectorIndexes defines again, at the width it has, every vector index

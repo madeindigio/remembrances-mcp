@@ -41,7 +41,9 @@ func SetExactSearchMaxRows(n int) { exactSearchMaxRows.Store(int64(n)) }
 // VectorSearchPlan tells how a search reads for a caller that reads n live rows
 // of a table, or a negative number when the count failed: it compares them all
 // (exact), or asks the HNSW index for ef candidates. A module that writes its
-// own search uses it to follow the same rule, with the same setting.
+// own search uses it to follow the same rule, with the same setting. The core
+// does not count for a caller with more than 32 read scopes, so pass a negative
+// number for one.
 func VectorSearchPlan(n int) (exact bool, ef int) {
 	if n < 0 {
 		n = unknownRows

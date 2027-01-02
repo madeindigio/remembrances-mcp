@@ -206,7 +206,7 @@ remembrances-mcp rebuild-indexes
 Lee la misma configuración que el servidor, no cambia ninguna memoria, y se
 puede interrumpir y repetir. Como referencia: con 100.000 memorias de 1.024
 dimensiones tardó unos dos minutos y usó 2,4 GB más de memoria; con 20.000,
-cinco segundos y 300 MB. El comando dice antes cuánta necesita.
+cinco segundos y 300 MB. Un almacén en disco puede usar el doble de memoria. El comando dice antes cuánta necesita.
 
 ### Transporte
 

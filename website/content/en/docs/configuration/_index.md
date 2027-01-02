@@ -201,6 +201,7 @@ remembrances-mcp rebuild-indexes
 It reads the same configuration as the server, changes no memory, and can be
 interrupted and run again. For scale: 100,000 memories of 1,024 dimensions took
 about two minutes and 2.4 GB more memory; 20,000 took five seconds and 300 MB.
+A datastore on disk can take twice that memory.
 The command says first how much it needs.
 
 ### Transport

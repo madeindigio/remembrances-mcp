@@ -32,7 +32,8 @@ never a memory, and can be interrupted and run again.
 
 It needs time and memory on the machine that runs the datastore: 100,000
 memories of 1,024 dimensions took about two minutes and 2.4 GB more memory,
-and 20,000 took five seconds and 300 MB. It prints an estimate of the memory
+and 20,000 took five seconds and 300 MB. A datastore on disk can take twice
+that memory. It prints an estimate of the memory
 before it starts; use --dry-run to see only that.
 
 Stop every server that uses this datastore first.
@@ -99,7 +100,7 @@ func rebuildIndexes(ctx context.Context, st *storage.SurrealDBStorage, dryRun bo
 	start := time.Now()
 	n, memory, err := st.RebuildVectorIndexes(ctx, true)
 	if err == nil && n > 0 {
-		fmt.Fprintf(out, "Building %d vector indexes needs up to about %d MB more memory, on the machine that runs the datastore.\n", n, memory>>20+1)
+		fmt.Fprintf(out, "Building %d vector indexes needs about %d MB more memory, or twice that for a datastore on disk, on the machine that runs it.\n", n, memory>>20+1)
 		if !dryRun {
 			n, _, err = st.RebuildVectorIndexes(ctx, false)
 		}
