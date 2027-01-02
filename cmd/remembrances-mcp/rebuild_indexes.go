@@ -30,6 +30,11 @@ never a memory, and can be interrupted and run again.
               that needs, and write nothing
   --verbose   on failure, print the full error
 
+It needs time and memory on the machine that runs the datastore: 100,000
+memories of 1,024 dimensions took about two minutes and 2.4 GB more memory,
+and 20,000 took five seconds and 300 MB. It prints an estimate of the memory
+before it starts; use --dry-run to see only that.
+
 Stop every server that uses this datastore first.
 
 Exit codes: 0 done (or nothing to do); 1 failed; 2 bad usage; 3 the datastore
