@@ -38,6 +38,17 @@ func init() { exactSearchMaxRows.Store(DefaultExactSearchMaxRows) }
 // or less always uses the index.
 func SetExactSearchMaxRows(n int) { exactSearchMaxRows.Store(int64(n)) }
 
+// VectorSearchPlan tells how a search reads for a caller that reads n live rows
+// of a table, or a negative number when the count failed: it compares them all
+// (exact), or asks the HNSW index for ef candidates. A module that writes its
+// own search uses it to follow the same rule, with the same setting.
+func VectorSearchPlan(n int) (exact bool, ef int) {
+	if n < 0 {
+		n = unknownRows
+	}
+	return compareAll(n), searchEF(n)
+}
+
 // vectorWhere renders the WHERE clause of a search for the k rows of table
 // nearest to $param by field. The query must end in ORDER BY the similarity
 // and LIMIT k. Both forms have the filter of t.where(); they differ in how they

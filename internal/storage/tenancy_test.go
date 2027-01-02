@@ -428,3 +428,19 @@ func TestSearchEFGrowsWithTheReadableRows(t *testing.T) {
 		}
 	}
 }
+
+// TestVectorSearchPlan pins what a module sees: the setting of the process,
+// and the index when the count failed.
+func TestVectorSearchPlan(t *testing.T) {
+	t.Cleanup(func() { SetExactSearchMaxRows(DefaultExactSearchMaxRows) })
+	for _, c := range []struct {
+		limit, n int
+		exact    bool
+		ef       int
+	}{{10000, 0, true, 500}, {10000, 10000, true, 500}, {10000, 10001, false, 500}, {10000, -7, false, 500}, {10000, 100000, false, 1000}, {300, 301, false, 500}, {0, 0, false, 500}} {
+		SetExactSearchMaxRows(c.limit)
+		if exact, ef := VectorSearchPlan(c.n); exact != c.exact || ef != c.ef {
+			t.Errorf("limit %d, %d rows: %v, %d", c.limit, c.n, exact, ef)
+		}
+	}
+}
