@@ -152,6 +152,12 @@ ollama-model: "nomic-embed-text:latest"
 # what the model produces. Env: GOMEM_EMBEDDING_DIMENSION. 0 = measure.
 #embedding-dimension: 0
 
+# ========== Vector Search ==========
+# A search compares every row the caller may read up to this many, and uses the
+# vector index above it. 0 always uses the index.
+# Env: GOMEM_EXACT_SEARCH_MAX_ROWS.
+#exact-search-max-rows: 5000
+
 # ========== Text Chunking Configuration ==========
 # Maximum chunk size in characters for text splitting (default: 1500)
 # This applies to all embedding providers (GGUF, Ollama, OpenAI)

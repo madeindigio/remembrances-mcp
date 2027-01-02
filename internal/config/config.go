@@ -72,6 +72,10 @@ type Config struct {
 	// Set it when the embedder may be unreachable at startup; it must match
 	// what the model produces. Env: GOMEM_EMBEDDING_DIMENSION.
 	EmbeddingDimension int `mapstructure:"embedding-dimension"`
+	// ExactSearchMaxRows is how many rows a caller may read for a vector
+	// search to compare all of them instead of using the vector index. 0
+	// always uses the index. Env: GOMEM_EXACT_SEARCH_MAX_ROWS.
+	ExactSearchMaxRows int `mapstructure:"exact-search-max-rows"`
 	// Chunking configuration for embeddings
 	ChunkSize    int    `mapstructure:"chunk-size"`
 	ChunkOverlap int    `mapstructure:"chunk-overlap"`
@@ -193,6 +197,7 @@ func Load() (*Config, error) {
 	pflag.String("code-ollama-model", "", "Ollama model to use for code embeddings (e.g., jina/jina-embeddings-v2-base-code)")
 	pflag.String("code-openai-model", "", "OpenAI model to use for code embeddings")
 	pflag.Int("embedding-dimension", 0, "Embedding vector width; 0 (default) measures it from the embedder at startup (env GOMEM_EMBEDDING_DIMENSION)")
+	pflag.Int("exact-search-max-rows", 5000, "Vector searches compare every row the caller may read up to this many, and use the vector index above it; 0 always uses the index (env GOMEM_EXACT_SEARCH_MAX_ROWS)")
 	pflag.Int("chunk-size", 800, "Maximum chunk size in characters for text splitting (default: 800)")
 	pflag.Int("chunk-overlap", 100, "Overlap between chunks in characters (default: 100)")
 	pflag.String("log", "", "Path to the log file (logs will be written to both stdout and file)")

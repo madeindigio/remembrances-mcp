@@ -179,6 +179,31 @@ como cambiados: ejecuta `code_index_project` en cada proyecto después. Una
 ejecución interrumpida se puede reanudar; hasta que termine el servidor no
 arranca (`reembed-incomplete`).
 
+### Búsqueda vectorial
+
+Una búsqueda compara todas las memorias que puede leer quien pregunta cuando
+son pocas, y usa el índice vectorial cuando son muchas. Compararlas todas
+nunca deja fuera ninguna; el índice es más rápido cuando se lee una parte
+grande de un almacén grande.
+
+- `exact-search-max-rows` (`GOMEM_EXACT_SEARCH_MAX_ROWS`): cuántas filas
+  legibles se siguen comparando una a una (por defecto `5000`). Con `0` se usa
+  siempre el índice.
+
+Los almacenes nuevos construyen los índices vectoriales con parámetros que
+encuentran más memorias de las que se parecen a pocas, por ejemplo las que
+están en un idioma distinto del resto. Un almacén creado con la versión 3.1.1
+o anterior conserva sus índices, que siguen funcionando. Para construirlos de
+nuevo, detén el servidor y ejecuta:
+
+```bash
+remembrances-mcp rebuild-indexes --dry-run   # cuántos, sin escribir nada
+remembrances-mcp rebuild-indexes
+```
+
+Lee la misma configuración que el servidor, no cambia ninguna memoria, y se
+puede interrumpir y repetir.
+
 ### Transporte
 
 - `mcp-http`: Habilitar transporte MCP Streamable HTTP

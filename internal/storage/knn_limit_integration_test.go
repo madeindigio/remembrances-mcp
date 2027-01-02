@@ -108,6 +108,7 @@ func checkKNNResult(t *testing.T, what string, f knnFixture, names []string, sim
 }
 
 func TestVectorSearchHonoursLimitUnderFilters(t *testing.T) {
+	withExactSearch(t, 0) // the index, whatever the fixture holds
 	tn := newTenants(t)
 	st := tn.st
 	f := newKNNFixture("vec")
@@ -156,6 +157,7 @@ func TestVectorSearchHonoursLimitUnderFilters(t *testing.T) {
 }
 
 func TestDocumentSearchHonoursLimitUnderFilters(t *testing.T) {
+	withExactSearch(t, 0) // the index, whatever the fixture holds
 	tn := newTenants(t)
 	st := tn.st
 	f := newKNNFixture("doc")

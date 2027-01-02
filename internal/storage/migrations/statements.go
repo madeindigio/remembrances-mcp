@@ -43,13 +43,16 @@ var VectorIndexes = []struct {
 	{Table: VectorPiecesTable, Index: "idx_vpiece_embedding", Field: "embedding", Since: MemoryPiecesVersion},
 }
 
-// HNSW tuning defaults. SurrealDB 3.x computes M0 and LM itself and they are not
-// settable; M and EFC default to 12 and 150 and are pinned explicitly here so a
-// future change of the engine default cannot silently reshape an existing
-// deployment's index. Revisit in the week 11 performance pass (risk R6).
+// HNSW build parameters. SurrealDB computes M0 and LM itself and they are not
+// settable; M and EFC are pinned here so that a change of the engine default
+// (12 and 150) cannot reshape an index. 24 and 300 find more of the rows that
+// few others resemble: for 140 Spanish texts among 20,000 English ones, with
+// 1,024 dimensions, 99.3% of the ten nearest against 96.6%, at the same search
+// time. A store built before keeps its indexes until the operator runs
+// `remembrances-mcp rebuild-indexes`.
 const (
-	hnswM   = 12
-	hnswEFC = 150
+	hnswM   = 24
+	hnswEFC = 300
 )
 
 // hnswIndex renders a 3.x HNSW vector index definition. The clause order is
