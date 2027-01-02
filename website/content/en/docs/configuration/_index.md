@@ -189,7 +189,9 @@ one; the index is faster for a large share of a large datastore.
 New datastores build the vector indexes with parameters that find more of the
 memories few others resemble, for example the ones in a language most of the
 datastore is not in. A datastore created by version 3.1.1 or older keeps its
-indexes, which still work. To build them again, stop the server and run:
+indexes, which still work but miss more: in a test with 100,000 memories and the
+bge-m3 model, they found 92% of the nearest ones in a minority language, and new
+indexes 98%. To build them again, stop the server and run:
 
 ```bash
 remembrances-mcp rebuild-indexes --dry-run   # how many and how much memory, writes nothing

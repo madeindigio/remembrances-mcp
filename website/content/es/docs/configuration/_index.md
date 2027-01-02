@@ -193,7 +193,9 @@ grande de un almacén grande.
 Los almacenes nuevos construyen los índices vectoriales con parámetros que
 encuentran más memorias de las que se parecen a pocas, por ejemplo las que
 están en un idioma distinto del resto. Un almacén creado con la versión 3.1.1
-o anterior conserva sus índices, que siguen funcionando. Para construirlos de
+o anterior conserva sus índices, que siguen funcionando pero se dejan más: en una
+prueba con 100.000 memorias y el modelo bge-m3 encontraban el 92 % de las más
+cercanas en un idioma minoritario, y los nuevos el 98 %. Para construirlos de
 nuevo, detén el servidor y ejecuta:
 
 ```bash
