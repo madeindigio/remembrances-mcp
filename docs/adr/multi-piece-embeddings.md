@@ -83,8 +83,9 @@ Since v20 every vector column has the type `any` and an `ASSERT` with what it ta
 the elements too, and every `UPDATE` of a row goes through all of them, whatever it changes.
 Deleting an event took 1.5 s with 25 pieces and 7 to 13 s with 50; now it takes 0.1 s with 50 and
 0.4 s with 200. The columns refuse the same values as before. The one difference is that an
-integer stays an integer, which can change the last digit of an exact score. `INFO FOR TABLE` shows the width in the `ASSERT`
-and has no `embedding.*` any more.
+integer or a decimal stays what it is, where it was made a float. Searches read both, and the last
+digits of an exact score can change. `INFO FOR TABLE` shows the width in the `ASSERT` and has no
+`embedding.*` any more.
 
 ### Migration and existing data
 

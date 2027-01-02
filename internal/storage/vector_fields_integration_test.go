@@ -352,3 +352,65 @@ func TestReembedFinishesAStoreWithTypedColumns(t *testing.T) {
 		t.Error("the width is not checked")
 	}
 }
+
+// The typed columns made a float of a decimal, and now it stays one. Searches
+// find the same as with floats.
+func TestSearchesReadDecimals(t *testing.T) {
+	tn := newTenants(t)
+	ctx, st := as(tn.alice), tn.st
+	r := rand.New(rand.NewSource(1))
+	fillVectors(t, st, ctx, r, 6)
+	q := noisyVec(r)
+	search := func() map[string]float64 {
+		t.Helper()
+		out := map[string]float64{}
+		vectors, err := st.SearchSimilar(ctx, "", q, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range vectors {
+			out["vector "+v.Content] = v.Similarity
+		}
+		documents, err := st.SearchDocuments(ctx, q, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range documents {
+			out["document "+d.Document.Content] = d.Similarity
+		}
+		events, err := st.SearchEvents(ctx, EventSearchParams{Embedding: q, Limit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range events {
+			out["event "+e.Event.Content] = e.Relevance
+		}
+		return out
+	}
+	for _, value := range []string{"1.5", "-0.123456789", "79228162514264337593543950335"} {
+		for _, every := range []bool{false, true} {
+			set := func(suffix string) {
+				v := fmt.Sprintf("array::concat([%s%s], array::slice(embedding, 1))", value, suffix)
+				if every {
+					v = fmt.Sprintf("array::concat([%s%s], array::slice(embedding, 1).map(|$x| <%s> $x))", value, suffix, map[string]string{"dec": "decimal", "f": "float"}[suffix])
+				}
+				for _, table := range []string{"vector_memories", "vector_pieces", "knowledge_base", "events"} {
+					raw(t, st, "UPDATE (SELECT VALUE id FROM "+table+" ORDER BY created_at LIMIT 3) SET embedding = "+v+" RETURN NONE")
+				}
+				raw(t, st, "UPDATE events SET piece_embeddings = [embedding] RETURN NONE")
+			}
+			set("f")
+			want := search()
+			set("dec")
+			got := search()
+			if len(want) != 18 || len(got) != len(want) {
+				t.Errorf("%s, every element %v: %v, want %v", value, every, got, want)
+			}
+			for name := range want {
+				if d := got[name] - want[name]; d > 1e-9 || d < -1e-9 {
+					t.Errorf("%s, every element %v, %s: %v, want %v", value, every, name, got[name], want[name])
+				}
+			}
+		}
+	}
+}

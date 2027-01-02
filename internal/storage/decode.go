@@ -103,8 +103,9 @@ func ToInt(v interface{}) (int, error) {
 }
 
 // ToFloat64 converts a decoded numeric value to a float64. It accepts every
-// Go integer and float kind and json.Number. nil and any other kind, strings
-// included, return an error.
+// Go integer and float kind, json.Number and a decimal, which the remote SDK
+// returns as models.DecimalString and the embedded path as a string. nil and
+// any other kind return an error, as does text that is no finite number.
 func ToFloat64(v interface{}) (float64, error) {
 	switch n := v.(type) {
 	case nil:
@@ -134,6 +135,14 @@ func ToFloat64(v interface{}) (float64, error) {
 			return 0, err
 		}
 		return float64(i), nil
+	case models.DecimalString:
+		return ToFloat64(string(n))
+	case string:
+		f, err := strconv.ParseFloat(n, 64)
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+			return 0, fmt.Errorf("decode float: non-numeric string %q", n)
+		}
+		return f, nil
 	default:
 		return 0, fmt.Errorf("decode float: unsupported type %T", v)
 	}

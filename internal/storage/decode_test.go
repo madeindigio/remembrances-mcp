@@ -84,6 +84,8 @@ func TestToFloat64AcceptsEveryNumericKind(t *testing.T) {
 		{uint8(3), 3},
 		{int(3), 3},
 		{json.Number("0.25"), 0.25},
+		{models.DecimalString("-0.25"), -0.25},
+		{"79228162514264337593543950335", 79228162514264337593543950335},
 	}
 	for _, c := range cases {
 		got, err := ToFloat64(c.in)
@@ -94,7 +96,7 @@ func TestToFloat64AcceptsEveryNumericKind(t *testing.T) {
 			t.Errorf("ToFloat64(%T %v) = %v, want %v", c.in, c.in, got, c.want)
 		}
 	}
-	for _, bad := range []interface{}{nil, "0.5", true, json.Number("x"), struct{}{}} {
+	for _, bad := range []interface{}{nil, "x", "", "NaN", "inf", models.DecimalString("x"), true, json.Number("x"), struct{}{}} {
 		if got, err := ToFloat64(bad); err == nil {
 			t.Errorf("ToFloat64(%T %v) = %v, want an error", bad, bad, got)
 		}
@@ -247,7 +249,7 @@ func TestEmbeddingFromRowReadsEveryNumericKind(t *testing.T) {
 }
 
 func TestGetFloat64(t *testing.T) {
-	row := map[string]interface{}{"a": int64(1), "b": float64(0.5), "c": nil, "d": "0.5"}
+	row := map[string]interface{}{"a": int64(1), "b": float64(0.5), "c": nil, "d": "x"}
 	if v, err := getFloat64(row, "a"); err != nil || v != 1 {
 		t.Errorf("int64 = %v, %v", v, err)
 	}

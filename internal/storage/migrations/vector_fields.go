@@ -14,8 +14,8 @@ import (
 //
 // So the type is any, which defines no other field, and an ASSERT does what the
 // type did. It has no closure, because the engine refuses one unless a root user
-// defined the field (v19). The one difference is that an integer stays an
-// integer where it was made a float.
+// defined the field (v19). The one difference is that an integer or a decimal
+// stays what it is where it was made a float (storage.ToFloat64 reads both).
 
 // vectorField renders an embedding field: exactly dim numbers, or NONE when it
 // is optional. The engine skips the ASSERT of a missing value, so a required
