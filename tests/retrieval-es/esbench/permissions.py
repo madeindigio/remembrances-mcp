@@ -33,7 +33,7 @@ def run(models):
              "hybrid all terms": (f"({BM25N} * {W_LEX} + {cos} * {W_SEM})", f"(content @1@ $text OR {cos} > {FLOOR})"),
              "hybrid any term": (f"({BM25N} * {W_LEX} + {cos} * {W_SEM})", f"(content @1,OR@ $text OR {cos} > {FLOOR})")}
     L = ["\n## 4. Permissions\n", f"{len(rows)} rows in 2 organisations x 2 scopes ({sum(r['dead'] for r in rows)} invalidated), {len(facts['principals'])} principals, {len(queries)} queries: each fact as a question, and each version of its text, "
-         "including the forbidden and retired ones, as an exact-match query. Predicate under test, read from `internal/storage/tenancy.go`:\n", f"    {LIVE}\n",
+         "including the forbidden and retired ones, as an exact-match query. Predicate under test, read from `internal/storage/tenancy.go`:\n", f"    {live(1)}\n",
          "This checks the predicates, not the product code that binds them.\n", "| model | mode | searches | forbidden hits | own answer found | forbidden hits without the predicate (control) |", "|---|---|---|---|---|---|"]
     S, leaks = {}, []
     for m in [m for m in models if m != "nomic_prefixed"]:
@@ -52,13 +52,13 @@ def run(models):
             log("permissions:", m, mode)
             n = bad = ctl = own = ask = 0
             for p in facts["principals"]:
-                params = bind(p)
+                params = bind(p); where = live(len(params["__scopes"]))
                 for (fid, text, v), q in zip(queries, Q):
                     if mode == "pieces HNSW":
-                        got = list(piece_search(db, q, where=LIVE + " AND ", **params)); free = list(piece_search(db, q))
+                        got = list(piece_search(db, q, where=where + " AND ", **params)); free = list(piece_search(db, q))
                     else:
                         s, c = kinds[mode]; args = {**({"q": q} if "$q" in s + c else {}), **({"text": text} if "$text" in c else {})}
-                        got = [r["id"] for r in sql(sel(s, c, LIVE), db, **params, **args)[0]]; free = [r["id"] for r in sql(sel(s, c, "true"), db, **args)[0]]
+                        got = [r["id"] for r in sql(sel(s, c, where), db, **params, **args)[0]]; free = [r["id"] for r in sql(sel(s, c, "true"), db, **args)[0]]
                     forbidden = lambda i: by[i]["dead"] or by[i]["part"] not in p["sees"]
                     n += 1; hit = [i for i in got if forbidden(i)]; bad += len(hit); ctl += sum(map(forbidden, free))
                     leaks += [dict(model=m, mode=mode, principal=p["id"], query=text, row=i) for i in hit]

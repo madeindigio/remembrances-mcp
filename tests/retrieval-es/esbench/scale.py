@@ -13,7 +13,7 @@ TENANT = {"__org": ORG, "__scopes": [SCOPE]}
 def modes():
     """Statements with the product's shape: tenancy predicates first, then the search condition."""
     cos = cosine_sql("embedding")
-    sel = "SELECT record::id(id) AS id, {s} AS s FROM mem WHERE " + LIVE + " AND {c} ORDER BY s DESC, id LIMIT " + str(K) + ";"
+    sel = "SELECT record::id(id) AS id, {s} AS s FROM mem WHERE " + live(1) + " AND {c} ORDER BY s DESC, id LIMIT " + str(K) + ";"
     hyb = lambda op: sel.format(s=f"({BM25N} * {W_LEX} + {cos} * {W_SEM})", c=f"(content @1{op}@ $text OR {cos} > {FLOOR})")
     return {"text all terms": sel.format(s=BM25N, c="content @1@ $text"), "text any term": sel.format(s=BM25N, c="content @1,OR@ $text"),
             "vector exact": sel.format(s=cos, c=f"embedding <|{K},COSINE|> $q"), "vector HNSW": sel.format(s=cos, c=f"embedding <|{K},{KNN_EF}|> $q"),
@@ -25,7 +25,7 @@ def score_probe(db, queries):
     Counts rows with a positive score that the same `@1@` does not match on its own."""
     extra = same = total = 0
     for q in queries:
-        both = lambda c: {r["id"]: r["s"] for r in sql(f"SELECT record::id(id) AS id, search::score(1) AS s FROM mem WHERE {LIVE} AND {c};", db, **TENANT, text=q["query"])[0]}
+        both = lambda c: {r["id"]: r["s"] for r in sql(f"SELECT record::id(id) AS id, search::score(1) AS s FROM mem WHERE {live(1)} AND {c};", db, **TENANT, text=q["query"])[0]}
         alone, any_, inside = both("content @1@ $text"), both("content @1,OR@ $text"), {i: s for i, s in both("(content @1@ $text OR content != '')").items() if s > 0}
         total += 1; extra += bool(inside.keys() - alone.keys()); same += inside.keys() == any_.keys()
     return dict(queries=total, scores_rows_not_matched_alone=extra, same_rows_as_any_term=same)

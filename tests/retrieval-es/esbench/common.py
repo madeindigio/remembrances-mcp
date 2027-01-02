@@ -73,7 +73,19 @@ def go_const(file, name):
 
 
 TEN, EVT, MIG = "internal/storage/tenancy.go", "internal/storage/surrealdb_events.go", "internal/storage/migrations/statements.go"
-LIVE = go_const(TEN, "livePredicate")
+
+
+def live(scopes):
+    """The product's filter of a search, for a caller with that many read scopes. Newer sources render it in readWhere."""
+    src = (REPO / TEN).read_text(encoding="utf-8")
+    if "livePredicate" in src:
+        return go_const(TEN, "livePredicate")
+    for part in ('"type::record($%s[%d])", paramScopes, i', '"org_id = type::record($" + paramOrg + ")", scope', '"valid_to = NONE"', '"["+strings.Join(ids, ", ")+"] CONTAINS scope"'):
+        if part not in src:
+            raise SystemExit(f"{TEN}: readWhere changed; the benchmark must follow the product source")
+    return f"org_id = type::record($__org) AND [{', '.join(f'type::record($__scopes[{i}])' for i in range(scopes))}] CONTAINS scope AND valid_to = NONE"
+
+
 KNN_EF = go_const(TEN, "knnEF")
 HNSW_M, HNSW_EFC = go_const(MIG, "hnswM"), go_const(MIG, "hnswEFC")
 W_LEX, W_SEM, FLOOR = (go_const(EVT, n) for n in ("eventsLexicalWeight", "eventsSemanticWeight", "eventsCosineFloor"))
