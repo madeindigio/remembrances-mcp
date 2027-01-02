@@ -105,7 +105,8 @@ func ToInt(v interface{}) (int, error) {
 // ToFloat64 converts a decoded numeric value to a float64. It accepts every
 // Go integer and float kind, json.Number and a decimal, which the remote SDK
 // returns as models.DecimalString and the embedded path as a string. nil and
-// any other kind return an error, as does text that is no finite number.
+// any other kind return an error, as does text that is no finite decimal
+// number. The errors do not quote the value, which can be user data.
 func ToFloat64(v interface{}) (float64, error) {
 	switch n := v.(type) {
 	case nil:
@@ -119,7 +120,7 @@ func ToFloat64(v interface{}) (float64, error) {
 	case json.Number:
 		f, err := n.Float64()
 		if err != nil {
-			return 0, fmt.Errorf("decode float: invalid number %q", n.String())
+			return 0, fmt.Errorf("decode float: invalid number")
 		}
 		return f, nil
 	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
@@ -138,9 +139,10 @@ func ToFloat64(v interface{}) (float64, error) {
 	case models.DecimalString:
 		return ToFloat64(string(n))
 	case string:
+		// ParseFloat also takes hexadecimal, underscores, NaN and infinity.
 		f, err := strconv.ParseFloat(n, 64)
-		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
-			return 0, fmt.Errorf("decode float: non-numeric string %q", n)
+		if err != nil || strings.Trim(n, "0123456789.+-eE") != "" {
+			return 0, fmt.Errorf("decode float: non-numeric string")
 		}
 		return f, nil
 	default:

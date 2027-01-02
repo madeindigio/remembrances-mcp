@@ -435,6 +435,69 @@ func TestSearchesReadDecimals(t *testing.T) {
 		for _, e := range events {
 			out["event "+e.Event.Content] = e.Relevance
 		}
+		hybrid, err := st.HybridSearch(ctx, "", q, nil, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range hybrid.VectorResults {
+			out["hybrid "+v.Content] = v.Similarity
+		}
+		kb, err := st.SearchKBDocuments(ctx, KBSearchQuery{Embedding: q})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range kb {
+			out["kb "+d.Content] = d.Similarity
+		}
+		symbols, err := st.SearchSymbolsBySimilarity(ctx, "proj", q, nil, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range symbols {
+			out["symbol "+s.Symbol.Name] = s.Similarity
+		}
+		chunks, err := st.SearchChunksBySimilarity(ctx, "proj", q, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range chunks {
+			out["chunk "+c.Chunk.Content] = c.Similarity
+		}
+
+		// What only reads the rows returns the vector.
+		first := func(how string, v []float32) {
+			t.Helper()
+			if len(v) != EmbeddingDimension() {
+				t.Fatalf("%s: a vector of %d", how, len(v))
+			}
+			out[how] = float64(v[0])
+		}
+		byFile, err := st.FindSymbolsByFile(ctx, "proj", "main.go")
+		if err != nil || len(byFile) != 6 {
+			t.Fatal(len(byFile), err)
+		}
+		for _, s := range byFile {
+			first("by file "+s.Name, s.Embedding)
+		}
+		byName, err := st.FindSymbolsByName(ctx, "proj", "row 0", nil, 10)
+		if err != nil || len(byName) != 1 {
+			t.Fatal(len(byName), err)
+		}
+		first("by name", byName[0].Embedding)
+		symbol, err := st.GetCodeSymbol(ctx, "proj", "row 0")
+		if err != nil || symbol == nil {
+			t.Fatal(symbol, err)
+		}
+		first("by path", symbol.Embedding)
+		if symbol, err = st.GetCodeSymbolByID(ctx, "proj", symbol.ID); err != nil || symbol == nil {
+			t.Fatal(symbol, err)
+		}
+		first("by id", symbol.Embedding)
+		ofSymbol, err := st.GetChunksBySymbol(ctx, "row 0")
+		if err != nil || len(ofSymbol) != 1 {
+			t.Fatal(len(ofSymbol), err)
+		}
+		first("chunk of the symbol", ofSymbol[0].Embedding)
 		return out
 	}
 	for _, value := range []string{"1.5", "-0.123456789", "79228162514264337593543950335"} {
@@ -444,7 +507,7 @@ func TestSearchesReadDecimals(t *testing.T) {
 				if every {
 					v = fmt.Sprintf("array::concat([%s%s], array::slice(embedding, 1).map(|$x| <%s> $x))", value, suffix, map[string]string{"dec": "decimal", "f": "float"}[suffix])
 				}
-				for _, table := range []string{"vector_memories", "vector_pieces", "knowledge_base", "events"} {
+				for _, table := range []string{"vector_memories", "vector_pieces", "knowledge_base", "events", "code_symbols", "code_chunks"} {
 					raw(t, st, "UPDATE (SELECT VALUE id FROM "+table+" ORDER BY created_at LIMIT 3) SET embedding = "+v+" RETURN NONE")
 				}
 				raw(t, st, "UPDATE events SET piece_embeddings = [embedding] RETURN NONE")
@@ -453,7 +516,7 @@ func TestSearchesReadDecimals(t *testing.T) {
 			want := search()
 			set("dec")
 			got := search()
-			if len(want) != 18 || len(got) != len(want) {
+			if len(want) != 52 || len(got) != len(want) {
 				t.Errorf("%s, every element %v: %v, want %v", value, every, got, want)
 			}
 			for name := range want {
@@ -463,4 +526,25 @@ func TestSearchesReadDecimals(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A failure to define the columns again does not stop the start, and the log
+// has a fixed reason and the table, not what the engine says.
+func TestTypedColumnsThatStayAreLogged(t *testing.T) {
+	tn := newTenants(t)
+	typedVectorFields(t, tn.st)
+	cols, err := tn.st.VectorColumns(as(tn.alice))
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := migrations.RedefineTypedVectorColumns(as(tn.alice), failingExec{}, cols)
+	if len(failed) != len(migrations.VectorIndexes) || failed[0] != "vector_memories" {
+		t.Error(failed)
+	}
+}
+
+type failingExec struct{}
+
+func (failingExec) Query(context.Context, string, map[string]interface{}) ([]map[string]interface{}, error) {
+	return nil, errors.New("secret")
 }

@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"time"
+
+	"github.com/surrealdb/surrealdb.go/v2/pkg/models"
 )
 
 // decodeResult is a generic function to decode query results into typed slices
@@ -34,6 +36,7 @@ func decodeResult[T any](result *[]QueryResult) ([]T, error) {
 
 	// Pre-process results to convert SurrealDB datetime objects to ISO strings
 	processedResult := normalizeSurrealDBDatetimes(queryResult.Result)
+	decimalsToFloats(processedResult)
 
 	// Marshal to JSON and unmarshal to typed slice
 	jsonData, err := json.Marshal(processedResult)
@@ -53,6 +56,32 @@ func decodeResult[T any](result *[]QueryResult) ([]T, error) {
 	}
 
 	return items, nil
+}
+
+// decimalsToFloats makes floats of the decimals in the vectors and scores of
+// decoded rows, where encoding/json would meet a string. What is no number
+// stays and fails there.
+func decimalsToFloats(rows interface{}) {
+	list, _ := rows.([]map[string]interface{})
+	float := func(v interface{}) interface{} {
+		switch v.(type) {
+		case string, models.DecimalString:
+			if f, err := ToFloat64(v); err == nil {
+				return f
+			}
+		}
+		return v
+	}
+	for _, row := range list {
+		if v, ok := row["similarity"]; ok {
+			row["similarity"] = float(v)
+		}
+		if vector, ok := row["embedding"].([]interface{}); ok {
+			for i, v := range vector {
+				vector[i] = float(v)
+			}
+		}
+	}
 }
 
 // normalizeSurrealDBDatetimes recursively converts SurrealDB datetime objects

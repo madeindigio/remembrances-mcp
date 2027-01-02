@@ -73,8 +73,8 @@ func (s *SurrealDBStorage) InitializeSchema(ctx context.Context) error {
 	}
 
 	// They only make writes slow, so the server starts all the same.
-	if err := migrations.RedefineTypedVectorColumns(ctx, s, vectorColumns); err != nil {
-		slog.Warn("typed vector columns stay, and updates are slow", "error", err)
+	if failed := migrations.RedefineTypedVectorColumns(ctx, s, vectorColumns); len(failed) > 0 {
+		slog.Warn("typed vector columns stay, and updates are slow", "reason", "typed-vector-columns", "tables", failed)
 	}
 
 	// Once the store is at v13 or later the v13 data model is in force, and a

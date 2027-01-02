@@ -48,18 +48,19 @@ func eventPieceField() string {
 // RedefineTypedVectorColumns gives the typed ones of cols the form of
 // vectorField, at the width they have. No release migrates to them any more,
 // but a reembed by one from before v20 leaves them in a newer store. It is DDL
-// only, as vectorFieldStatements.
-func RedefineTypedVectorColumns(ctx context.Context, exec Executor, cols []VectorColumn) error {
+// only, as vectorFieldStatements. It returns the tables where it failed, and not
+// the error, which can quote a row.
+func RedefineTypedVectorColumns(ctx context.Context, exec Executor, cols []VectorColumn) (failed []string) {
 	for _, c := range cols {
 		if !c.Typed {
 			continue
 		}
 		field := vectorIndexFor(c.Table).Field
 		if _, err := exec.Query(ctx, vectorField(field, c.Table, c.FieldDim, !RequiredVectorFields[c.Table]), nil); err != nil {
-			return fmt.Errorf("define the vector column of %s: %w", c.Table, err)
+			failed = append(failed, c.Table)
 		}
 	}
-	return nil
+	return failed
 }
 
 // vectorFieldStatements defines every vector column again, for a store that has
