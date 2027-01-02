@@ -82,7 +82,7 @@ not return as facts. Offsets are **Unicode code points**, end exclusive (in Go, 
 2. **long**: `whole` (whole-text vector; a text over the model limit is split and averaged, as the product does),
    `whole+pieces` (best of whole text and pieces of 800 bytes with 100 of overlap, `docs/adr/multi-piece-embeddings.md`),
    `pieces_only`, text search, and the same search on the engine as two merged HNSW reads.
-3. **scale**: six search modes on the engine with the product's index (EFC 150, M 12, cosine, F32, ef 150), with 140
+3. **scale**: six search modes on the engine with the product's index (cosine, F32; the stored results used EFC 150, M 12, ef 150, and a new run reads them from the source), with 140
    rows and with the filler added: HNSW against exact cosine, latency p50 and p95, quality,
    and a probe of what the hybrid's text score really counts.
 4. **permissions**: each principal asks for facts that also exist, with other values, in partitions it may not read or as
