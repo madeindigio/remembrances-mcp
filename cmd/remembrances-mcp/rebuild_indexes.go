@@ -76,8 +76,7 @@ func runRebuildIndexes(ctx context.Context, args []string, out, errOut io.Writer
 		Database:        cfg.GetSurrealDBDatabase(),
 		UseEmbeddedLibs: cfg.UseEmbeddedLibs,
 		EmbeddedLibsDir: cfg.EmbeddedLibsDir,
-		// One statement builds a whole index.
-		Timeout: 6 * time.Hour,
+		Timeout:         30 * time.Second,
 	})
 	if err := connectWithRetry(ctx, st, embedded); err != nil {
 		if embedded && errors.Is(err, surrealembedded.ErrInitFailed) {
@@ -97,7 +96,7 @@ func rebuildIndexes(ctx context.Context, st *storage.SurrealDBStorage, dryRun bo
 	case err != nil:
 		return fail("rebuild-failed", err)
 	case n == 0:
-		fmt.Fprintln(out, "Nothing to do: every vector index has the current parameters.")
+		fmt.Fprintln(out, "Nothing to do: no vector index was built with older parameters.")
 	case dryRun:
 		fmt.Fprintf(out, "%d vector indexes would be built again. Nothing was written.\n", n)
 	default:

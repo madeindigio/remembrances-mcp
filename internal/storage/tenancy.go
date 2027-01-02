@@ -141,10 +141,9 @@ func knnCondition(table, field, param string, k int) string {
 // The brute-force operator applies the conditions first. search_vectors and
 // search_documents, whose only conditions are the tenancy and valid_to
 // equalities, did not show the starvation: they choose between HNSW and every
-// readable row by how many there are (vectorWhere). The cost is a cosine per live row of the caller's scopes
-// (about 10 to 60 ms per 3000 rows in the probe); a store with very many rows
-// would want an HNSW path for unfiltered queries. Both majors run the
-// operator with or without an index.
+// readable row by how many there are (vectorWhere). The cost is a cosine per
+// live row of the caller's scopes (about 10 to 60 ms per 3000 rows in the
+// probe). The engine runs the operator with or without an index.
 func exactKNNCondition(field, param string, k int) string {
 	return fmt.Sprintf("%s <|%d,COSINE|> $%s", field, k, param)
 }

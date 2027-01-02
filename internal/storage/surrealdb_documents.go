@@ -86,7 +86,7 @@ func (s *SurrealDBStorage) SearchDocuments(ctx context.Context, queryEmbedding [
 		       %s AS similarity
 		FROM knowledge_base
 		%s
-		ORDER BY similarity DESC
+		ORDER BY similarity DESC, id
 		LIMIT %d
 	`, zeroSafeCosine("embedding", "query_embedding"), s.vectorWhere(ctx, t, "knowledge_base", "embedding", "query_embedding", limit), limit)
 

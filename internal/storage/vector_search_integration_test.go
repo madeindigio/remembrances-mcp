@@ -81,6 +81,10 @@ func TestExactAndIndexedSearchAgree(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				pieces, err := tn.st.searchVectorPieces(ctx, &tenancy{p: rd.p}, normalizeEmbedding(query), 200)
+				if err != nil || len(pieces) != rd.rows {
+					t.Errorf("%s, limit %d: pieces of %d memories, want %d (%v)", name, limit, len(pieces), rd.rows, err)
+				}
 				var got [2][]string
 				for _, m := range mem {
 					got[0] = append(got[0], m.Content)

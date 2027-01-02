@@ -30,8 +30,10 @@ func SetExactSearchMaxRows(n int) { exactSearchMaxRows.Store(int64(n)) }
 
 // vectorWhere renders the WHERE clause of a search for the k rows of table
 // nearest to $param by field. The query must end in ORDER BY the similarity
-// and LIMIT k. Both forms select among the same rows, those t.where() selects;
-// they differ in how: every one of them compared, or the HNSW index.
+// and LIMIT k. Both forms have the filter of t.where(); they differ in how they
+// find the nearest rows: every readable one compared, or the HNSW index, which
+// can miss some. A zero vector (a row without text) has no cosine and takes a
+// place among the k of the index; compared one by one it ranks last.
 func (s *SurrealDBStorage) vectorWhere(ctx context.Context, t *tenancy, table, field, param string, k int) string {
 	if s.fewReadableRows(ctx, t, table) {
 		return t.whereByScope()
