@@ -144,18 +144,20 @@ func TestScopeFilterLeavesEachReadItsIndex(t *testing.T) {
 	tn := newTenants(t)
 	for name, p := range map[string]*principal.Principal{"one scope": tn.alice, "two scopes": tn.nosy} {
 		c := &tenancy{p: p}
-		for _, tc := range []struct{ query, want string }{
-			{"SELECT id FROM entities " + c.where("name = 'n'"), "idx_entity_name"},
-			{"SELECT id FROM kv_memories " + c.whereByScope(), "idx_kv_valid"},
-			{"SELECT id, version FROM kv_memories " + c.whereByScope() + " ORDER BY version", "idx_kv_valid"},
+		for _, tc := range []struct{ query, want, not string }{
+			{"SELECT id FROM entities " + c.where("name = 'n'"), "idx_entity_name", "idx_entity_valid"},
+			{"SELECT id FROM events " + c.where("id = type::record('events', 'e')"), "RecordIdScan", "idx_"},
+			{"SELECT id FROM events " + c.where("subject = 's'"), "idx_events_subject", "idx_events_valid"},
+			{"SELECT id FROM kv_memories " + c.whereByScope(), "idx_kv_valid", "idx_kv_org_version"},
+			{"SELECT id, version FROM kv_memories " + c.whereByScope() + " ORDER BY version", "idx_kv_valid", "idx_kv_org_version"},
 		} {
 			rows, err := tn.st.Query(context.Background(), "RETURN [{ plan: ("+tc.query+" EXPLAIN) }];", c.params(nil))
 			if err != nil || len(rows) == 0 {
 				t.Fatalf("%s: %s: %v", name, tc.query, err)
 			}
 			plan := fmt.Sprint(rows[0]["plan"])
-			if !strings.Contains(plan, tc.want) {
-				t.Errorf("%s: %s\ndoes not use %s: %s", name, tc.query, tc.want, plan)
+			if !strings.Contains(plan, tc.want) || strings.Contains(plan, tc.not) {
+				t.Errorf("%s: %s\nwants %s and not %s: %s", name, tc.query, tc.want, tc.not, plan)
 			}
 		}
 	}
