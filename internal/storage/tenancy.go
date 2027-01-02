@@ -62,10 +62,8 @@ const maxScopeBranches = 32
 //     (org_id, scope, valid_to), and reading one event by its id then reads
 //     every event of the scope;
 //   - byScope renders one branch per scope, joined with OR: a union of exact
-//     index ranges. It is for reads that only the scope narrows. One scope is
-//     rendered as two equal branches, which select the same rows once: a single
-//     range would lose to (org_id, version) under ORDER BY version, which walks
-//     the whole organisation.
+//     index ranges, from which the engine counts without reading the rows. It
+//     is for reads that only the scope narrows.
 func readWhere(n int, live, byScope bool, conditions ...string) string {
 	id := func(i int) string { return fmt.Sprintf("type::record($%s[%d])", paramScopes, i) }
 	render := func(scope string) string {
@@ -87,12 +85,9 @@ func readWhere(n int, live, byScope bool, conditions ...string) string {
 		}
 		return "WHERE " + render("["+strings.Join(ids, ", ")+"] CONTAINS scope")
 	}
-	branches := make([]string, 0, n+1)
+	branches := make([]string, 0, n)
 	for i := 0; i < n; i++ {
 		branches = append(branches, "("+render("scope = "+id(i))+")")
-	}
-	if n == 1 {
-		branches = append(branches, branches[0])
 	}
 	return "WHERE (" + strings.Join(branches, " OR ") + ")"
 }
@@ -399,6 +394,19 @@ func (t *tenancy) where(conditions ...string) string {
 // A condition with an index of its own is much slower here; see readWhere.
 func (t *tenancy) whereByScope(conditions ...string) string {
 	return readWhere(len(t.p.ReadScopes()), true, true, conditions...)
+}
+
+// whereByScopeInVersionOrder is whereByScope for a query with ORDER BY version.
+// For one scope the engine would take that order from (org_id, version) and
+// walk the whole organisation; repeating the branch, which selects the same
+// rows once, keeps it on the scope.
+func (t *tenancy) whereByScopeInVersionOrder(conditions ...string) string {
+	where := t.whereByScope(conditions...)
+	if len(t.p.ReadScopes()) != 1 {
+		return where
+	}
+	branch := strings.TrimSuffix(strings.TrimPrefix(where, "WHERE ("), ")")
+	return "WHERE (" + branch + " OR " + branch + ")"
 }
 
 // writable renders the condition that a row is in the caller's write scope.
