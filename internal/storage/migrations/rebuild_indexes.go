@@ -18,9 +18,10 @@ const rebuildPoll = 200 * time.Millisecond
 // there are. With dryRun it only counts.
 //
 // The engine builds in the background and this waits, because a remote client
-// gives up on one long statement. It also waits for an index that already has
-// the current parameters, so that running it again after an interruption ends
-// with every index built.
+// gives up on one long statement. An index whose build did not finish counts
+// as old whatever its parameters: an embedded engine that was killed does not
+// go on with it. So running this again after an interruption ends with every
+// index built.
 func RebuildVectorIndexes(ctx context.Context, exec Executor, dryRun bool) (int, error) {
 	n := 0
 	for _, vi := range VectorIndexes {
@@ -41,7 +42,11 @@ func RebuildVectorIndexes(ctx context.Context, exec Executor, dryRun bool) (int,
 			continue
 		}
 		m := hnswBuildRe.FindStringSubmatch(def)
-		old := m == nil || m[1] != fmt.Sprint(hnswEFC) || m[2] != fmt.Sprint(hnswM)
+		status, _, err := indexState(ctx, exec, vi.Index, vi.Table)
+		if err != nil {
+			return n, err
+		}
+		old := m == nil || m[1] != fmt.Sprint(hnswEFC) || m[2] != fmt.Sprint(hnswM) || (status != "" && status != "ready")
 		if old {
 			n++
 		}
@@ -61,23 +66,33 @@ func RebuildVectorIndexes(ctx context.Context, exec Executor, dryRun bool) (int,
 	return n, nil
 }
 
+// indexState reads the build status of an index, "" when the engine has none
+// to tell, and whether it is still tidying the index up.
+func indexState(ctx context.Context, exec Executor, index, table string) (status string, tidying bool, err error) {
+	rows, err := exec.Query(ctx, fmt.Sprintf("RETURN [{ b: (INFO FOR INDEX %s ON %s).building }];", index, table), nil)
+	if err != nil {
+		return "", false, fmt.Errorf("read the state of %s: %w", index, err)
+	}
+	if len(rows) > 0 {
+		if b, ok := rows[0]["b"].(map[string]interface{}); ok {
+			status, _ = b["status"].(string)
+			tidying, _ = b["compacting"].(bool)
+		}
+	}
+	return status, tidying, nil
+}
+
 // waitForIndex returns when the engine has built index and tidied it up.
 func waitForIndex(ctx context.Context, exec Executor, index, table string) error {
 	for {
-		rows, err := exec.Query(ctx, fmt.Sprintf("RETURN [{ b: (INFO FOR INDEX %s ON %s).building }];", index, table), nil)
-		if err != nil {
-			return fmt.Errorf("read the state of %s: %w", index, err)
-		}
-		var b map[string]interface{}
-		if len(rows) > 0 {
-			b, _ = rows[0]["b"].(map[string]interface{})
-		}
-		status, _ := b["status"].(string)
-		if tidying, _ := b["compacting"].(bool); !tidying && (status == "ready" || status == "") {
-			return nil
-		}
-		if status == "error" || status == "aborted" {
+		status, tidying, err := indexState(ctx, exec, index, table)
+		switch {
+		case err != nil:
+			return err
+		case status == "error" || status == "aborted":
 			return fmt.Errorf("rebuild %s: the engine reports %s", index, status)
+		case !tidying && (status == "ready" || status == ""):
+			return nil
 		}
 		select {
 		case <-ctx.Done():
