@@ -1235,6 +1235,10 @@ DOCKER_IMAGE := remembrances-mcp
 DOCKER_TAG_CUDA := cuda
 DOCKER_TAG_CPU := cpu
 DOCKER_FULL_IMAGE := $(DOCKER_REGISTRY)/$(DOCKER_ORG)/$(DOCKER_IMAGE)
+# Tags that move with each release. A prerelease (v3.2.0-beta.1) only gets its
+# own version tag, so nobody who follows these receives it.
+DOCKER_MOVING_TAGS_CPU := $(if $(findstring -,$(VERSION)),,$(DOCKER_TAG_CPU) latest)
+DOCKER_MOVING_TAGS_CUDA := $(if $(findstring -,$(VERSION)),,$(DOCKER_TAG_CUDA))
 
 # GGUF Model configuration (same as install.sh)
 GGUF_MODEL_URL := https://huggingface.co/nomic-ai/nomic-embed-text-v1.5-GGUF/resolve/main/nomic-embed-text-v1.5.Q4_K_M.gguf?download=true
@@ -1370,21 +1374,18 @@ docker-build-cpu:
 	@# Build the image
 	docker build \
 		-f docker/Dockerfile.cpu \
-		-t $(DOCKER_FULL_IMAGE):$(DOCKER_TAG_CPU) \
 		-t $(DOCKER_FULL_IMAGE):$(VERSION)-cpu \
-		-t $(DOCKER_FULL_IMAGE):latest \
+		$(foreach t,$(DOCKER_MOVING_TAGS_CPU),-t $(DOCKER_FULL_IMAGE):$(t)) \
 		--build-arg VERSION=$(VERSION) \
 		--build-arg COMMIT=$(COMMIT_HASH) \
 		--build-arg DIST_DIR=$(DIST_DIR_CPU) \
 		.
 	@echo ""
 	@echo "✓ Docker CPU image built successfully!"
-	@echo "  $(DOCKER_FULL_IMAGE):$(DOCKER_TAG_CPU)"
-	@echo "  $(DOCKER_FULL_IMAGE):$(VERSION)-cpu"
-	@echo "  $(DOCKER_FULL_IMAGE):latest"
+	@echo "  $(DOCKER_FULL_IMAGE): $(VERSION)-cpu $(DOCKER_MOVING_TAGS_CPU)"
 	@echo ""
 	@echo "Image size:"
-	@docker images $(DOCKER_FULL_IMAGE):$(DOCKER_TAG_CPU) --format "  {{.Size}}"
+	@docker images $(DOCKER_FULL_IMAGE):$(VERSION)-cpu --format "  {{.Size}}"
 	@echo ""
 	@echo "Next step: make docker-login && make docker-push-cpu"
 	@echo "Or run locally: make docker-run-cpu"
@@ -1407,19 +1408,18 @@ docker-build-cuda:
 	@# Build the image
 	docker build \
 		-f docker/Dockerfile.cuda \
-		-t $(DOCKER_FULL_IMAGE):$(DOCKER_TAG_CUDA) \
 		-t $(DOCKER_FULL_IMAGE):$(VERSION)-cuda \
+		$(foreach t,$(DOCKER_MOVING_TAGS_CUDA),-t $(DOCKER_FULL_IMAGE):$(t)) \
 		--build-arg VERSION=$(VERSION) \
 		--build-arg COMMIT=$(COMMIT_HASH) \
 		--build-arg DIST_DIR=$(DIST_DIR_CUDA) \
 		.
 	@echo ""
 	@echo "✓ Docker CUDA image built successfully!"
-	@echo "  $(DOCKER_FULL_IMAGE):$(DOCKER_TAG_CUDA)"
-	@echo "  $(DOCKER_FULL_IMAGE):$(VERSION)-cuda"
+	@echo "  $(DOCKER_FULL_IMAGE): $(VERSION)-cuda $(DOCKER_MOVING_TAGS_CUDA)"
 	@echo ""
 	@echo "Image size:"
-	@docker images $(DOCKER_FULL_IMAGE):$(DOCKER_TAG_CUDA) --format "  {{.Size}}"
+	@docker images $(DOCKER_FULL_IMAGE):$(VERSION)-cuda --format "  {{.Size}}"
 	@echo ""
 	@echo "Next step: make docker-login && make docker-push-cuda"
 	@echo "Or run locally: make docker-run-cuda"
@@ -1443,28 +1443,24 @@ docker-login:
 # Push Docker CPU image to GitHub Container Registry
 docker-push-cpu: docker-login
 	@echo "Pushing CPU Docker image to GitHub Container Registry..."
-	docker push $(DOCKER_FULL_IMAGE):$(DOCKER_TAG_CPU)
-	docker push $(DOCKER_FULL_IMAGE):$(VERSION)-cpu
-	docker push $(DOCKER_FULL_IMAGE):latest
+	@set -e; for tag in $(VERSION)-cpu $(DOCKER_MOVING_TAGS_CPU); do \
+		docker push $(DOCKER_FULL_IMAGE):$$tag; \
+	done
 	@echo ""
-	@echo "✓ CPU images pushed successfully!"
-	@echo "  $(DOCKER_FULL_IMAGE):$(DOCKER_TAG_CPU)"
-	@echo "  $(DOCKER_FULL_IMAGE):$(VERSION)-cpu"
-	@echo "  $(DOCKER_FULL_IMAGE):latest"
+	@echo "✓ Pushed: $(VERSION)-cpu $(DOCKER_MOVING_TAGS_CPU)"
 	@echo ""
-	@echo "Pull with: docker pull $(DOCKER_FULL_IMAGE):$(DOCKER_TAG_CPU)"
+	@echo "Pull with: docker pull $(DOCKER_FULL_IMAGE):$(VERSION)-cpu"
 
 # Push Docker CUDA image to GitHub Container Registry
 docker-push-cuda: docker-login
 	@echo "Pushing CUDA Docker image to GitHub Container Registry..."
-	docker push $(DOCKER_FULL_IMAGE):$(DOCKER_TAG_CUDA)
-	docker push $(DOCKER_FULL_IMAGE):$(VERSION)-cuda
+	@set -e; for tag in $(VERSION)-cuda $(DOCKER_MOVING_TAGS_CUDA); do \
+		docker push $(DOCKER_FULL_IMAGE):$$tag; \
+	done
 	@echo ""
-	@echo "✓ CUDA images pushed successfully!"
-	@echo "  $(DOCKER_FULL_IMAGE):$(DOCKER_TAG_CUDA)"
-	@echo "  $(DOCKER_FULL_IMAGE):$(VERSION)-cuda"
+	@echo "✓ Pushed: $(VERSION)-cuda $(DOCKER_MOVING_TAGS_CUDA)"
 	@echo ""
-	@echo "Pull with: docker pull $(DOCKER_FULL_IMAGE):$(DOCKER_TAG_CUDA)"
+	@echo "Pull with: docker pull $(DOCKER_FULL_IMAGE):$(VERSION)-cuda"
 
 # Run Docker container - CPU version (no GPU required)
 docker-run-cpu:
