@@ -185,9 +185,9 @@ func reembedStore(ctx context.Context, st *storage.SurrealDBStorage, emb, codeEm
 		return repairExitFailed
 	}
 	printReembedPlan(out, plan)
-	repool := o.Pooling.differs() || o.Pooling.state.Rebuilding
+	repool := o.Pooling.differs() || o.Pooling.state.Rebuilding()
 	if repool {
-		if o.Pooling.state.Rebuilding {
+		if o.Pooling.state.Rebuilding() {
 			fmt.Fprintln(out, "  pooling: an earlier run did not finish; this one goes on.")
 		} else {
 			fmt.Fprintf(out, "  pooling: %s. Those vectors are all built again, whatever the table above counts.\n", o.Pooling.notice())
@@ -215,12 +215,7 @@ func reembedStore(ctx context.Context, st *storage.SurrealDBStorage, emb, codeEm
 	}
 
 	if repool {
-		text, code := o.Pooling.text, o.Pooling.code
-		if o.Pooling.state.Rebuilding {
-			// What the earlier run cleared cannot be told from the rest.
-			text, code = true, true
-		}
-		if err := st.ClearForPooling(ctx, dim, o.Pooling.want, text, code); err != nil {
+		if err := st.ClearForPooling(ctx, dim, o.Pooling.want, o.Pooling.text, o.Pooling.code); err != nil {
 			reembedFailure(errOut, o.Verbose, "pooling-clear-failed", err)
 			fmt.Fprintln(errOut, "It can be run again: it resumes where it stopped.")
 			return repairExitFailed
@@ -252,14 +247,20 @@ func reembedStore(ctx context.Context, st *storage.SurrealDBStorage, emb, codeEm
 		reembedFailure(errOut, o.Verbose, storage.CodeReembedIncomplete, err)
 		return repairExitFailed
 	}
-	if repool || o.Pooling.state.Recorded || o.Pooling.want != (storage.Pooling{}) {
-		if err := st.WritePooling(ctx, o.Pooling.recorded(o.Pooling.want)); err != nil {
+	newText, newCode := o.Pooling.text || o.Pooling.state.RebuildText, o.Pooling.code || o.Pooling.state.RebuildCode
+	recodeNeeded := newCode
+	for _, t := range plan.Tables {
+		newText = newText || (!t.Done && t.Mode == migrations.ReembedModeEmbed)
+		newCode = newCode || (!t.Done && t.Mode == migrations.ReembedModeClear)
+	}
+	if rec := o.Pooling.record(o.Pooling.want, newText, newCode); repool || rec.Pooling != o.Pooling.state.Pooling {
+		if err := st.WritePooling(ctx, rec); err != nil {
 			reembedFailure(errOut, o.Verbose, "pooling-record-failed", err)
 			return repairExitFailed
 		}
 	}
 	fmt.Fprintf(out, "The store is at %d dimensions.\n", dim)
-	if (repool && (o.Pooling.code || o.Pooling.state.Rebuilding)) || cleared(report) {
+	if recodeNeeded || cleared(report) {
 		fmt.Fprintln(out, "Code embeddings were cleared: re-index each code project (code_index_project) to rebuild them.")
 	}
 	return repairExitOK

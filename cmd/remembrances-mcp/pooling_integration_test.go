@@ -139,7 +139,7 @@ func TestPoolingChangesOnlyWithReembed(t *testing.T) {
 		return p
 	}
 	p := plan()
-	if !p.text || !p.code || p.serve() != (storage.Pooling{Text: "mean"}) || !strings.Contains(p.notice(), "asks for cls") {
+	if !p.text || !p.code || p.serve() != (storage.Pooling{Text: "mean", Code: "mean"}) || !strings.Contains(p.notice(), "asks for cls") {
 		t.Fatalf("an old store must keep the mean and say so: %+v, serve %+v, %q", p, p.serve(), p.notice())
 	}
 
@@ -172,7 +172,7 @@ func TestPoolingChangesOnlyWithReembed(t *testing.T) {
 	if code, out := run(&axisEmbedder{axis: cls, left: 4}, reembedOptions{Yes: true, BatchSize: 1}); code != repairExitFailed {
 		t.Fatalf("interrupted run: %d\n%s", code, out)
 	}
-	if p := plan(); !p.state.Rebuilding {
+	if p := plan(); !p.state.Rebuilding() {
 		t.Fatalf("an unfinished change is not recorded: %+v", p.state)
 	}
 	check("interrupted", "vector_memories", 0, 2, 3) // the first call measured the width
@@ -195,7 +195,7 @@ func TestPoolingChangesOnlyWithReembed(t *testing.T) {
 			t.Errorf("the code file is not marked: %v, %v", rows, err)
 		}
 	})
-	if p := plan(); p.differs() || p.state.Rebuilding || p.serve().Text != "cls" {
+	if p := plan(); p.differs() || p.state.Rebuilding() || p.serve().Text != "cls" {
 		t.Errorf("after the change: %+v", p)
 	}
 	if code, out := run(&axisEmbedder{axis: cls}, reembedOptions{Yes: true}); code != repairExitOK || !strings.Contains(out, "Nothing to re-embed") {
@@ -244,4 +244,126 @@ func TestPoolingOfTheCodeModel(t *testing.T) {
 			}
 		}
 	})
+}
+
+// poolingCase drives one store as the operator would: start a server with a
+// configuration, or run reembed with it.
+type poolingCase struct {
+	t      *testing.T
+	target repairTarget
+}
+
+// start does what the server does with the record, and returns what it serves.
+func (c poolingCase) start(cfg *config.Config) (p poolingPlan) {
+	c.t.Helper()
+	c.target.with(c.t, func(st *storage.SurrealDBStorage) {
+		var err error
+		if p, err = planPooling(context.Background(), cfg, st); err != nil {
+			c.t.Fatal(err)
+		}
+		if p.state.Rebuilding() {
+			c.t.Fatal("the server refuses: unfinished")
+		}
+		if err := st.InitializeSchema(context.Background()); err != nil {
+			c.t.Fatal(err)
+		}
+		if err := st.WritePooling(context.Background(), p.record(p.serve(), false, false)); err != nil {
+			c.t.Fatal(err)
+		}
+	})
+	return p
+}
+
+func (c poolingCase) reembed(cfg *config.Config, emb *axisEmbedder, want int) {
+	c.t.Helper()
+	c.target.with(c.t, func(st *storage.SurrealDBStorage) {
+		p, err := planPooling(context.Background(), cfg, st)
+		if err != nil {
+			c.t.Fatal(err)
+		}
+		var b bytes.Buffer
+		if code := reembedStore(context.Background(), st, emb, nil, reembedOptions{Yes: true, BatchSize: 1, Pooling: p}, strings.NewReader(""), &b, &b); code != want {
+			c.t.Fatalf("exit %d, want %d\n%s", code, want, b.String())
+		}
+	})
+}
+
+// The engine runs a named row migration once, so going back to a pooling or a
+// width the store had before needs new names.
+func TestReembedCanGoBack(t *testing.T) {
+	prev := storage.EmbeddingDimension()
+	t.Cleanup(func() { storage.SetEmbeddingDimension(prev) })
+	c := poolingCase{t, newRepairTarget(t)}
+	poolingStoreWith(t, c.target, 2, false)
+	for i, pooling := range []uint32{cls, mean, cls} {
+		c.reembed(&config.Config{GGUFModelPath: poolingModel(t, pooling)}, &axisEmbedder{axis: int(pooling)}, repairExitOK)
+		c.target.with(t, func(st *storage.SurrealDBStorage) {
+			onMean, onCLS, none := vectorsOn(t, st, "vector_memories")
+			if got := map[uint32]int{mean: onMean, cls: onCLS}[pooling]; got != 2 || none != 0 {
+				t.Errorf("change %d: %d mean, %d cls, %d none", i, onMean, onCLS, none)
+			}
+		})
+	}
+	for _, width := range []int{384, 768, 384} {
+		c.target.with(t, func(st *storage.SurrealDBStorage) {
+			var b bytes.Buffer
+			if code := reembedStore(context.Background(), st, &widthEmbedder{width: width}, nil, reembedOptions{Yes: true}, strings.NewReader(""), &b, &b); code != repairExitOK {
+				t.Fatalf("to %d: %d\n%s", width, code, b.String())
+			}
+		})
+	}
+}
+
+// The record follows the vectors, not the configuration of the day.
+func TestPoolingRecordFollowsTheVectors(t *testing.T) {
+	onMean, onCLS := poolingModel(t, mean), poolingModel(t, cls)
+	separate := &config.Config{GGUFModelPath: onMean, CodeGGUFModelPath: onCLS}
+	shared := &config.Config{GGUFModelPath: onMean}
+	ollama := &config.Config{OllamaURL: "http://x", OllamaModel: "m"}
+	c := poolingCase{t, newRepairTarget(t)}
+	poolingStoreWith(t, c.target, 1, true)
+	c.target.with(t, func(st *storage.SurrealDBStorage) {
+		if err := st.WritePooling(context.Background(), storage.PoolingState{Pooling: storage.Pooling{Text: "mean", Code: "cls"}}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if p := c.start(shared); !p.code || p.text || p.notice() == "" {
+		t.Errorf("one model for both must tell about the code: %+v %q", p, p.notice())
+	}
+	c.start(ollama)
+	if p := c.start(separate); p.differs() || p.notice() != "" || p.serve() != (storage.Pooling{Text: "mean", Code: "cls"}) {
+		t.Errorf("back to the code model: %+v, serves %+v, %q", p, p.serve(), p.notice())
+	}
+
+	// Only code, built with the mean, and then one model that asks for cls.
+	c = poolingCase{t, newRepairTarget(t)}
+	poolingStoreWith(t, c.target, 0, true)
+	c.start(&config.Config{OllamaURL: "http://x", OllamaModel: "m", CodeGGUFModelPath: onCLS})
+	if p := c.start(&config.Config{GGUFModelPath: onCLS}); !p.code || p.serve() != (storage.Pooling{Text: "mean", Code: "mean"}) {
+		t.Errorf("code only: %+v, serves %+v", p, p.serve())
+	}
+}
+
+// A change of the code only, interrupted, still leaves the memories alone.
+func TestInterruptedCodeChangeKeepsTheMemories(t *testing.T) {
+	c := poolingCase{t, newRepairTarget(t)}
+	poolingStoreWith(t, c.target, 2, true)
+	c.target.with(t, func(st *storage.SurrealDBStorage) {
+		if err := st.WritePooling(context.Background(), storage.PoolingState{RebuildCode: true, Pooling: storage.Pooling{Text: "mean", Code: "mean"}, Target: storage.Pooling{Text: "mean", Code: "cls"}}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	cfg := &config.Config{GGUFModelPath: poolingModel(t, mean), CodeGGUFModelPath: poolingModel(t, cls)}
+	c.reembed(cfg, &axisEmbedder{axis: cls}, repairExitOK)
+	c.target.with(t, func(st *storage.SurrealDBStorage) {
+		if m, n, none := vectorsOn(t, st, "vector_memories"); m != 2 || n != 0 || none != 0 {
+			t.Errorf("the memories changed: %d %d %d", m, n, none)
+		}
+		if _, _, none := vectorsOn(t, st, "code_symbols"); none != 1 {
+			t.Error("the code vector stays")
+		}
+	})
+	if p := c.start(cfg); p.differs() || p.serve() != (storage.Pooling{Text: "mean", Code: "cls"}) {
+		t.Errorf("after: %+v", p)
+	}
 }

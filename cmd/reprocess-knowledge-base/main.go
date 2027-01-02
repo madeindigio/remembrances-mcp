@@ -50,7 +50,14 @@ func main() {
 	}
 
 	// Create embedder
-	gguf, err := embedderpkg.NewGGUFEmbedder(modelPath, 0, 32) // 0 threads (auto), 32 GPU layers
+	// The chunks must be pooled as the vectors of the store are.
+	pooling, err := store.ReadPooling(ctx)
+	if err != nil {
+		log.Fatal("Failed to read the pooling of the store:", err)
+	}
+	gguf, err := embedderpkg.NewGGUFEmbedderFromConfig(embedderpkg.GGUFConfig{
+		ModelPath: modelPath, GPULayers: 32, Pooling: pooling.Text, // threads: auto
+	})
 	if err != nil {
 		log.Fatal("Failed to create embedder:", err)
 	}

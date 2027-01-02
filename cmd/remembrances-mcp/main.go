@@ -442,7 +442,7 @@ func Main() {
 	var recordPooling func() error
 	if ps, ok := storageInstance.(poolingStore); ok {
 		plan, err := planPooling(ctx, cfg, ps)
-		if err == nil && plan.state.Rebuilding {
+		if err == nil && plan.state.Rebuilding() {
 			err = errPoolingRebuilding
 		}
 		if err != nil {
@@ -451,13 +451,17 @@ func Main() {
 		}
 		use := plan.serve()
 		cfg.GGUFPooling, cfg.CodeGGUFPooling = use.Text, use.Code
-		if plan.differs() {
-			slog.Warn("searches keep working as before; remembrances-mcp reembed would change them",
-				"reason", codeGGUFPooling, "detail", plan.notice())
-			fmt.Fprintf(os.Stderr, "%s: %s; searches keep working, and remembrances-mcp reembed would change them\n", codeGGUFPooling, plan.notice())
-		}
-		if rec := plan.recorded(use); use != (storage.Pooling{}) && (!plan.state.Recorded || rec.Pooling != plan.state.Pooling) {
-			recordPooling = func() error { return ps.WritePooling(ctx, rec) }
+		// Only once the schema is accepted: the store may be refused.
+		recordPooling = func() error {
+			if notice := plan.notice(); notice != "" {
+				slog.Warn("remembrances-mcp reembed would build the vectors again", "reason", codeGGUFPooling, "detail", notice)
+				fmt.Fprintf(os.Stderr, "%s: %s; remembrances-mcp reembed would build them again\n", codeGGUFPooling, notice)
+			}
+			rec := plan.record(use, false, false)
+			if rec.Pooling == plan.state.Pooling {
+				return nil
+			}
+			return ps.WritePooling(ctx, rec)
 		}
 	}
 
