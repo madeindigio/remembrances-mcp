@@ -55,9 +55,6 @@ func (s *SurrealDBStorage) CreateEntity(ctx context.Context, entityType, name st
 		return fmt.Errorf("failed to create entity: %w", err)
 	}
 
-	if err := s.updateUserStat(ctx, t.Principal().LegacyUserID, "entity_count", 1); err != nil {
-		slog.Warn("failed to update entity_count stat", "error", err)
-	}
 	return nil
 }
 
@@ -178,9 +175,6 @@ func (s *SurrealDBStorage) CreateRelationship(ctx context.Context, fromEntity, t
 		return fmt.Errorf("failed to create relationship: %w", err)
 	}
 
-	if err := s.updateUserStat(ctx, t.Principal().LegacyUserID, "relationship_count", 1); err != nil {
-		slog.Warn("failed to update relationship_count stat", "error", err)
-	}
 	return nil
 }
 
@@ -417,9 +411,6 @@ func (s *SurrealDBStorage) DeleteEntity(ctx context.Context, entityID string) er
 		return fmt.Errorf("failed to delete entity: %w", err)
 	}
 
-	if err := s.updateUserStat(ctx, t.Principal().LegacyUserID, "entity_count", -1); err != nil {
-		slog.Warn("failed to update entity_count stat", "error", err)
-	}
 	return nil
 }
 
