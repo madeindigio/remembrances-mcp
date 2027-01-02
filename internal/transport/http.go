@@ -92,7 +92,7 @@ func coreEndpoints() []coreEndpoint {
 				MuxPath:        "/health",
 				OperationID:    "getHealth",
 				Summary:        "Liveness probe",
-				Description:    "Returns 200 with {\"status\":\"ok\"} while the process is serving, or {\"status\":\"degraded: <codes>\"} when startup found something an operator must act on and the process serves anyway: v13-repair-needed (hidden memories detected; run remembrances-mcp repair-v13 --dry-run), v13-repair-check-failed (the check for them failed) or fact-index-repair (the automatic fact index re-cut failed), comma separated. Counts and details are in the server log. It does not check the datastore, so it is a liveness probe and not a readiness one.",
+				Description:    "Returns 200 with {\"status\":\"ok\"} while the process is serving, or {\"status\":\"degraded: <codes>\"} when startup found something an operator must act on and the process serves anyway: v13-repair-needed (hidden memories detected; run remembrances-mcp repair-v13 --dry-run), v13-repair-check-failed (the check for them failed), fact-index-repair (the automatic fact index re-cut failed) or gguf-pooling-differs (the vectors were pooled in another way than the GGUF model asks for; run remembrances-mcp reembed), comma separated. Counts and details are in the server log. It does not check the datastore, so it is a liveness probe and not a readiness one.",
 				Tag:            "core",
 				Source:         SourceCore,
 				ResponseSchema: "HealthResponse",

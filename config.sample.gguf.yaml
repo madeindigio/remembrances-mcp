@@ -76,6 +76,15 @@ gguf-gpu-layers: 32
 # min(model training context, this value). Longer texts are split into pieces
 # whose vectors are averaged; nothing is truncated.
 #gguf-max-tokens: 2048
+
+# How the model turns the vectors of its tokens into one: mean, cls or last
+# (default: what the model file declares; nomic-embed-text declares mean,
+# bge-m3 and CodeRankEmbed cls). A datastore that has vectors keeps the one
+# they were built with until you run `remembrances-mcp reembed`.
+#gguf-pooling: ""
+# The same for code-gguf-model-path.
+#code-gguf-pooling: ""
+
 # ========== Ollama Configuration ==========
 # URL for the Ollama server (default: "http://localhost:11434")
 #ollama-url: "http://localhost:11434"

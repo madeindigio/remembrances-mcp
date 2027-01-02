@@ -25,6 +25,9 @@ const reembedUsageHeader = `Usage: remembrances-mcp reembed [--dry-run] [--yes] 
 Re-embeds the datastore at the width the configured embedding model
 produces, for a store built with another model. The server refuses such a
 store at startup (embedding-dimension-mismatch); this is the way out.
+It also builds the vectors again when a GGUF model asks for another pooling
+than they have (gguf-pooling-differs in /health); the server keeps the old
+one until then.
 
 It reads the same configuration as the server (--config, the standard
 config file, GOMEM_* variables and the server flags): the datastore and the
@@ -62,6 +65,8 @@ type reembedOptions struct {
 	BatchSize int
 	// Dimension is the GOMEM_EMBEDDING_DIMENSION override; 0 measures it.
 	Dimension int
+	// Pooling is how the GGUF models pool against the vectors of the store.
+	Pooling poolingPlan
 }
 
 // runReembedCommand is the reembed subcommand: it loads the server
@@ -118,6 +123,13 @@ func runReembedCommand(ctx context.Context, args []string) int {
 	}
 	defer func() { _ = st.Close() }()
 
+	pooling, err := planPooling(ctx, cfg, st)
+	if err != nil {
+		reembedFailure(os.Stderr, *verbose, "pooling-unreadable", err)
+		return repairExitFailed
+	}
+	cfg.GGUFPooling, cfg.CodeGGUFPooling = pooling.want.Text, pooling.want.Code
+
 	// Created after Connect, as the server does: Connect extracts the
 	// embedded libraries a local model loads.
 	emb, err := embedder.NewEmbedderFromMainConfig(cfg)
@@ -134,6 +146,7 @@ func runReembedCommand(ctx context.Context, args []string) int {
 	}
 	return reembedStore(ctx, st, emb, codeEmb, reembedOptions{
 		DryRun: *dryRun, Yes: *yes, Verbose: *verbose, BatchSize: *batch, Dimension: cfg.GetEmbeddingDimension(),
+		Pooling: pooling,
 	}, os.Stdin, os.Stdout, os.Stderr)
 }
 
@@ -172,7 +185,15 @@ func reembedStore(ctx context.Context, st *storage.SurrealDBStorage, emb, codeEm
 		return repairExitFailed
 	}
 	printReembedPlan(out, plan)
-	if !plan.Pending() {
+	repool := o.Pooling.differs() || o.Pooling.state.Rebuilding
+	if repool {
+		if o.Pooling.state.Rebuilding {
+			fmt.Fprintln(out, "  pooling: an earlier run did not finish; this one goes on.")
+		} else {
+			fmt.Fprintf(out, "  pooling: %s. Those vectors are all built again, whatever the table above counts.\n", o.Pooling.notice())
+		}
+	}
+	if !repool && !plan.Pending() {
 		fmt.Fprintf(out, "Nothing to re-embed: every vector table is at %d and every long memory and event has its pieces.\n", dim)
 		return repairExitOK
 	}
@@ -189,6 +210,19 @@ func reembedStore(ctx context.Context, st *storage.SurrealDBStorage, emb, codeEm
 		answer, _ := bufio.NewReader(stdin).ReadString('\n')
 		if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
 			fmt.Fprintln(out, "Not applied.")
+			return repairExitFailed
+		}
+	}
+
+	if repool {
+		text, code := o.Pooling.text, o.Pooling.code
+		if o.Pooling.state.Rebuilding {
+			// What the earlier run cleared cannot be told from the rest.
+			text, code = true, true
+		}
+		if err := st.ClearForPooling(ctx, dim, o.Pooling.want, text, code); err != nil {
+			reembedFailure(errOut, o.Verbose, "pooling-clear-failed", err)
+			fmt.Fprintln(errOut, "It can be run again: it resumes where it stopped.")
 			return repairExitFailed
 		}
 	}
@@ -218,8 +252,14 @@ func reembedStore(ctx context.Context, st *storage.SurrealDBStorage, emb, codeEm
 		reembedFailure(errOut, o.Verbose, storage.CodeReembedIncomplete, err)
 		return repairExitFailed
 	}
+	if repool || o.Pooling.state.Recorded || o.Pooling.want != (storage.Pooling{}) {
+		if err := st.WritePooling(ctx, o.Pooling.recorded(o.Pooling.want)); err != nil {
+			reembedFailure(errOut, o.Verbose, "pooling-record-failed", err)
+			return repairExitFailed
+		}
+	}
 	fmt.Fprintf(out, "The store is at %d dimensions.\n", dim)
-	if cleared(report) {
+	if (repool && (o.Pooling.code || o.Pooling.state.Rebuilding)) || cleared(report) {
 		fmt.Fprintln(out, "Code embeddings were cleared: re-index each code project (code_index_project) to rebuild them.")
 	}
 	return repairExitOK

@@ -24,6 +24,8 @@ type Config struct {
 	// GGUFMaxTokens caps tokens per GGUF call (<=0: GOMEM_GGUF_MAX_TOKENS or
 	// DefaultGGUFMaxTokens).
 	GGUFMaxTokens int
+	// GGUFPooling is mean, cls or last; "" is mean (see GGUFConfig.Pooling).
+	GGUFPooling string
 }
 
 // NewEmbedderFromConfig creates an Embedder from the available configuration.
@@ -61,6 +63,7 @@ func newProviderEmbedder(cfg *Config) (Embedder, int, error) {
 			Threads:   cfg.GGUFThreads,
 			GPULayers: cfg.GGUFGPULayers,
 			MaxTokens: cfg.GGUFMaxTokens,
+			Pooling:   cfg.GGUFPooling,
 		})
 		if err != nil {
 			return nil, 0, err
@@ -234,6 +237,20 @@ type ggufMaxTokensConfig interface {
 	GetGGUFMaxTokens() int
 }
 
+// ggufPoolingConfig is implemented by configurations that carry the pooling
+// decided for each GGUF model. Optional, like ggufMaxTokensConfig.
+type ggufPoolingConfig interface {
+	GetGGUFPooling() string
+	GetCodeGGUFPooling() string
+}
+
+func ggufPoolingFrom(mainCfg MainConfig) (text, code string) {
+	if c, ok := mainCfg.(ggufPoolingConfig); ok {
+		return c.GetGGUFPooling(), c.GetCodeGGUFPooling()
+	}
+	return "", ""
+}
+
 func ggufMaxTokensFrom(mainCfg MainConfig) int {
 	if c, ok := mainCfg.(ggufMaxTokensConfig); ok {
 		return c.GetGGUFMaxTokens()
@@ -270,6 +287,7 @@ func NewEmbedderFromMainConfig(mainCfg MainConfig) (Embedder, error) {
 		OpenAIBaseURL: mainCfg.GetOpenAIURL(),
 		OpenAIModel:   mainCfg.GetOpenAIModel(),
 	}
+	cfg.GGUFPooling, _ = ggufPoolingFrom(mainCfg)
 
 	return NewEmbedderFromConfig(cfg)
 }
@@ -306,6 +324,7 @@ func NewCodeEmbedderFromMainConfig(mainCfg CodeMainConfig) (Embedder, error) {
 		OpenAIBaseURL: mainCfg.GetOpenAIURL(),
 		OpenAIModel:   mainCfg.GetCodeOpenAIModel(),
 	}
+	_, cfg.GGUFPooling = ggufPoolingFrom(mainCfg)
 
 	return NewEmbedderFromConfig(cfg)
 }

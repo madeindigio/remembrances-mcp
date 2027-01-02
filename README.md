@@ -397,6 +397,7 @@ If no configuration file is found, the server will use environment variables and
 - `--gguf-threads`: Number of threads for GGUF model (0 = auto-detect) (NEW)
 - `--gguf-gpu-layers`: Number of GPU layers for GGUF model (0 = CPU only) (NEW)
 - `--gguf-max-tokens`: Maximum tokens per GGUF embedding call, capped by the model's training context (default: 2048). Longer texts are split and their vectors averaged, never truncated
+- `--gguf-pooling`, `--code-gguf-pooling`: How the GGUF model pools its tokens into one vector: `mean`, `cls` or `last` (default: what the model file declares). A datastore with vectors keeps the one they were built with until `remembrances-mcp reembed`
 - `--ollama-url`: Ollama server URL (default: http://localhost:11434)
 - `--ollama-model`: Ollama model for embeddings
 - `--openai-key`: OpenAI API key

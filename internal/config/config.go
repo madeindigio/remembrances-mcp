@@ -54,6 +54,11 @@ type Config struct {
 	// is min(model training context, this). Longer texts are split and their
 	// piece vectors averaged, never truncated. Env: GOMEM_GGUF_MAX_TOKENS.
 	GGUFMaxTokens int `mapstructure:"gguf-max-tokens"`
+	// GGUFPooling and CodeGGUFPooling replace the pooling the model file
+	// declares (mean, cls or last). The server sets them to what it decided
+	// before it loads the models: a store with vectors keeps its own.
+	GGUFPooling     string `mapstructure:"gguf-pooling"`
+	CodeGGUFPooling string `mapstructure:"code-gguf-pooling"`
 	// Ollama configuration
 	OllamaURL   string `mapstructure:"ollama-url"`
 	OllamaModel string `mapstructure:"ollama-model"`
@@ -189,6 +194,8 @@ func Load() (*Config, error) {
 	pflag.String("openai-url", "https://api.openai.com/v1", "OpenAI base URL")
 	pflag.String("openai-model", "text-embedding-3-large", "OpenAI model to use for embeddings")
 	// Code-specific embedding model flags (for code indexing)
+	pflag.String("gguf-pooling", "", "How the GGUF model pools its tokens into one vector: mean, cls or last (default: what the model file declares). A datastore with vectors keeps the one they were built with until remembrances-mcp reembed")
+	pflag.String("code-gguf-pooling", "", "The same as gguf-pooling, for code-gguf-model-path")
 	pflag.String("code-gguf-model-path", "", "Path to GGUF model for code embeddings (e.g., CodeRankEmbed)")
 	pflag.String("code-ollama-model", "", "Ollama model to use for code embeddings (e.g., jina/jina-embeddings-v2-base-code)")
 	pflag.String("code-openai-model", "", "OpenAI model to use for code embeddings")
@@ -427,6 +434,12 @@ func (c *Config) GetOpenAIURL() string {
 func (c *Config) GetOpenAIModel() string {
 	return c.OpenAIModel
 }
+
+// GetGGUFPooling returns the pooling of the GGUF model.
+func (c *Config) GetGGUFPooling() string { return c.GGUFPooling }
+
+// GetCodeGGUFPooling returns the pooling of the GGUF code model.
+func (c *Config) GetCodeGGUFPooling() string { return c.CodeGGUFPooling }
 
 // GetCodeGGUFModelPath returns the GGUF model path for code embeddings.
 // If not set, returns the default GGUF model path.

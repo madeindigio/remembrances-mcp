@@ -146,6 +146,20 @@ And to access a remote SurrealDB 4.x instance (when set, it is used instead of `
 - `gguf-model-path`: Path to the GGUF model file
 - `gguf-threads`: Number of threads (0 = auto-detect)
 - `gguf-gpu-layers`: GPU layers to offload (0 = CPU only)
+- `gguf-pooling`, `code-gguf-pooling`: How the model turns the vectors of its
+  tokens into one: `mean`, `cls` or `last` (default: what the model file
+  declares)
+
+Versions up to 3.1.1 always used `mean`, which is right for nomic-embed-text
+and wrong for models that declare `cls`, such as bge-m3 and CodeRankEmbed. The
+server never mixes the two: a datastore that has vectors keeps their pooling,
+`/health` answers `degraded: gguf-pooling-differs`, and searches work as
+before. To change it, stop the server and run `remembrances-mcp reembed`. When
+only the code model differs, it clears the code vectors and leaves the
+memories as they are; then index each code project again.
+
+Do not open the datastore with version 3.1.1 or older after that: it would use
+`mean` again.
 
 ### Embedding dimension
 
