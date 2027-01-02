@@ -118,11 +118,7 @@ func ToFloat64(v interface{}) (float64, error) {
 	case models.Float16:
 		return n.Float64(), nil
 	case json.Number:
-		f, err := n.Float64()
-		if err != nil {
-			return 0, fmt.Errorf("decode float: invalid number")
-		}
-		return f, nil
+		return ToFloat64(string(n))
 	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
 		i, err := ToInt64(n)
 		if err != nil {

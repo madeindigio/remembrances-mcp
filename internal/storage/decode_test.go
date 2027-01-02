@@ -96,7 +96,7 @@ func TestToFloat64AcceptsEveryNumericKind(t *testing.T) {
 			t.Errorf("ToFloat64(%T %v) = %v, want %v", c.in, c.in, got, c.want)
 		}
 	}
-	for _, bad := range []interface{}{nil, "x", "", "NaN", "inf", "0x1p-2", "1_000", " 1", "1e999", "secret", models.DecimalString("x"), true, json.Number("x"), struct{}{}} {
+	for _, bad := range []interface{}{nil, "x", "", "NaN", "inf", "0x1p-2", "1_000", " 1", "1e999", "secret", models.DecimalString("x"), true, json.Number("x"), json.Number("NaN"), json.Number("0x1p-2"), json.Number("1_0"), struct{}{}} {
 		if got, err := ToFloat64(bad); err == nil {
 			t.Errorf("ToFloat64(%T %v) = %v, want an error", bad, bad, got)
 		} else if strings.Contains(err.Error(), "secret") || strings.Contains(err.Error(), `"`) {
