@@ -16,6 +16,7 @@ import (
 
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
+	"github.com/madeindigio/remembrances-mcp/v2/pkg/treesitter"
 )
 
 // TestReembedSubcommand runs the reembed core against a real store built at
@@ -291,6 +292,164 @@ func TestReembedRefusesAStoreFromBeforeIt(t *testing.T) {
 		code := reembedStore(ctx, st, &widthEmbedder{width: 384}, nil, reembedOptions{Yes: true}, strings.NewReader(""), &out, &errOut)
 		if code != repairExitFailed || !strings.Contains(errOut.String(), "run remembrances-mcp migrate first") {
 			t.Errorf("%d %s", code, &errOut)
+		}
+	})
+}
+
+// codeStore saves three indexed files with vectors of the width: two with a
+// vector for the symbol, and one that has no symbols.
+func codeStore(t *testing.T, st *storage.SurrealDBStorage, width int) {
+	t.Helper()
+	ctx := storage.ServiceContext(context.Background())
+	storage.SetEmbeddingDimension(width)
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatal(err)
+	}
+	mustQuery(t, st, "DELETE code_files; DELETE code_symbols; DELETE code_chunks; DELETE code_projects;", nil)
+	if err := st.CreateCodeProject(ctx, &treesitter.CodeProject{ProjectID: "p", Name: "p", RootPath: "/p"}); err != nil {
+		t.Fatal(err)
+	}
+	v := make([]float32, width)
+	v[0] = 1
+	for _, f := range []string{"a.go", "b.go", "empty.go"} {
+		if err := st.SaveCodeFile(ctx, &treesitter.CodeFile{ProjectID: "p", FilePath: f, Language: "go", FileHash: "hash"}); err != nil {
+			t.Fatal(err)
+		}
+		if f == "empty.go" {
+			continue
+		}
+		if err := st.SaveCodeSymbols(ctx, []*treesitter.CodeSymbol{{ProjectID: "p", FilePath: f, Language: "go", SymbolType: "function", Name: f, NamePath: f, Embedding: v}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.SaveCodeChunks(ctx, []*storage.CodeChunk{{SymbolID: f, ProjectID: "p", FilePath: f, ChunkCount: 1, Content: f, Embedding: v, SymbolName: f, SymbolType: "function", Language: "go"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func hashes(t *testing.T, st *storage.SurrealDBStorage) string {
+	t.Helper()
+	var out []string
+	for _, r := range mustQuery(t, st, "SELECT file_path, file_hash FROM code_files ORDER BY file_path", nil) {
+		out = append(out, fmt.Sprintf("%v=%v", r["file_path"], r["file_hash"]))
+	}
+	return strings.Join(out, " ")
+}
+
+// Wherever a run stops, no file is left without vectors and with the hash that
+// makes the indexer skip it, and the run that finishes tells what to do.
+func TestAStoppedReembedLeavesNoCodeBehind(t *testing.T) {
+	ctx := context.Background()
+	prev := storage.EmbeddingDimension()
+	t.Cleanup(func() { storage.SetEmbeddingDimension(prev) })
+	at := []string{"UPDATE code_files", "DELETE vector_pieces"}
+	for _, v := range migrations.VectorIndexes[3:] {
+		at = append(at, "REMOVE INDEX IF EXISTS "+v.Index+" ", "DEFINE INDEX IF NOT EXISTS "+v.Index+" ")
+		if v.Table != migrations.VectorPiecesTable {
+			at = append(at, "UPDATE "+v.Table+" SET")
+		}
+	}
+	newRepairTarget(t).with(t, func(st *storage.SurrealDBStorage) {
+		for i, at := range at {
+			// Each case goes on from the width of the one before.
+			width := 33 + i
+			codeStore(t, st, width-1)
+			storage.SetEmbeddingDimension(width)
+			_, err := migrations.Reembed(ctx, stopsAt{st, at}, migrations.ReembedOptions{Dimension: width, Embed: reembedFunc(&widthEmbedder{width: width})})
+			if err == nil {
+				t.Errorf("%s: the run did not stop", at)
+			}
+			for _, r := range mustQuery(t, st, "SELECT file_path FROM code_symbols WHERE embedding = NONE AND (SELECT VALUE file_hash FROM code_files WHERE file_path = $parent.file_path)[0] != ''", nil) {
+				t.Errorf("%s: %v has no vector and its hash", at, r["file_path"])
+			}
+			for range 2 {
+				var out, errOut bytes.Buffer
+				code := reembedStore(ctx, st, &widthEmbedder{width: width}, nil, reembedOptions{Yes: true}, strings.NewReader(""), &out, &errOut)
+				if code != repairExitOK || !strings.Contains(out.String(), "re-index each code project") {
+					t.Errorf("%s: %d\n%s\n%s", at, code, &out, &errOut)
+				}
+			}
+			if got := hashes(t, st); got != "a.go= b.go= empty.go=" {
+				t.Errorf("%s: %s", at, got)
+			}
+		}
+	})
+}
+
+// What a run of an older release left is found: a file without any vector. A
+// file with one is as the indexer left it.
+func TestReembedMarksFilesWithoutVectors(t *testing.T) {
+	ctx := context.Background()
+	prev := storage.EmbeddingDimension()
+	t.Cleanup(func() { storage.SetEmbeddingDimension(prev) })
+	newRepairTarget(t).with(t, func(st *storage.SurrealDBStorage) {
+		codeStore(t, st, 768)
+		run := func(o reembedOptions) string {
+			t.Helper()
+			var out, errOut bytes.Buffer
+			if code := reembedStore(ctx, st, &widthEmbedder{width: 768}, nil, o, strings.NewReader(""), &out, &errOut); code != repairExitOK {
+				t.Errorf("%d\n%s\n%s", code, &out, &errOut)
+			}
+			return out.String()
+		}
+		if out := run(reembedOptions{Yes: true}); !strings.Contains(out, "Nothing to re-embed") || strings.Contains(out, "re-index") {
+			t.Errorf("a store in order:\n%s", out)
+		}
+		mustQuery(t, st, "UPDATE code_symbols SET embedding = NONE WHERE file_path = 'a.go'", nil)
+		mustQuery(t, st, "CREATE code_symbols CONTENT object::extend((SELECT * OMIT id, embedding FROM ONLY code_symbols WHERE file_path = 'b.go' LIMIT 1), { name_path: 'other' })", nil)
+		if out := run(reembedOptions{DryRun: true}); !strings.Contains(out, "code files without vectors that the indexer skips: 1\n") || hashes(t, st) != "a.go=hash b.go=hash empty.go=hash" {
+			t.Errorf("dry run: %s\n%s", hashes(t, st), out)
+		}
+		out := run(reembedOptions{Yes: true})
+		if !strings.Contains(out, "marked 1 code files for re-indexing, rebuilt 0 indexes") || !strings.Contains(out, "re-index each code project") || strings.Contains(out, ".go") {
+			t.Errorf("unexpected output:\n%s", out)
+		}
+		if got := hashes(t, st); got != "a.go= b.go=hash empty.go=hash" {
+			t.Error(got)
+		}
+
+		// An index that is missing takes no vector with it.
+		mustQuery(t, st, "UPDATE code_files SET file_hash = 'hash'; UPDATE code_symbols SET embedding = (SELECT VALUE embedding FROM code_symbols WHERE embedding != NONE LIMIT 1)[0]; REMOVE INDEX idx_code_symbol_embedding ON code_symbols;", nil)
+		if err := st.InitializeSchema(ctx); err == nil || !strings.Contains(err.Error(), "a vector index is missing or") {
+			t.Errorf("a missing index: %v", err)
+		}
+		if out := run(reembedOptions{Yes: true}); !strings.Contains(out, "marked 0 code files for re-indexing, rebuilt 1 indexes") || strings.Contains(out, "re-index each") || hashes(t, st) != "a.go=hash b.go=hash empty.go=hash" {
+			t.Errorf("a missing index: %s\n%s", hashes(t, st), out)
+		}
+	})
+}
+
+// A second run, with nothing to embed, still fails while a repair of the
+// start does.
+func TestReembedFailsWhileARepairDoes(t *testing.T) {
+	ctx := context.Background()
+	prev := storage.EmbeddingDimension()
+	t.Cleanup(func() { storage.SetEmbeddingDimension(prev); storage.ClearDegraded() })
+	storage.SetEmbeddingDimension(384)
+	newRepairTarget(t).with(t, func(st *storage.SurrealDBStorage) {
+		if err := st.InitializeSchema(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.SaveFact(storage.ServiceContext(ctx), "", "key", "value"); err != nil {
+			t.Fatal(err)
+		}
+		mustQuery(t, st, "REMOVE INDEX "+migrations.FactIndex+" ON kv_memories; CREATE kv_memories CONTENT object::extend((SELECT * OMIT id FROM ONLY kv_memories LIMIT 1), { content_hash: 'other' }); UPDATE kv_memories SET valid_to = d'2020-01-01T00:00:00Z';", nil)
+		for _, want := range []int{repairExitFailed, repairExitFailed, repairExitOK} {
+			storage.ClearDegraded()
+			if want == repairExitOK {
+				mustQuery(t, st, "DELETE kv_memories", nil)
+			}
+			var out, errOut bytes.Buffer
+			if code := reembedStore(ctx, st, &widthEmbedder{width: 384}, nil, reembedOptions{Yes: true}, strings.NewReader(""), &out, &errOut); code != want || strings.Contains(errOut.String(), storage.DegradedFactIndexRepair) != (want != 0) {
+				t.Errorf("%d, want %d\n%s\n%s", code, want, &out, &errOut)
+			}
+		}
+
+		// Another reembed works on the store at the end of this one.
+		mustQuery(t, st, "REMOVE INDEX idx_kb_embedding ON knowledge_base", nil)
+		var errOut bytes.Buffer
+		if code, done := finishSchema(ctx, st, false, &errOut); code != repairExitFailed || done || !strings.Contains(errOut.String(), storage.CodeReembedIncomplete) || !strings.Contains(errOut.String(), "it resumes where it stopped") || strings.Contains(errOut.String(), "vectors are done") {
+			t.Errorf("%d %v %s", code, done, &errOut)
 		}
 	})
 }

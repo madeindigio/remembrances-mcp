@@ -173,8 +173,10 @@ remembrances-mcp reembed             # asks for confirmation (--yes to skip)
 memories, events and knowledge base chunks from their stored text and
 rebuilds the vector indexes at the new width. Code embeddings are cleared
 and the indexed files marked changed: run `code_index_project` for each
-project afterwards. An interrupted run is resumable; until it finishes the
-server refuses to start (`reembed-incomplete`).
+project afterwards. Files that have no vectors at all are marked too. An
+interrupted run is resumable; until it finishes the server refuses to start
+(`reembed-incomplete`). At the end `reembed` also migrates the schema of a
+datastore from v3.1 or later, so `migrate` is not needed first.
 
 ### Transport
 

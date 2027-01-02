@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
+	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
 )
 
 // TestMigrateFailsWhenARepairFailed asserts `migrate` exits 1 and prints
@@ -148,5 +149,16 @@ func TestRepairV13UsageErrorsExitTwo(t *testing.T) {
 		if code := runRepairV13(context.Background(), args, strings.NewReader(""), &out, &errOut); code != 2 {
 			t.Errorf("%v: expected exit 2, got %d", args, code)
 		}
+	}
+}
+
+func TestReembedAsksForWhatIsLeft(t *testing.T) {
+	plan := &migrations.ReembedPlan{Tables: []migrations.ReembedTablePlan{{Table: "events", Done: true}}}
+	if got := reembedQuestion(plan); got != "Migrate the schema now?" {
+		t.Error(got)
+	}
+	plan.Tables[0].Done = false
+	if got := reembedQuestion(plan); got != "Re-embed now?" {
+		t.Error(got)
 	}
 }
