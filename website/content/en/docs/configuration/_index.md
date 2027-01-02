@@ -192,13 +192,14 @@ datastore is not in. A datastore created by version 3.1.1 or older keeps its
 indexes, which still work. To build them again, stop the server and run:
 
 ```bash
-remembrances-mcp rebuild-indexes --dry-run   # how many, writes nothing
+remembrances-mcp rebuild-indexes --dry-run   # how many and how much memory, writes nothing
 remembrances-mcp rebuild-indexes
 ```
 
 It reads the same configuration as the server, changes no memory, and can be
 interrupted and run again. For scale: 100,000 memories of 1,024 dimensions took
 about two minutes and 2.4 GB more memory; 20,000 took five seconds and 300 MB.
+The command says first how much it needs.
 
 ### Transport
 

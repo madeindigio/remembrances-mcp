@@ -197,14 +197,14 @@ o anterior conserva sus índices, que siguen funcionando. Para construirlos de
 nuevo, detén el servidor y ejecuta:
 
 ```bash
-remembrances-mcp rebuild-indexes --dry-run   # cuántos, sin escribir nada
+remembrances-mcp rebuild-indexes --dry-run   # cuántos y cuánta memoria, sin escribir nada
 remembrances-mcp rebuild-indexes
 ```
 
 Lee la misma configuración que el servidor, no cambia ninguna memoria, y se
 puede interrumpir y repetir. Como referencia: con 100.000 memorias de 1.024
 dimensiones tardó unos dos minutos y usó 2,4 GB más de memoria; con 20.000,
-cinco segundos y 300 MB.
+cinco segundos y 300 MB. El comando dice antes cuánta necesita.
 
 ### Transporte
 

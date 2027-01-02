@@ -133,7 +133,7 @@ func TestRebuildVectorIndexes(t *testing.T) {
 	tn := newTenants(t)
 	ctx := context.Background()
 	withExactSearch(t, 0)
-	if n, err := tn.st.RebuildVectorIndexes(ctx, true); err != nil || n != 0 {
+	if n, _, err := tn.st.RebuildVectorIndexes(ctx, true); err != nil || n != 0 {
 		t.Fatalf("a new store has %d old indexes (%v)", n, err)
 	}
 	old := fmt.Sprintf("DEFINE INDEX OVERWRITE idx_vector_embedding ON vector_memories FIELDS embedding HNSW DIMENSION %d TYPE F32 DIST COSINE EFC 150 M 12;", EmbeddingDimension())
@@ -159,7 +159,7 @@ func TestRebuildVectorIndexes(t *testing.T) {
 	}
 	before := search()
 	for i, want := range []int{1, 1, 0} {
-		if n, err := tn.st.RebuildVectorIndexes(ctx, i == 0); err != nil || n != want {
+		if n, _, err := tn.st.RebuildVectorIndexes(ctx, i == 0); err != nil || n != want {
 			t.Fatalf("pass %d: %d indexes, want %d (%v)", i, n, want, err)
 		}
 		if got := search(); got != before || got != "m00 m01 m02 m03 m04" {

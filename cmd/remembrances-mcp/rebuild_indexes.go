@@ -26,7 +26,8 @@ optional: every search works with the indexes an older version built.
 It reads the same configuration as the server. It changes the indexes only,
 never a memory, and can be interrupted and run again.
 
-  --dry-run   print how many indexes would be built again, and write nothing
+  --dry-run   print how many indexes would be built again and how much memory
+              that needs, and write nothing
   --verbose   on failure, print the full error
 
 Stop every server that uses this datastore first.
@@ -91,7 +92,13 @@ func runRebuildIndexes(ctx context.Context, args []string, out, errOut io.Writer
 
 func rebuildIndexes(ctx context.Context, st *storage.SurrealDBStorage, dryRun bool, out io.Writer, fail func(string, error) int) int {
 	start := time.Now()
-	n, err := st.RebuildVectorIndexes(ctx, dryRun)
+	n, memory, err := st.RebuildVectorIndexes(ctx, true)
+	if err == nil && n > 0 {
+		fmt.Fprintf(out, "Building %d vector indexes needs up to about %d MB more memory, on the machine that runs the datastore.\n", n, memory>>20+1)
+		if !dryRun {
+			n, _, err = st.RebuildVectorIndexes(ctx, false)
+		}
+	}
 	switch {
 	case err != nil:
 		return fail("rebuild-failed", err)

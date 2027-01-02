@@ -26,6 +26,8 @@ func (e *unfinishedIndex) Query(_ context.Context, query string, _ map[string]in
 			status = "indexing"
 		}
 		return []map[string]interface{}{{"b": map[string]interface{}{"status": status, "compacting": false}}}, nil
+	case query == "SELECT count() AS count FROM vector_memories GROUP ALL;":
+		return []map[string]interface{}{{"count": uint64(1000)}}, nil
 	case strings.HasPrefix(query, "DEFINE INDEX OVERWRITE idx_vector_embedding") && strings.HasSuffix(query, "CONCURRENTLY;"):
 		e.defined++
 		return nil, nil
@@ -37,9 +39,12 @@ func (e *unfinishedIndex) Query(_ context.Context, query string, _ map[string]in
 func TestRebuildFinishesAnInterruptedIndex(t *testing.T) {
 	e := &unfinishedIndex{t: t}
 	for i, want := range []int{1, 1, 0} {
-		n, err := RebuildVectorIndexes(context.Background(), e, i == 0)
+		n, memory, err := RebuildVectorIndexes(context.Background(), e, i == 0)
 		if err != nil || n != want {
 			t.Errorf("pass %d: %d indexes, want %d (%v)", i, n, want, err)
+		}
+		if wantMemory := int64(1000 * 768 * rebuildBytesPerValue); (i == 0) != (memory == wantMemory) {
+			t.Errorf("pass %d: %d bytes", i, memory)
 		}
 	}
 	if e.defined != 1 {

@@ -97,6 +97,6 @@ func (s *SurrealDBStorage) readableRows(ctx context.Context, t *tenancy, table s
 // RebuildVectorIndexes defines again every vector index that was built with
 // other parameters than the current ones, and returns how many. It is
 // operator-run (`remembrances-mcp rebuild-indexes`); startup never calls it.
-func (s *SurrealDBStorage) RebuildVectorIndexes(ctx context.Context, dryRun bool) (int, error) {
+func (s *SurrealDBStorage) RebuildVectorIndexes(ctx context.Context, dryRun bool) (n int, memory int64, err error) {
 	return migrations.RebuildVectorIndexes(ctx, s, dryRun)
 }
