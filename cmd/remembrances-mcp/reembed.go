@@ -51,6 +51,8 @@ Stop every server that uses this datastore first. The run can be
 interrupted and run again; it resumes where it stopped. It also migrates
 the schema of a store from v3.1 on, at the end. Take a backup
 first (surreal export): re-embedding replaces every stored vector.
+With nothing to embed it still runs the schema checks and repairs of a
+server start.
 
 Exit codes: 0 done (or nothing to do); 1 failed or refused; 2 bad usage;
 3 the datastore is in use (is the server running?).
@@ -150,7 +152,9 @@ func reembedStore(ctx context.Context, st *storage.SurrealDBStorage, emb, codeEm
 		return repairExitFailed
 	}
 	if version > storage.TargetSchemaVersion {
-		fmt.Fprintf(errOut, "warning: %s (version %d, known %d)\n", storage.NewerSchemaWarning, version, storage.TargetSchemaVersion)
+		fmt.Fprintf(errOut, "the datastore is at schema version %d and this release knows up to %d; run reembed of the release that migrated it, or of a later one\n",
+			version, storage.TargetSchemaVersion)
+		return repairExitFailed
 	}
 	// Its migrations run at the end: they refuse a store that an earlier run
 	// left half way.
@@ -186,7 +190,7 @@ func reembedStore(ctx context.Context, st *storage.SurrealDBStorage, emb, codeEm
 	if !plan.Pending() && !behind {
 		fmt.Fprintf(out, "Nothing to re-embed: every vector table is at %d and every long memory and event has its pieces.\n", dim)
 		if plan.CodeFilesWaiting > 0 {
-			fmt.Fprintln(out, codeClearedNotice)
+			fmt.Fprintln(out, codeNotice(plan.CodeFilesWaiting, plan.CodeProjectsWaiting))
 		}
 		if o.DryRun {
 			return repairExitOK
@@ -247,12 +251,15 @@ func reembedStore(ctx context.Context, st *storage.SurrealDBStorage, emb, codeEm
 	}
 	fmt.Fprintf(out, "The store is at %d dimensions.\n", dim)
 	if cleared(report) {
-		fmt.Fprintln(out, codeClearedNotice)
+		fmt.Fprintln(out, codeNotice(report.CodeFilesWaiting, report.CodeProjectsWaiting))
 	}
 	return exit
 }
 
-const codeClearedNotice = "Code files wait for new embeddings: re-index each code project (code_index_project) to build them."
+func codeNotice(files, projects int) string {
+	return fmt.Sprintf("Code files that wait for new embeddings: %d, of %d projects. Re-index each code project (code_index_project) to build them. "+
+		"Files that are gone from disk count until the indexer removes them or the project is deleted from the index.", files, projects)
+}
 
 func reembedQuestion(p *migrations.ReembedPlan) string {
 	if p.Pending() {
