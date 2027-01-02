@@ -180,6 +180,7 @@ También se marcan los ficheros que no tienen ningún vector. Una ejecución
 interrumpida se puede reanudar; hasta que termine el servidor no arranca
 (`reembed-incomplete`). Al final, `reembed` también migra el esquema de un
 almacén de la v3.1 o posterior, así que no hace falta ejecutar antes `migrate`.
+Se niega con un almacén que migró una versión más nueva.
 
 ### Transporte
 

@@ -265,7 +265,8 @@ func TestANewerSchemaIsReported(t *testing.T) {
 				t.Errorf("%d newer: %q\n%s", newer, got, &log)
 			}
 			code := reembedStore(ctx, st, &widthEmbedder{width: 384}, nil, reembedOptions{Yes: true}, strings.NewReader(""), &out, &errOut)
-			if code != repairExitOK || strings.Count(errOut.String(), storage.NewerSchemaWarning) != newer {
+			// reembed would bring back what that release changed.
+			if (code == repairExitOK) != (newer == 0) || strings.Contains(errOut.String(), fmt.Sprintf("schema version %d and this release knows up to %d", version, storage.TargetSchemaVersion)) != (newer > 0) {
 				t.Errorf("reembed, %d newer: %d %s", newer, code, &errOut)
 			}
 			if got, _ := st.SchemaVersion(ctx); got != version {
@@ -361,7 +362,7 @@ func TestAStoppedReembedLeavesNoCodeBehind(t *testing.T) {
 			for range 2 {
 				var out, errOut bytes.Buffer
 				code := reembedStore(ctx, st, &widthEmbedder{width: width}, nil, reembedOptions{Yes: true}, strings.NewReader(""), &out, &errOut)
-				if code != repairExitOK || !strings.Contains(out.String(), "re-index each code project") {
+				if code != repairExitOK || !strings.Contains(out.String(), "Re-index each code project") {
 					t.Errorf("%s: %d\n%s\n%s", at, code, &out, &errOut)
 				}
 			}
@@ -388,16 +389,17 @@ func TestReembedMarksFilesWithoutVectors(t *testing.T) {
 			}
 			return out.String()
 		}
-		if out := run(reembedOptions{Yes: true}); !strings.Contains(out, "Nothing to re-embed") || strings.Contains(out, "re-index") {
+		if out := run(reembedOptions{Yes: true}); !strings.Contains(out, "Nothing to re-embed") || strings.Contains(out, "e-index each") {
 			t.Errorf("a store in order:\n%s", out)
 		}
-		mustQuery(t, st, "UPDATE code_symbols SET embedding = NONE WHERE file_path = 'a.go'", nil)
+		// The symbols can be of another scope than the file.
+		mustQuery(t, st, "UPDATE code_symbols SET embedding = NONE, scope = mem_scope:other WHERE file_path = 'a.go'", nil)
 		mustQuery(t, st, "CREATE code_symbols CONTENT object::extend((SELECT * OMIT id, embedding FROM ONLY code_symbols WHERE file_path = 'b.go' LIMIT 1), { name_path: 'other' })", nil)
 		if out := run(reembedOptions{DryRun: true}); !strings.Contains(out, "code files without vectors that the indexer skips: 1\n") || hashes(t, st) != "a.go=hash b.go=hash empty.go=hash" {
 			t.Errorf("dry run: %s\n%s", hashes(t, st), out)
 		}
 		out := run(reembedOptions{Yes: true})
-		if !strings.Contains(out, "marked 1 code files for re-indexing, rebuilt 0 indexes") || !strings.Contains(out, "re-index each code project") || strings.Contains(out, ".go") {
+		if !strings.Contains(out, "marked 1 code files for re-indexing, rebuilt 0 indexes") || !strings.Contains(out, "embeddings: 1, of 1 projects.") || !strings.Contains(out, "Re-index each code project") || strings.Contains(out, ".go") {
 			t.Errorf("unexpected output:\n%s", out)
 		}
 		if got := hashes(t, st); got != "a.go= b.go=hash empty.go=hash" {
@@ -409,8 +411,44 @@ func TestReembedMarksFilesWithoutVectors(t *testing.T) {
 		if err := st.InitializeSchema(ctx); err == nil || !strings.Contains(err.Error(), "a vector index is missing or") {
 			t.Errorf("a missing index: %v", err)
 		}
-		if out := run(reembedOptions{Yes: true}); !strings.Contains(out, "marked 0 code files for re-indexing, rebuilt 1 indexes") || strings.Contains(out, "re-index each") || hashes(t, st) != "a.go=hash b.go=hash empty.go=hash" {
+		if out := run(reembedOptions{Yes: true}); !strings.Contains(out, "marked 0 code files for re-indexing, rebuilt 1 indexes") || strings.Contains(out, "e-index each") || hashes(t, st) != "a.go=hash b.go=hash empty.go=hash" {
 			t.Errorf("a missing index: %s\n%s", hashes(t, st), out)
+		}
+	})
+}
+
+// serverThatRuns is a server that nobody stopped: it indexes a file, with the
+// old model, when the query that contains at comes.
+type serverThatRuns struct {
+	migrations.Executor
+	at    string
+	index func()
+}
+
+func (s *serverThatRuns) Query(ctx context.Context, q string, p map[string]interface{}) ([]map[string]interface{}, error) {
+	if s.index != nil && strings.Contains(q, s.at) {
+		s.index()
+		s.index = nil
+	}
+	return s.Executor.Query(ctx, q, p)
+}
+
+func TestReembedMarksWhatAServerIndexedMeanwhile(t *testing.T) {
+	prev := storage.EmbeddingDimension()
+	t.Cleanup(func() { storage.SetEmbeddingDimension(prev) })
+	newRepairTarget(t).with(t, func(st *storage.SurrealDBStorage) {
+		ctx := context.Background()
+		codeStore(t, st, 32)
+		storage.SetEmbeddingDimension(33)
+		exec := &serverThatRuns{Executor: st, at: "REMOVE INDEX IF EXISTS idx_code_symbol_embedding ", index: func() {
+			mustQuery(t, st, "UPDATE code_files SET file_hash = 'hash' WHERE file_path = 'a.go'", nil)
+		}}
+		report, err := migrations.Reembed(ctx, exec, migrations.ReembedOptions{Dimension: 33, Embed: reembedFunc(&widthEmbedder{width: 33})})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := hashes(t, st); got != "a.go= b.go= empty.go=" || report.CodeFilesReset != 4 || report.CodeFilesWaiting != 3 || report.CodeProjectsWaiting != 1 {
+			t.Errorf("%s %+v", got, report)
 		}
 	})
 }

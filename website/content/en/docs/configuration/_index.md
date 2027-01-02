@@ -176,7 +176,8 @@ and the indexed files marked changed: run `code_index_project` for each
 project afterwards. Files that have no vectors at all are marked too. An
 interrupted run is resumable; until it finishes the server refuses to start
 (`reembed-incomplete`). At the end `reembed` also migrates the schema of a
-datastore from v3.1 or later, so `migrate` is not needed first.
+datastore from v3.1 or later, so `migrate` is not needed first. It refuses a
+datastore that a later release migrated.
 
 ### Transport
 
