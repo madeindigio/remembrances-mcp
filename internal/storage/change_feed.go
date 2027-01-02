@@ -189,7 +189,7 @@ func (s *SurrealDBStorage) ListChanges(ctx context.Context, scope, since string,
 			%s
 			ORDER BY version ASC, id ASC
 			LIMIT $__feed_limit
-		`, tbl.Table, t.whereAny(cursorPredicate))
+		`, tbl.Table, readWhere(len(scopes), false, false, cursorPredicate))
 
 		result, err := s.query(ctx, query, params)
 		if err != nil {

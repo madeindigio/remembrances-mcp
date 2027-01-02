@@ -357,7 +357,7 @@ func (s *SurrealDBStorage) ListRecentDocumentPaths(ctx context.Context, limit in
 	}
 
 	query := fmt.Sprintf("SELECT file_path, updated_at FROM knowledge_base %s ORDER BY updated_at DESC LIMIT %d",
-		t.where(), limit)
+		t.whereByScope(), limit)
 	result, err := s.query(ctx, query, t.params(nil))
 	if err != nil {
 		return nil, fmt.Errorf("failed to list recent documents: %w", err)

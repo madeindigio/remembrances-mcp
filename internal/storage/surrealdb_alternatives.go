@@ -44,7 +44,7 @@ func (s *SurrealDBStorage) ListFactKeys(ctx context.Context, userID string) ([]s
 		return nil, err
 	}
 
-	query := fmt.Sprintf("SELECT array::distinct(array::group(key)) AS keys FROM kv_memories %s GROUP ALL", t.where())
+	query := fmt.Sprintf("SELECT array::distinct(array::group(key)) AS keys FROM kv_memories %s GROUP ALL", t.whereByScope())
 	result, err := s.query(ctx, query, t.params(nil))
 	if err != nil {
 		return nil, fmt.Errorf("failed to list fact keys: %w", err)
@@ -63,7 +63,7 @@ func (s *SurrealDBStorage) ListEntityIDs(ctx context.Context) ([]string, error) 
 	}
 
 	result, err := s.query(ctx,
-		fmt.Sprintf("SELECT array::distinct(array::group(id)) AS ids FROM entities %s GROUP ALL", t.where()), t.params(nil))
+		fmt.Sprintf("SELECT array::distinct(array::group(id)) AS ids FROM entities %s GROUP ALL", t.whereByScope()), t.params(nil))
 	if err != nil {
 		return nil, fmt.Errorf("failed to list entity ids: %w", err)
 	}
@@ -82,7 +82,7 @@ func (s *SurrealDBStorage) ListDocumentPaths(ctx context.Context) ([]string, err
 	}
 
 	result, err := s.query(ctx,
-		fmt.Sprintf("SELECT array::distinct(array::group(file_path)) AS paths FROM knowledge_base %s GROUP ALL", t.where()), t.params(nil))
+		fmt.Sprintf("SELECT array::distinct(array::group(file_path)) AS paths FROM knowledge_base %s GROUP ALL", t.whereByScope()), t.params(nil))
 	if err != nil {
 		return nil, fmt.Errorf("failed to list document paths: %w", err)
 	}

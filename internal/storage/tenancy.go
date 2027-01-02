@@ -18,7 +18,7 @@ import (
 //
 // Every statement the storage layer emits carries the same two clauses:
 //
-//	reads:  org_id = type::record($__org) AND scope IN $__scopes.map(...)
+//	reads:  org_id = type::record($__org) AND scope one of $__scopes
 //	writes: org_id: type::record($__org), scope: type::record($__scope), ...
 //
 // They are built here rather than spelled out per query so that a new query
@@ -44,15 +44,53 @@ const (
 	paramUser   = "__user"
 )
 
-// scopePredicate filters a table to the rows of the caller's org that live in
-// a scope the caller may read. It is served by idx_<prefix>_org_scope.
-const scopePredicate = "org_id = type::record($" + paramOrg + ") AND scope IN $" + paramScopes + ".map(|$s| type::record($s))"
+// maxScopeBranches is the largest number of read scopes whereByScope renders as
+// one index range each.
+const maxScopeBranches = 32
 
-// livePredicate is scopePredicate restricted to rows that have not been
-// invalidated. It is the shape idx_<prefix>_valid (org_id, scope, valid_to)
-// exists to serve. Invalidation rather than deletion is the standing rule, so
-// almost every read wants this one.
-const livePredicate = scopePredicate + " AND valid_to = NONE"
+// readWhere renders the WHERE clause that selects the rows of the caller's org
+// that live in one of its n read scopes, have not been invalidated (live) and
+// meet the conditions. The scope ids stay in $__scopes; only their number
+// shapes the text.
+//
+// The text decides which index the engine uses (SurrealDB 4.0, EXPLAIN):
+//
+//   - `[ids] CONTAINS scope` is never served by an index, so the engine is free
+//     to use the one of the query's own condition: a record id, a name, a date,
+//     a KNN or full-text operator, or the version order of the change feed.
+//     `scope = id` and `scope IN [id]` are not neutral: they draw the engine to
+//     (org_id, scope, valid_to), and reading one event by its id then reads
+//     every event of the scope;
+//   - byScope renders one branch per scope, joined with OR: a union of exact
+//     index ranges, from which the engine counts without reading the rows. It
+//     is for reads that only the scope narrows.
+func readWhere(n int, live, byScope bool, conditions ...string) string {
+	id := func(i int) string { return fmt.Sprintf("type::record($%s[%d])", paramScopes, i) }
+	render := func(scope string) string {
+		parts := []string{"org_id = type::record($" + paramOrg + ")", scope}
+		if live {
+			parts = append(parts, "valid_to = NONE")
+		}
+		for _, c := range conditions {
+			if c = strings.TrimSpace(c); c != "" {
+				parts = append(parts, c)
+			}
+		}
+		return strings.Join(parts, " AND ")
+	}
+	if !byScope || n == 0 || n > maxScopeBranches {
+		ids := make([]string, n)
+		for i := range ids {
+			ids[i] = id(i)
+		}
+		return "WHERE " + render("["+strings.Join(ids, ", ")+"] CONTAINS scope")
+	}
+	branches := make([]string, 0, n)
+	for i := 0; i < n; i++ {
+		branches = append(branches, "("+render("scope = "+id(i))+")")
+	}
+	return "WHERE (" + strings.Join(branches, " OR ") + ")"
+}
 
 // knnEF is the search-time ef parameter of the HNSW KNN operator. SurrealDB
 // 3.x removed the bare `<|k|>` spelling with the M-Tree it belonged to: the
@@ -348,7 +386,27 @@ func (t *tenancy) params(own map[string]interface{}) map[string]interface{} {
 // is set, restricted to live rows. Additional conditions are ANDed after the
 // tenant clauses so the index-serving prefix comes first.
 func (t *tenancy) where(conditions ...string) string {
-	return t.whereWith(livePredicate, conditions...)
+	return readWhere(len(t.p.ReadScopes()), true, false, conditions...)
+}
+
+// whereByScope is where for a read that no index but the scope's narrows: all
+// the live rows, their count, or a field indexed only together with the scope.
+// A condition with an index of its own is much slower here; see readWhere.
+func (t *tenancy) whereByScope(conditions ...string) string {
+	return readWhere(len(t.p.ReadScopes()), true, true, conditions...)
+}
+
+// whereByScopeInVersionOrder is whereByScope for a query with ORDER BY version.
+// For one scope the engine would take that order from (org_id, version) and
+// walk the whole organisation; repeating the branch, which selects the same
+// rows once, keeps it on the scope.
+func (t *tenancy) whereByScopeInVersionOrder(conditions ...string) string {
+	where := t.whereByScope(conditions...)
+	if len(t.p.ReadScopes()) != 1 {
+		return where
+	}
+	branch := strings.TrimSuffix(strings.TrimPrefix(where, "WHERE ("), ")")
+	return "WHERE (" + branch + " OR " + branch + ")"
 }
 
 // writable renders the condition that a row is in the caller's write scope.
@@ -409,22 +467,7 @@ func (s *SurrealDBStorage) requireWritable(ctx context.Context, t *tenancy, tabl
 // whereAny is where without the valid_to restriction, for the few callers that
 // must see invalidated rows: the change feed and the dedup paths.
 func (t *tenancy) whereAny(conditions ...string) string {
-	return t.whereWith(scopePredicate, conditions...)
-}
-
-func (t *tenancy) whereWith(base string, conditions ...string) string {
-	var b strings.Builder
-	b.WriteString("WHERE ")
-	b.WriteString(base)
-	for _, c := range conditions {
-		c = strings.TrimSpace(c)
-		if c == "" {
-			continue
-		}
-		b.WriteString(" AND ")
-		b.WriteString(c)
-	}
-	return b.String()
+	return readWhere(len(t.p.ReadScopes()), false, false, conditions...)
 }
 
 // contentFields renders the tenant columns for a CREATE ... CONTENT { } or an

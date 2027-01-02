@@ -101,8 +101,11 @@ func tnInvalidate(name string, p *principal.Principal, want int, content string)
 func tenancyCases() []paramCase {
 	legacyStmt, legacyParams := storage.LegacyPrincipalStatement(tnLegacy)
 
-	emptyScopes := storage.RenderTenancy(tnAlice, nil)
-	emptyScopes.Params["__scopes"] = []string{}
+	emptyScopes := storage.RenderTenancy(&principal.Principal{Org: "org:a"}, nil)
+	// A filter for two scopes, run with only one bound: a caller's scopes must
+	// never fall back to "any" when the text and the parameters disagree.
+	short := storage.RenderTenancy(tnNosy, nil)
+	short.Params["__scopes"] = []string{"mem_scope:a2"}
 
 	return []paramCase{
 		// Writes, through contentFields.
@@ -149,6 +152,8 @@ func tenancyCases() []paramCase {
 		tnRead("where: the legacy principal sees nothing of org a", tnLegacy, 0, "content IN ['a1-one-edited', 'a2-one']"),
 		{Name: "where: an empty scope set selects nothing",
 			Query: "SELECT content FROM tn_mem " + emptyScopes.Where, Params: emptyScopes.Params, WantRows: 0},
+		{Name: "where: fewer bound scopes than the text has is refused",
+			Query: "SELECT content FROM tn_mem " + short.Where, Params: short.Params, WantErr: true},
 		{Name: "where with ORDER BY version: the feed shape stays scoped",
 			Query:  "SELECT content, version FROM tn_mem " + storage.RenderTenancy(tnAlice, nil, "version > $since").WhereAny + " ORDER BY version ASC LIMIT 10",
 			Params: storage.RenderTenancy(tnAlice, map[string]interface{}{"since": 0}).Params, WantRows: 2},
