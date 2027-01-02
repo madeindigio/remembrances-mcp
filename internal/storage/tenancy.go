@@ -44,9 +44,8 @@ const (
 	paramUser   = "__user"
 )
 
-// maxScopeBranches is the largest number of read scopes rendered as one index
-// range each. A caller with more gets one list, which reads every row of the
-// organisation and filters it: slower, and never wrong.
+// maxScopeBranches is the largest number of read scopes whereByScope renders as
+// one index range each.
 const maxScopeBranches = 32
 
 // readWhere renders the WHERE clause that selects the rows of the caller's org
@@ -56,21 +55,20 @@ const maxScopeBranches = 32
 //
 // The text decides which index the engine uses (SurrealDB 4.0, EXPLAIN):
 //
-//   - `scope IN $__scopes.map(|$s| type::record($s))` uses only org_id and runs
-//     the closure on every row, even to read one fact by its key;
-//   - a list of two or more scopes uses only org_id, without the closure;
-//   - one branch per scope, joined with OR, is a union of exact ranges. With
-//     the conditions inside each branch, an index that has their field, such
-//     as (org_id, scope, key), serves them too;
-//   - one scope alone is an exact range, unless the query has ORDER BY version:
-//     then the engine walks the whole organisation in (org_id, version) order.
-//     Two equal branches avoid that and select the same rows once.
-//
-// A KNN or full-text operator needs its own index, and the change feed needs
-// the version order, so those reads (ordered) get the plain form.
-func readWhere(n int, live, ordered bool, conditions ...string) string {
+//   - `[ids] CONTAINS scope` is never served by an index, so the engine is free
+//     to use the one of the query's own condition: a record id, a name, a date,
+//     a KNN or full-text operator, or the version order of the change feed.
+//     `scope = id` and `scope IN [id]` are not neutral: they draw the engine to
+//     (org_id, scope, valid_to), and reading one event by its id then reads
+//     every event of the scope;
+//   - byScope renders one branch per scope, joined with OR: a union of exact
+//     index ranges. It is for reads that only the scope narrows. One scope is
+//     rendered as two equal branches, which select the same rows once: a single
+//     range would lose to (org_id, version) under ORDER BY version, which walks
+//     the whole organisation.
+func readWhere(n int, live, byScope bool, conditions ...string) string {
 	id := func(i int) string { return fmt.Sprintf("type::record($%s[%d])", paramScopes, i) }
-	branch := func(scope string) string {
+	render := func(scope string) string {
 		parts := []string{"org_id = type::record($" + paramOrg + ")", scope}
 		if live {
 			parts = append(parts, "valid_to = NONE")
@@ -82,34 +80,21 @@ func readWhere(n int, live, ordered bool, conditions ...string) string {
 		}
 		return strings.Join(parts, " AND ")
 	}
-	if ordered || n == 0 || n > maxScopeBranches {
-		if n == 1 {
-			return "WHERE " + branch("scope = "+id(0))
-		}
+	if !byScope || n == 0 || n > maxScopeBranches {
 		ids := make([]string, n)
 		for i := range ids {
 			ids[i] = id(i)
 		}
-		return "WHERE " + branch("scope IN ["+strings.Join(ids, ", ")+"]")
+		return "WHERE " + render("["+strings.Join(ids, ", ")+"] CONTAINS scope")
 	}
 	branches := make([]string, 0, n+1)
 	for i := 0; i < n; i++ {
-		branches = append(branches, "("+branch("scope = "+id(i))+")")
+		branches = append(branches, "("+render("scope = "+id(i))+")")
 	}
 	if n == 1 {
 		branches = append(branches, branches[0])
 	}
 	return "WHERE (" + strings.Join(branches, " OR ") + ")"
-}
-
-// hasKNN tells whether a condition uses the KNN operator (`<|k,ef|>`).
-func hasKNN(conditions []string) bool {
-	for _, c := range conditions {
-		if strings.Contains(c, "<|") {
-			return true
-		}
-	}
-	return false
 }
 
 // knnEF is the search-time ef parameter of the HNSW KNN operator. SurrealDB
@@ -406,12 +391,13 @@ func (t *tenancy) params(own map[string]interface{}) map[string]interface{} {
 // is set, restricted to live rows. Additional conditions are ANDed after the
 // tenant clauses so the index-serving prefix comes first.
 func (t *tenancy) where(conditions ...string) string {
-	return readWhere(len(t.p.ReadScopes()), true, hasKNN(conditions), conditions...)
+	return readWhere(len(t.p.ReadScopes()), true, false, conditions...)
 }
 
-// whereRanked is where for a query that adds a full-text operator (`@1@`) to
-// the clause itself. A KNN condition passed to where needs no such care.
-func (t *tenancy) whereRanked(conditions ...string) string {
+// whereByScope is where for a read that no index but the scope's narrows: all
+// the live rows, their count, or a field indexed only together with the scope.
+// A condition with an index of its own is much slower here; see readWhere.
+func (t *tenancy) whereByScope(conditions ...string) string {
 	return readWhere(len(t.p.ReadScopes()), true, true, conditions...)
 }
 
@@ -473,7 +459,7 @@ func (s *SurrealDBStorage) requireWritable(ctx context.Context, t *tenancy, tabl
 // whereAny is where without the valid_to restriction, for the few callers that
 // must see invalidated rows: the change feed and the dedup paths.
 func (t *tenancy) whereAny(conditions ...string) string {
-	return readWhere(len(t.p.ReadScopes()), false, hasKNN(conditions), conditions...)
+	return readWhere(len(t.p.ReadScopes()), false, false, conditions...)
 }
 
 // contentFields renders the tenant columns for a CREATE ... CONTENT { } or an

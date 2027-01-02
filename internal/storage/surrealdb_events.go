@@ -223,9 +223,6 @@ func (s *SurrealDBStorage) SearchEvents(ctx context.Context, params EventSearchP
 	}
 
 	whereClause := t.where(conditions...)
-	if params.Query != "" {
-		whereClause = t.whereRanked(conditions...)
-	}
 
 	if hasQuery {
 		// Hybrid search: combine BM25 text score and vector similarity

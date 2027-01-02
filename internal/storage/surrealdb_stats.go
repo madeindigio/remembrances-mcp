@@ -22,7 +22,7 @@ func (s *SurrealDBStorage) GetStats(ctx context.Context, userID string) (*Memory
 	}
 
 	params := t.params(nil)
-	where := t.where()
+	where := t.whereByScope()
 	stats := &MemoryStats{}
 
 	for _, c := range []struct {
@@ -61,7 +61,7 @@ func (s *SurrealDBStorage) GetStats(ctx context.Context, userID string) (*Memory
 func (s *SurrealDBStorage) contentBytes(ctx context.Context, t *tenancy) int64 {
 	var total int64
 	params := t.params(nil)
-	where := t.where()
+	where := t.whereByScope()
 
 	for _, q := range []struct{ query, field string }{
 		{fmt.Sprintf("SELECT content FROM vector_memories %s", where), "content"},
@@ -101,7 +101,7 @@ func (s *SurrealDBStorage) updateUserStat(ctx context.Context, userID, statField
 	}
 
 	params := t.params(nil)
-	where := t.where()
+	where := t.whereByScope()
 
 	var newValue int
 	switch statField {
@@ -157,7 +157,7 @@ func (s *SurrealDBStorage) updateUserStat(ctx context.Context, userID, statField
 func (s *SurrealDBStorage) getDistinctDocumentCount(ctx context.Context, t *tenancy) (int, error) {
 	query := fmt.Sprintf(
 		"SELECT count() AS count FROM (SELECT (source_file ?? file_path) AS doc_id FROM knowledge_base %s GROUP BY doc_id) GROUP ALL",
-		t.where())
+		t.whereByScope())
 	return s.getCount(ctx, query, t.params(nil))
 }
 

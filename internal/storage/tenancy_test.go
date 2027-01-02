@@ -273,7 +273,7 @@ func TestPredicatesBindEveryIdentifier(t *testing.T) {
 	where := tn.where("key = $key")
 	for _, want := range []string{
 		"org_id = type::record($" + paramOrg + ")",
-		"scope = type::record($" + paramScopes + "[0])",
+		"type::record($" + paramScopes + "[0])",
 		"valid_to = NONE",
 		"key = $key",
 	} {
@@ -285,7 +285,7 @@ func TestPredicatesBindEveryIdentifier(t *testing.T) {
 		t.Errorf("where() interpolated a record id instead of binding it: %q", where)
 	}
 
-	for name, clause := range map[string]string{"where": where, "whereRanked": tn.whereRanked(), "whereAny": tn.whereAny()} {
+	for name, clause := range map[string]string{"where": where, "whereByScope": tn.whereByScope(), "whereAny": tn.whereAny()} {
 		if strings.Contains(clause, "|$") || strings.Contains(clause, "mem_scope:") {
 			t.Errorf("%s() runs a closure per row or carries a scope id: %q", name, clause)
 		}

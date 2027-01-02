@@ -69,7 +69,7 @@ func TestScopeFilterSelectsTheReadableRows(t *testing.T) {
 			for kind, clause := range map[string]struct {
 				text string
 				live bool
-			}{"where": {c.where(), true}, "whereRanked": {c.whereRanked(), true}, "whereAny": {c.whereAny(), false}} {
+			}{"where": {c.where(), true}, "whereByScope": {c.whereByScope(), true}, "whereAny": {c.whereAny(), false}} {
 				var want []string
 				for _, r := range rows {
 					if r.org == org && containsString(sc, r.scope) && (r.live || !clause.live) {
@@ -134,6 +134,29 @@ func TestScopeFilterWithTheVectorIndex(t *testing.T) {
 		}
 		if n := strings.Count(got, "v"); (name == "bob") != (n == 0) || (name != "bob" && n != 10) {
 			t.Errorf("%s: %d rows", name, n)
+		}
+	}
+}
+
+// A read whose condition has an index keeps that index, however many rows its
+// scopes hold, and a read that only the scope narrows uses the scope's.
+func TestScopeFilterLeavesEachReadItsIndex(t *testing.T) {
+	tn := newTenants(t)
+	for name, p := range map[string]*principal.Principal{"one scope": tn.alice, "two scopes": tn.nosy} {
+		c := &tenancy{p: p}
+		for _, tc := range []struct{ query, want string }{
+			{"SELECT id FROM entities " + c.where("name = 'n'"), "idx_entity_name"},
+			{"SELECT id FROM kv_memories " + c.whereByScope(), "idx_kv_valid"},
+			{"SELECT id, version FROM kv_memories " + c.whereByScope() + " ORDER BY version", "idx_kv_valid"},
+		} {
+			rows, err := tn.st.Query(context.Background(), "RETURN [{ plan: ("+tc.query+" EXPLAIN) }];", c.params(nil))
+			if err != nil || len(rows) == 0 {
+				t.Fatalf("%s: %s: %v", name, tc.query, err)
+			}
+			plan := fmt.Sprint(rows[0]["plan"])
+			if !strings.Contains(plan, tc.want) {
+				t.Errorf("%s: %s\ndoes not use %s: %s", name, tc.query, tc.want, plan)
+			}
 		}
 	}
 }

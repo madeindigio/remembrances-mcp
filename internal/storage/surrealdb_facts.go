@@ -82,7 +82,7 @@ func (s *SurrealDBStorage) GetFact(ctx context.Context, userID, key string) (int
 	// projected as well as ordered by: 3.x rejects an ORDER BY over a column
 	// the selection does not carry.
 	query := fmt.Sprintf("SELECT `value`, version FROM kv_memories %s ORDER BY version DESC LIMIT 1",
-		t.where("key = $key"))
+		t.whereByScope("key = $key"))
 	result, err := s.query(ctx, query, t.params(map[string]interface{}{"key": key}))
 	if err != nil {
 		return nil, fmt.Errorf("failed to get fact: %w", err)
@@ -148,7 +148,7 @@ func (s *SurrealDBStorage) ListFacts(ctx context.Context, userID string) (map[st
 		return nil, err
 	}
 
-	query := fmt.Sprintf("SELECT key, `value`, version FROM kv_memories %s ORDER BY version ASC", t.where())
+	query := fmt.Sprintf("SELECT key, `value`, version FROM kv_memories %s ORDER BY version ASC", t.whereByScope())
 	result, err := s.query(ctx, query, t.params(nil))
 	if err != nil {
 		return nil, fmt.Errorf("failed to list facts: %w", err)
