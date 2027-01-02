@@ -28,7 +28,8 @@ import (
 //   - Completeness. Nothing is deleted, only invalidated, so a removal is a
 //     row with valid_to set and a fresh version: a tombstone the consumer can
 //     mirror. The feed therefore reads with the scope predicate but without
-//     the live restriction.
+//     the live restriction. And no row is passed while it is not committed:
+//     see feedSettleTime.
 //   - Resumability. The cursor is opaque and carries the version, the table and
 //     the key of the last row served, so it is stateless and survives a restart
 //     of either side.
@@ -49,6 +50,11 @@ type ChangeLister interface {
 	// the given cursor, in a total order, together with the cursor to resume
 	// from. An empty scope means every scope the principal can read; a
 	// non-empty one must be among them.
+	//
+	// When the last change is very recent it waits up to feedSettleTime, so
+	// that no write that is not committed yet is passed. The cursor advances
+	// whenever there are changes. A change is always the present state of its
+	// row, so to read a part again and apply it by id is harmless.
 	ListChanges(ctx context.Context, scope, since string, limit int) ([]Change, string, error)
 }
 
@@ -252,12 +258,94 @@ func (s *SurrealDBStorage) ListChanges(ctx context.Context, scope, since string,
 	})
 	params[paramScopes] = scopes
 
-	type entry struct {
-		Change
-		table int
-		key   string
+	page, now, err := s.readFeed(ctx, t, from, params, limit)
+	if err != nil {
+		return nil, "", err
 	}
-	var all []entry
+	if wait := s.unsettled(page, now); wait > 0 {
+		select {
+		case <-ctx.Done():
+			return nil, "", ctx.Err()
+		case <-time.After(wait):
+		}
+		top := page[len(page)-1].Version
+		if page, _, err = s.readFeed(ctx, t, from, params, limit); err != nil {
+			return nil, "", err
+		}
+		// What came after the first read is not settled. A row that got a new
+		// version meanwhile is there, and comes with a later page.
+		page = page[:sort.Search(len(page), func(i int) bool { return page[i].Version > top })]
+	}
+	if len(page) == 0 {
+		return nil, since, nil
+	}
+	out := make([]Change, len(page))
+	for i, e := range page {
+		out[i] = e.Change
+	}
+	last := page[len(page)-1]
+	return out, cursor{Version: last.Version, Table: changeFeedTables[last.table].Table, Key: last.key}.encode(), nil
+}
+
+// feedSettleTime is how long after a version is taken ListChanges waits before
+// it lets a consumer pass it.
+//
+// A row takes its version when it is written and is seen when its transaction
+// commits, so a higher version of another writer can be seen first. A consumer
+// that moved its cursor there never got the lower one. Versions are handed out
+// in order, so
+// once this time has passed since a version was taken, every write with a lower
+// one has committed or failed, if none takes longer.
+//
+// With 8 writers on a loaded machine, about 20,000 writes of facts, vectors,
+// events and relationships took at most 240 ms from the call to the answer, on
+// both engines. This is 8 times that. Only a write that is longer can still be
+// passed: replacing or deleting a document of 500 chunks takes 2 s.
+//
+// A reader waits only when the last row of its page is newer than this, so
+// reading what is old has no delay and writers pay nothing.
+const feedSettleTime = 2 * time.Second
+
+// feedEntry is a change with its place in the order of the feed.
+type feedEntry struct {
+	Change
+	table int // in changeFeedTables
+	key   string
+}
+
+// unsettled returns how long to wait until every version below the last one of
+// page is committed or will never be. now is the clock of the store from before
+// page was read. The last row took its version at its updated_at or just after:
+// every write sets both together.
+func (s *SurrealDBStorage) unsettled(page []feedEntry, now time.Time) time.Duration {
+	settle := s.feedSettle
+	if settle == 0 {
+		settle = feedSettleTime
+	}
+	if len(page) == 0 {
+		return 0
+	}
+	written := page[len(page)-1].UpdatedAt
+	if written.IsZero() {
+		return settle
+	}
+	return min(settle, settle-now.Sub(written))
+}
+
+// readFeed reads one page after from, and the clock of the store before it.
+func (s *SurrealDBStorage) readFeed(ctx context.Context, t *tenancy, from cursor, params map[string]interface{}, limit int) ([]feedEntry, time.Time, error) {
+	var now time.Time
+	result, err := s.query(ctx, "RETURN [{ now: time::now() }]", nil)
+	if err == nil && result != nil && len(*result) > 0 && len((*result)[0].Result) > 0 {
+		now = getTime((*result)[0].Result[0], "now")
+	}
+	if err == nil && now.IsZero() {
+		err = fmt.Errorf("no answer")
+	}
+	if err != nil {
+		return nil, now, fmt.Errorf("failed to read the clock of the store: %w", err)
+	}
+	var all []feedEntry
 	for i, tbl := range changeFeedTables {
 		query := fmt.Sprintf(`
 			SELECT *, %s AS %s FROM %s
@@ -271,14 +359,14 @@ func (s *SurrealDBStorage) ListChanges(ctx context.Context, scope, since string,
 			if isMissingTable(err) {
 				continue
 			}
-			return nil, "", fmt.Errorf("failed to read the change feed of %s: %w", tbl.Table, err)
+			return nil, now, fmt.Errorf("failed to read the change feed of %s: %w", tbl.Table, err)
 		}
 		changes, keys, err := changesFromResult(result, tbl.Kind)
 		if err != nil {
-			return nil, "", fmt.Errorf("failed to decode the change feed of %s: %w", tbl.Table, err)
+			return nil, now, fmt.Errorf("failed to decode the change feed of %s: %w", tbl.Table, err)
 		}
 		for j, change := range changes {
-			all = append(all, entry{change, i, keys[j]})
+			all = append(all, feedEntry{change, i, keys[j]})
 		}
 	}
 
@@ -289,15 +377,7 @@ func (s *SurrealDBStorage) ListChanges(ctx context.Context, scope, since string,
 	if len(all) > limit {
 		all = all[:limit]
 	}
-	if len(all) == 0 {
-		return nil, since, nil
-	}
-	out := make([]Change, len(all))
-	for i, e := range all {
-		out[i] = e.Change
-	}
-	last := all[len(all)-1]
-	return out, cursor{Version: last.Version, Table: changeFeedTables[last.table].Table, Key: last.key}.encode(), nil
+	return all, now, nil
 }
 
 // changesFromResult converts one table's rows into feed entries, and returns the

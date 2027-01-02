@@ -41,6 +41,8 @@ func newIntegrationStorage(t *testing.T) *SurrealDBStorage {
 	}
 
 	st := NewSurrealDBStorage(cfg)
+	// Tests that write one thing after another do not need the real time.
+	st.feedSettle = 20 * time.Millisecond
 	if err := st.Connect(context.Background()); err != nil {
 		t.Fatalf("failed to connect: %v", err)
 	}

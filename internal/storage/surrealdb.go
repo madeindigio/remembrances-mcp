@@ -36,6 +36,9 @@ type SurrealDBStorage struct {
 	// been materialised, so the fallback path writes their records once per
 	// process rather than on every call. See ensureLegacyPrincipal.
 	legacyPrincipals sync.Map
+
+	// feedSettle replaces feedSettleTime in tests, when it is not 0.
+	feedSettle time.Duration
 }
 
 // NewSurrealDBStorage creates a new SurrealDB storage instance
