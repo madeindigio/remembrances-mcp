@@ -191,7 +191,7 @@ type KBWanted struct {
 // KBDocumentStore is the document-level KB API (v17). Like
 // RecentActivityLister it is standalone so the commercial wrappers keep
 // compiling; they forward it in optional_storage.go. Every method is scoped
-// to the caller's principal (livePredicate / contentFields).
+// to the caller's principal (tenancy.where / contentFields).
 type KBDocumentStore interface {
 	// SaveKBDocument writes the kb_doc row and its chunk rows in one
 	// transaction, in the caller's write scope, updating in place: the
