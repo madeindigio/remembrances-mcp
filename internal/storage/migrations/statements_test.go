@@ -40,6 +40,19 @@ func TestNoLegacyDialect(t *testing.T) {
 	}
 }
 
+// TestNoClosureInDefinitions: SurrealDB 4 accepts a definition with a closure
+// from a user of the database, then refuses every write it applies to. Only a
+// root user can have one.
+func TestNoClosureInDefinitions(t *testing.T) {
+	for version := 1; version <= TargetVersion; version++ {
+		for _, stmt := range StatementStrings(version, DefaultEmbeddingDimension) {
+			if strings.HasPrefix(strings.TrimSpace(stmt), "DEFINE ") && strings.Contains(stmt, "|$") {
+				t.Errorf("v%d has a closure in a definition: %s", version, stmt)
+			}
+		}
+	}
+}
+
 // TestFlexibleOnlyOnSchemafullTables guards the constraint the 3.2.4 engine
 // enforces: "FLEXIBLE can only be used in SCHEMAFULL tables".
 func TestFlexibleOnlyOnSchemafullTables(t *testing.T) {
