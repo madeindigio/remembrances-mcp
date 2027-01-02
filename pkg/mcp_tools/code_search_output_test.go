@@ -93,3 +93,16 @@ func wantText(t *testing.T, name, text string, want []string) {
 		}
 	}
 }
+
+// A named type that a handler forgets to convert reads as its plain value, and
+// the numbers beside it are not changed.
+func TestMarshalTOONTakesNamedTypes(t *testing.T) {
+	type count int
+	rows := func(lang, n any) map[string]any {
+		return map[string]any{"rows": []map[string]any{{"language": lang, "n": n, "id": int64(9007199254740993), "score": 0.25, "ok": true, "none": nil}}}
+	}
+	want := MarshalTOON(rows("go", 3))
+	if got := MarshalTOON(rows(treesitter.LanguageGo, count(3))); got != want || strings.HasPrefix(got, "error:") {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
