@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"sort"
 	"strings"
 
@@ -71,10 +70,6 @@ func (s *SurrealDBStorage) IndexVectorPieces(ctx context.Context, userID, conten
 		return fmt.Errorf("failed to index vector: %w", err)
 	}
 
-	if err := s.updateUserStat(ctx, t.Principal().LegacyUserID, "vector_count", 0); err != nil {
-		// Log the error but don't fail the operation
-		slog.Warn("failed to update vector_count stat", "user_id", userID, "error", err)
-	}
 	return nil
 }
 
@@ -437,11 +432,6 @@ func (s *SurrealDBStorage) DeleteVector(ctx context.Context, id, userID string) 
 	}
 	if err != nil {
 		return fmt.Errorf("failed to delete vector: %w", err)
-	}
-
-	if err := s.updateUserStat(ctx, t.Principal().LegacyUserID, "vector_count", 0); err != nil {
-		// Log the error but don't fail the operation
-		slog.Warn("failed to update vector_count stat", "user_id", userID, "error", err)
 	}
 
 	return nil

@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"sort"
 
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
@@ -61,11 +60,6 @@ func (s *SurrealDBStorage) SaveFact(ctx context.Context, userID, key string, val
 		if _, err := s.query(ctx, create, params); err != nil {
 			return fmt.Errorf("failed to save fact: %w", err)
 		}
-	}
-
-	// Recalculate statistics after mutation
-	if err := s.updateUserStat(ctx, t.Principal().LegacyUserID, "key_value_count", 1); err != nil {
-		slog.Warn("failed to update key_value_count stat", "user_id", userID, "error", err)
 	}
 
 	return nil
@@ -138,10 +132,6 @@ func (s *SurrealDBStorage) DeleteFact(ctx context.Context, userID, key string) e
 	query := fmt.Sprintf("UPDATE kv_memories SET %s %s", t.invalidateSet(), t.whereWritable("key = $key"))
 	if err := s.runWrite(ctx, query, t.params(map[string]interface{}{"key": key})); err != nil {
 		return fmt.Errorf("failed to delete fact: %w", err)
-	}
-
-	if err := s.updateUserStat(ctx, t.Principal().LegacyUserID, "key_value_count", -1); err != nil {
-		slog.Warn("failed to update key_value_count stat", "user_id", userID, "error", err)
 	}
 
 	return nil
