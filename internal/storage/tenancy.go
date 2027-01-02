@@ -92,44 +92,25 @@ func readWhere(n int, live, byScope bool, conditions ...string) string {
 	return "WHERE (" + strings.Join(branches, " OR ") + ")"
 }
 
-// knnEF is the search-time ef parameter of the HNSW KNN operator. SurrealDB
-// 3.x removed the bare `<|k|>` spelling with the M-Tree it belonged to: the
-// operator now needs either an ef (HNSW) or a distance (brute force). It is
-// pinned rather than left to the engine default for the same reason the index
-// build parameters are, and matches the EFC the indexes are built with.
-const knnEF = 150
+// knnEF is the fewest candidates the HNSW index keeps while it searches; see
+// searchEF. With 150, the engine's usual value, it missed 14% of the nearest
+// rows that few others resemble in a store of 20,140, and 28% in one of
+// 100,140.
+const knnEF = 500
 
 // knnCondition renders the HNSW KNN predicate on table.field against $param,
 // for searches whose only other conditions are the tenancy and valid_to
-// equalities (search_vectors, search_documents).
+// equalities. With selective extra conditions HNSW returns fewer than k rows:
+// those searches use exactKNNCondition.
 //
 // The HNSW spelling `<|k,ef|>` is used only on a field migrations.VectorIndexes
 // declares an index for: SurrealDB 4 refuses it on a field without an HNSW
 // index ("needs an HNSW or DiskANN index"). Any other field gets the exact
-// form. With the tenancy and valid_to conditions alone, HNSW returned exactly
-// k rows in exact order on embedded and remote 4.0.1, including when hundreds
-// of nearer rows were unreadable or invalidated
-// (knn_limit_integration_test.go pins it); searches with selective extra
-// conditions use exactKNNCondition instead (see below).
-func knnCondition(table, field, param string, k int) string {
+// form. ef is at least k.
+func knnCondition(table, field, param string, k, ef int) string {
 	for _, vi := range migrations.VectorIndexes {
 		if vi.Table == table && vi.Field == field {
-			return fmt.Sprintf("%s <|%d,%d|> $%s", field, k, knnEF, param)
-		}
-	}
-	return exactKNNCondition(field, param, k)
-}
-
-// knnConditionK is knnCondition for a read that over-fetches: the HNSW ef
-// is at least k, so a k above knnEF still searches k candidates.
-func knnConditionK(table, field, param string, k int) string {
-	for _, vi := range migrations.VectorIndexes {
-		if vi.Table == table && vi.Field == field {
-			ef := knnEF
-			if k > ef {
-				ef = k
-			}
-			return fmt.Sprintf("%s <|%d,%d|> $%s", field, k, ef, param)
+			return fmt.Sprintf("%s <|%d,%d|> $%s", field, k, max(k, ef), param)
 		}
 	}
 	return exactKNNCondition(field, param, k)
@@ -160,10 +141,10 @@ func knnConditionK(table, field, param string, k int) string {
 //
 // The brute-force operator applies the conditions first. search_vectors and
 // search_documents, whose only conditions are the tenancy and valid_to
-// equalities, did not show the starvation and keep HNSW (knnCondition). The cost is a cosine per live row of the caller's scopes
-// (about 10 to 60 ms per 3000 rows in the probe); a store with very many rows
-// would want an HNSW path for unfiltered queries. Both majors run the
-// operator with or without an index.
+// equalities, did not show the starvation: they choose between HNSW and every
+// readable row by how many there are (vectorWhere). The cost is a cosine per
+// live row of the caller's scopes (about 10 to 60 ms per 3000 rows in the
+// probe). The engine runs the operator with or without an index.
 func exactKNNCondition(field, param string, k int) string {
 	return fmt.Sprintf("%s <|%d,COSINE|> $%s", field, k, param)
 }

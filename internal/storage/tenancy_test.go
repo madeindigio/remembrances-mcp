@@ -409,13 +409,38 @@ func TestContentHashMatchesTheSurrealExpression(t *testing.T) {
 // only on a field with an HNSW index (SurrealDB 4 refuses it elsewhere), the
 // exact `<|k,COSINE|>` one otherwise and for searches with selective filters.
 func TestKNNConditionForms(t *testing.T) {
-	if got, want := knnCondition("vector_memories", "embedding", "q", 5), fmt.Sprintf("embedding <|5,%d|> $q", knnEF); got != want {
+	if got, want := knnCondition("vector_memories", "embedding", "q", 5, knnEF), fmt.Sprintf("embedding <|5,%d|> $q", knnEF); got != want {
 		t.Errorf("indexed field: got %q, want %q", got, want)
 	}
-	if got, want := knnCondition("no_such_table", "embedding", "q", 5), "embedding <|5,COSINE|> $q"; got != want {
+	if got, want := knnCondition("no_such_table", "embedding", "q", 5, knnEF), "embedding <|5,COSINE|> $q"; got != want {
 		t.Errorf("unindexed field: got %q, want %q", got, want)
 	}
 	if got, want := exactKNNCondition("embedding", "q", 5), "embedding <|5,COSINE|> $q"; got != want {
 		t.Errorf("exact: got %q, want %q", got, want)
+	}
+}
+
+// TestSearchEFGrowsWithTheReadableRows pins the limits of the index search.
+func TestSearchEFGrowsWithTheReadableRows(t *testing.T) {
+	for n, want := range map[int]int{unknownRows: 500, 10001: 500, 50000: 500, 100000: 1000, 200000: 2000, 5000000: 2000} {
+		if got := searchEF(n); got != want {
+			t.Errorf("%d rows: ef %d, want %d", n, got, want)
+		}
+	}
+}
+
+// TestVectorSearchPlan pins what a module sees: the setting of the process,
+// and the index when the count failed.
+func TestVectorSearchPlan(t *testing.T) {
+	t.Cleanup(func() { SetExactSearchMaxRows(DefaultExactSearchMaxRows) })
+	for _, c := range []struct {
+		limit, n int
+		exact    bool
+		ef       int
+	}{{10000, 0, true, 500}, {10000, 10000, true, 500}, {10000, 10001, false, 500}, {10000, -7, false, 500}, {10000, 100000, false, 1000}, {300, 301, false, 500}, {0, 0, false, 500}} {
+		SetExactSearchMaxRows(c.limit)
+		if exact, ef := VectorSearchPlan(c.n); exact != c.exact || ef != c.ef {
+			t.Errorf("limit %d, %d rows: %v, %d", c.limit, c.n, exact, ef)
+		}
 	}
 }

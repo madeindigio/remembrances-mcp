@@ -148,7 +148,7 @@ func (s *SurrealDBStorage) SearchSimilar(ctx context.Context, userID string, que
 		%s
 		ORDER BY similarity DESC, id
 		LIMIT %d
-	`, zeroSafeCosine("embedding", "query_embedding"), t.where(knnCondition("vector_memories", "embedding", "query_embedding", limit)), limit)
+	`, zeroSafeCosine("embedding", "query_embedding"), s.vectorWhere(ctx, t, "vector_memories", "embedding", "query_embedding", limit), limit)
 
 	result, err := s.query(ctx, query, t.params(map[string]interface{}{
 		"query_embedding": q,
@@ -206,6 +206,13 @@ func (s *SurrealDBStorage) searchVectorPieces(ctx context.Context, t *tenancy, q
 	if k < minPieceFetch {
 		k = minPieceFetch
 	}
+	n := s.readableRows(ctx, t, migrations.VectorPiecesTable)
+	where := func(k int) string {
+		if compareAll(n) {
+			return t.whereByScope()
+		}
+		return t.where(knnCondition(migrations.VectorPiecesTable, "embedding", "query_embedding", k, searchEF(n)))
+	}
 	for {
 		query := fmt.Sprintf(`
 		SELECT <string> memory AS memory, piece_index, vector::similarity::cosine(embedding, $query_embedding) AS similarity
@@ -213,7 +220,7 @@ func (s *SurrealDBStorage) searchVectorPieces(ctx context.Context, t *tenancy, q
 		%s
 		ORDER BY similarity DESC, memory, piece_index
 		LIMIT %d
-	`, t.where(knnConditionK(migrations.VectorPiecesTable, "embedding", "query_embedding", k)), k)
+	`, where(k), k)
 		res, err := s.query(ctx, query, t.params(map[string]interface{}{"query_embedding": q}))
 		if err != nil {
 			return nil, fmt.Errorf("failed to search vector pieces: %w", err)

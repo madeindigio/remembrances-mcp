@@ -176,6 +176,34 @@ and the indexed files marked changed: run `code_index_project` for each
 project afterwards. An interrupted run is resumable; until it finishes the
 server refuses to start (`reembed-incomplete`).
 
+### Vector search
+
+A search compares every memory the caller may read when there are few of them,
+and uses the vector index when there are many. Comparing them all never misses
+one; the index is faster for a large share of a large datastore.
+
+- `exact-search-max-rows` (`GOMEM_EXACT_SEARCH_MAX_ROWS`): how many readable
+  rows are still compared one by one (default `10000`). `0` always uses the
+  index.
+
+New datastores build the vector indexes with parameters that find more of the
+memories few others resemble, for example the ones in a language most of the
+datastore is not in. A datastore created by version 3.1.1 or older keeps its
+indexes, which still work but miss more: in a test with 100,000 memories and the
+bge-m3 model, they found 92% of the nearest ones in a minority language, and new
+indexes 98%. To build them again, stop the server and run:
+
+```bash
+remembrances-mcp rebuild-indexes --dry-run   # how many and how much memory, writes nothing
+remembrances-mcp rebuild-indexes
+```
+
+It reads the same configuration as the server, changes no memory, and can be
+interrupted and run again. For scale: 100,000 memories of 1,024 dimensions took
+about two minutes and 2.4 GB more memory; 20,000 took five seconds and 300 MB.
+A datastore on disk can take twice that memory.
+The command says first how much it needs.
+
 ### Transport
 
 - `mcp-http`: Enable MCP Streamable HTTP transport

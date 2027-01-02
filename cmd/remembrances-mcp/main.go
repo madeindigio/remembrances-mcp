@@ -297,6 +297,7 @@ func Main() {
 	// supplies one; without it those calls have no principal and, with
 	// require_principal on, fail closed rather than borrowing an identity.
 	storage.SetRequirePrincipal(cfg.RequirePrincipal)
+	storage.SetExactSearchMaxRows(cfg.ExactSearchMaxRows)
 	// In multi-tenant mode the code tools only work under these roots, and
 	// not at all without them (see indexer.CheckCodeToolsRoot).
 	indexer.SetCodeToolsRoots(cfg.GetCodeToolsRoots())

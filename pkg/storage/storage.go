@@ -184,6 +184,14 @@ var (
 	// every storage implementation in the process.
 	SetRequirePrincipal = storage.SetRequirePrincipal
 
+	// SetExactSearchMaxRows sets how many rows a caller may read for a
+	// vector search to compare all of them instead of using the index.
+	SetExactSearchMaxRows = storage.SetExactSearchMaxRows
+
+	// VectorSearchPlan tells whether a vector search over that many readable
+	// rows compares them all, and how deep the index searches otherwise.
+	VectorSearchPlan = storage.VectorSearchPlan
+
 	// RequirePrincipal reports whether the legacy no-principal path is
 	// disabled.
 	RequirePrincipal = storage.RequirePrincipal
