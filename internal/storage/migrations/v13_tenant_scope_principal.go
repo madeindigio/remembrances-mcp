@@ -174,7 +174,7 @@ func v13PrincipalTables() []SchemaElement {
 		{Type: "field", Statement: "DEFINE FIELD OVERWRITE scope ON `grant` TYPE record<mem_scope>;", OnTable: "grant"},
 		{Type: "field", Statement: "DEFINE FIELD OVERWRITE principal_kind ON `grant` TYPE string ASSERT $value IN ['user', 'group', 'org'];", OnTable: "grant"},
 		{Type: "field", Statement: "DEFINE FIELD OVERWRITE principal ON `grant` TYPE string;", OnTable: "grant"},
-		{Type: "field", Statement: "DEFINE FIELD OVERWRITE perms ON `grant` TYPE array<string> ASSERT $value ALLINSIDE ['read', 'write', 'delete', 'share'];", OnTable: "grant"},
+		{Type: "field", Statement: grantPermsField, OnTable: "grant"},
 		{Type: "field", Statement: "DEFINE FIELD OVERWRITE granted_by ON `grant` TYPE option<record<app_user>>;", OnTable: "grant"},
 		{Type: "field", Statement: "DEFINE FIELD OVERWRITE granted_at ON `grant` TYPE datetime DEFAULT time::now() READONLY;", OnTable: "grant"},
 		{Type: "field", Statement: "DEFINE FIELD OVERWRITE expires_at ON `grant` TYPE option<datetime>;", OnTable: "grant"},

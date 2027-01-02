@@ -40,13 +40,15 @@ func TestNoLegacyDialect(t *testing.T) {
 	}
 }
 
-// TestNoClosureInDefinitions: SurrealDB 4 accepts a definition with a closure
-// from a user of the database, then refuses every write it applies to. Only a
-// root user can have one.
+// closure matches the start of a closure: its parameters, or none.
+var closure = regexp.MustCompile(`\|\s*\$|\|\s*\|`)
+
+// TestNoClosureInDefinitions: SurrealDB 4 refuses every write a definition
+// with a closure applies to, unless a root user of a remote server defined it.
 func TestNoClosureInDefinitions(t *testing.T) {
 	for version := 1; version <= TargetVersion; version++ {
 		for _, stmt := range StatementStrings(version, DefaultEmbeddingDimension) {
-			if strings.HasPrefix(strings.TrimSpace(stmt), "DEFINE ") && strings.Contains(stmt, "|$") {
+			if closure.MatchString(stmt) {
 				t.Errorf("v%d has a closure in a definition: %s", version, stmt)
 			}
 		}
