@@ -112,15 +112,16 @@ func (s *SurrealDBStorage) CheckEmbeddingDimension(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("read the schema version: %w", err)
 	}
-	return s.checkEmbeddingDimension(ctx, version)
+	_, err = s.checkEmbeddingDimension(ctx, version)
+	return err
 }
 
-func (s *SurrealDBStorage) checkEmbeddingDimension(ctx context.Context, version int) error {
+func (s *SurrealDBStorage) checkEmbeddingDimension(ctx context.Context, version int) ([]migrations.VectorColumn, error) {
 	cols, err := s.VectorColumns(ctx)
 	if err != nil {
-		return fmt.Errorf("read the vector index definitions: %w", err)
+		return nil, fmt.Errorf("read the vector index definitions: %w", err)
 	}
-	return checkVectorColumns(cols, EmbeddingDimension(), version >= migrations.TargetVersion)
+	return cols, checkVectorColumns(cols, EmbeddingDimension(), version >= migrations.TargetVersion)
 }
 
 // checkVectorColumns is the decision of CheckEmbeddingDimension. complete is

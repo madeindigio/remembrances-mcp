@@ -23,6 +23,9 @@ type VectorColumn struct {
 	FieldDim int
 	// FieldOptional is true when the field also takes NONE.
 	FieldOptional bool
+	// Typed is true when the field has the type array<float, N> from before
+	// v20 (vector_fields.go).
+	Typed bool
 }
 
 // Defined reports whether the store defines the column at all. A table the
@@ -132,6 +135,7 @@ func StoredVectorColumns(ctx context.Context, exec Executor) ([]VectorColumn, er
 				if def, ok := fields[vi.Field].(string); ok {
 					col.FieldDefined = true
 					col.FieldDim, col.FieldOptional, _ = ParseVectorFieldType(def)
+					col.Typed = vectorTypeRe.MatchString(def)
 				}
 			}
 		}

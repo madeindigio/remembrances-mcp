@@ -1,6 +1,7 @@
 package migrations
 
 import (
+	"context"
 	"fmt"
 	"strings"
 )
@@ -42,6 +43,23 @@ func relaxedVectorField(field, table string) string {
 func eventPieceField() string {
 	return "DEFINE FIELD OVERWRITE " + EventPieceField + " ON events TYPE any ASSERT $value = NONE OR " +
 		"(type::is_array($value) AND $value[WHERE !type::is_array($this)] = [] AND vector::magnitude(array::flatten($value)) != NONE);"
+}
+
+// RedefineTypedVectorColumns gives the typed ones of cols the form of
+// vectorField, at the width they have. No release migrates to them any more,
+// but a reembed by one from before v20 leaves them in a newer store. It is DDL
+// only, as vectorFieldStatements.
+func RedefineTypedVectorColumns(ctx context.Context, exec Executor, cols []VectorColumn) error {
+	for _, c := range cols {
+		if !c.Typed {
+			continue
+		}
+		field := vectorIndexFor(c.Table).Field
+		if _, err := exec.Query(ctx, vectorField(field, c.Table, c.FieldDim, !RequiredVectorFields[c.Table]), nil); err != nil {
+			return fmt.Errorf("define the vector column of %s: %w", c.Table, err)
+		}
+	}
+	return nil
 }
 
 // vectorFieldStatements defines every vector column again, for a store that has

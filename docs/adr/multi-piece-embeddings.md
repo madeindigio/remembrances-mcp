@@ -87,6 +87,9 @@ integer or a decimal stays what it is, where it was made a float. Searches read 
 digits of an exact score can change. `INFO FOR TABLE` shows the width in the `ASSERT` and has no
 `embedding.*` any more.
 
+`reembed` of a release from before v20 defines the typed columns again, also in a newer store.
+Every start looks for them and defines them as above. That changes no row and no index.
+
 ### Migration and existing data
 
 v18 is DDL only: a new empty table and one optional field. Nothing is rewritten at startup.

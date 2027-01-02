@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math/rand"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -351,6 +352,55 @@ func TestReembedFinishesAStoreWithTypedColumns(t *testing.T) {
 	if _, err := st.query(ctx, "UPDATE events SET embedding = [1.5] RETURN NONE", nil); err == nil {
 		t.Error("the width is not checked")
 	}
+}
+
+// A release from before v20 opens a newer store, and its reembed defines the
+// typed columns again. The next start puts that right.
+func TestTypedColumnsInANewStoreAreDefinedAgain(t *testing.T) {
+	tn := newTenants(t)
+	ctx, st := as(tn.alice), tn.st
+	want, _ := definitions(t, st)
+	typedVectorFields(t, st)
+	raw(t, st, fmt.Sprintf("UPSERT schema_version:current SET version = %d", migrations.TargetVersion))
+	raw(t, st, strings.TrimSuffix(migrationsPieceField(t), ";"))
+	fillVectors(t, st, ctx, rand.New(rand.NewSource(1)), 3)
+	_, indexes := definitions(t, st)
+	rows := func() string {
+		var out []string
+		for _, v := range migrations.VectorIndexes {
+			out = append(out, fmt.Sprint(raw(t, st, "SELECT * FROM "+v.Table+" ORDER BY id")))
+		}
+		return strings.Join(out, "\n")
+	}
+	before := rows()
+	for range 2 {
+		if err := st.InitializeSchema(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if cols, err := st.VectorColumns(ctx); err != nil || slices.ContainsFunc(cols, func(c migrations.VectorColumn) bool { return c.Typed }) {
+			t.Errorf("typed columns are left: %+v %v", cols, err)
+		}
+		fields, indexesAfter := definitions(t, st)
+		if !reflect.DeepEqual(fields, want) {
+			t.Errorf("got %v\nwant %v", fields, want)
+		}
+		if !reflect.DeepEqual(indexesAfter, indexes) || rows() != before {
+			t.Error("the rows or the indexes changed")
+		}
+	}
+}
+
+// migrationsPieceField is the statement of events.piece_embeddings, which
+// reembed never defines.
+func migrationsPieceField(t *testing.T) string {
+	t.Helper()
+	for _, e := range migrations.Statements(migrations.MemoryPiecesVersion, EmbeddingDimension()) {
+		if strings.Contains(e.Statement, " piece_embeddings ON events ") {
+			return e.Statement
+		}
+	}
+	t.Fatal("no statement defines the column")
+	return ""
 }
 
 // The typed columns made a float of a decimal, and now it stays one. Searches

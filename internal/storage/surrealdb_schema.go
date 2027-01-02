@@ -43,7 +43,8 @@ func (s *SurrealDBStorage) InitializeSchema(ctx context.Context) error {
 	// field types next to indexes at the old one, and every write would be
 	// padded or truncated into the wrong space. Re-embedding is the
 	// operator-run `remembrances-mcp reembed`.
-	if err := s.checkEmbeddingDimension(ctx, currentVersion); err != nil {
+	vectorColumns, err := s.checkEmbeddingDimension(ctx, currentVersion)
+	if err != nil {
 		return err
 	}
 
@@ -65,6 +66,11 @@ func (s *SurrealDBStorage) InitializeSchema(ctx context.Context) error {
 				return fmt.Errorf("failed to record the engine version: %w", err)
 			}
 		}
+	}
+
+	// They only make writes slow, so the server starts all the same.
+	if err := migrations.RedefineTypedVectorColumns(ctx, s, vectorColumns); err != nil {
+		slog.Warn("typed vector columns stay, and updates are slow", "error", err)
 	}
 
 	// Once the store is at v13 or later the v13 data model is in force, and a
