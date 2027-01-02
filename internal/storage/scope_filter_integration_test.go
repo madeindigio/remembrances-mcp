@@ -95,3 +95,45 @@ func TestScopeFilterSelectsTheReadableRows(t *testing.T) {
 		}
 	}
 }
+
+// The vector index returns the same rows, in the same order, with both forms.
+func TestScopeFilterWithTheVectorIndex(t *testing.T) {
+	tn := newTenants(t)
+	ctx := context.Background()
+	for i := 0; i < 60; i++ {
+		c := as(tn.alice)
+		if i%2 == 1 {
+			c = as(tn.amy)
+		}
+		v := make([]float32, EmbeddingDimension())
+		v[0], v[1+i%7], v[10+i] = 1, float32(i%5)/4, 0.5
+		if err := tn.st.IndexVector(c, "", fmt.Sprintf("v%d", i), v, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := make([]float32, EmbeddingDimension())
+	q[0], q[3] = 1, 0.6
+	knn := knnCondition("vector_memories", "embedding", "q", 10)
+	for name, p := range map[string]*principal.Principal{"alice": tn.alice, "amy": tn.amy, "nosy": tn.nosy, "bob": tn.bob} {
+		c := &tenancy{p: p}
+		run := func(where string) string {
+			rows, err := tn.st.Query(ctx, "SELECT content, vector::similarity::cosine(embedding, $q) AS s FROM vector_memories "+where+" ORDER BY s DESC, content;", c.params(map[string]interface{}{"q": q}))
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			var out []string
+			for _, r := range rows {
+				out = append(out, fmt.Sprint(r["content"]))
+			}
+			return strings.Join(out, ",")
+		}
+		old := run("WHERE org_id = type::record($__org) AND scope IN $__scopes.map(|$s| type::record($s)) AND valid_to = NONE AND " + knn)
+		got := run(c.where(knn))
+		if got != old {
+			t.Errorf("%s: %s, want %s", name, got, old)
+		}
+		if n := strings.Count(got, "v"); (name == "bob") != (n == 0) || (name != "bob" && n != 10) {
+			t.Errorf("%s: %d rows", name, n)
+		}
+	}
+}
