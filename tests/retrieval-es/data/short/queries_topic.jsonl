@@ -1,0 +1,140 @@
+{"id": "t001", "category": "chatty", "query": "hola, necesito saber algo del procedimiento para pedir las vacaciones, ¿me ayudas?", "relevant": {"h01": 2, "h02": 1}}
+{"id": "t002", "category": "typo", "query": "la caducidad de las vaccaiones sin usar", "relevant": {"h02": 2, "h01": 1}}
+{"id": "t003", "category": "chatty", "query": "hola, necesito saber algo de la baja de paternidad y maternidad, ¿me ayudas?", "relevant": {"h03": 2}}
+{"id": "t004", "category": "chatty", "query": "hola, necesito saber algo de los días libres por casarse, ¿me ayudas?", "relevant": {"h04": 2}}
+{"id": "t005", "category": "chatty", "query": "hola, necesito saber algo de las normas del teletrabajo, ¿me ayudas?", "relevant": {"h05": 2, "h06": 1}}
+{"id": "t006", "category": "phrase", "query": "la ayuda económica para quien trabaja en casa", "relevant": {"h06": 2, "h05": 1}}
+{"id": "t007", "category": "phrase", "query": "el horario de los meses de verano", "relevant": {"h07": 2}}
+{"id": "t008", "category": "keywords", "query": "fecha cobro reclamaciones sobre sueldo", "relevant": {"h08": 2, "h09": 1}}
+{"id": "t009", "category": "typo", "query": "los aedlantos de sueldo", "relevant": {"h09": 2}}
+{"id": "t010", "category": "chatty", "query": "hola, necesito saber algo de la valoración anual del rendimiento, ¿me ayudas?", "relevant": {"h10": 2, "x10": 1}}
+{"id": "t011", "category": "question", "query": "¿dónde se explican las horas de formación de la plantilla?", "relevant": {"h11": 2}}
+{"id": "t012", "category": "chatty", "query": "hola, necesito saber algo de la bienvenida a los trabajadores nuevos, ¿me ayudas?", "relevant": {"h12": 2, "x05": 1, "e01": 1}}
+{"id": "t013", "category": "chatty", "query": "hola, necesito saber algo de los trámites para dimitir, ¿me ayudas?", "relevant": {"h13": 2}}
+{"id": "t014", "category": "chatty", "query": "hola, necesito saber algo de la excedencia para atender a la familia, ¿me ayudas?", "relevant": {"h14": 2}}
+{"id": "t015", "category": "phrase", "query": "una oferta de empleo para analizar datos", "relevant": {"h15": 2}}
+{"id": "t016", "category": "keywords", "query": "premio recomendar candidato", "relevant": {"h16": 2}}
+{"id": "t017", "category": "question", "query": "¿dónde se explica la compensación de las horas extra?", "relevant": {"h17": 2}}
+{"id": "t018", "category": "phrase", "query": "la cobertura sanitaria de la familia del trabajador", "relevant": {"h18": 2}}
+{"id": "t019", "category": "keywords", "query": "relevo frente recursos humanos", "relevant": {"h19": 2}}
+{"id": "t020", "category": "phrase", "query": "los límites de conducción de los camioneros", "relevant": {"h20": 2}}
+{"id": "t021", "category": "typo", "query": "los permisos necesairos para compras pequeñas", "relevant": {"c01": 2, "c02": 1}}
+{"id": "t022", "category": "keywords", "query": "requisitos compras gran importe", "relevant": {"c02": 2, "c01": 1}}
+{"id": "t023", "category": "keywords", "query": "papeles dar alta proveedor", "relevant": {"c03": 2}}
+{"id": "t024", "category": "phrase", "query": "una factura bloqueada de la papelera", "relevant": {"c04": 2, "c05": 1}}
+{"id": "t025", "category": "chatty", "query": "hola, necesito saber algo de una factura ya abonada a la papelera, ¿me ayudas?", "relevant": {"c05": 2, "c04": 1}}
+{"id": "t026", "category": "typo", "query": "las entregas praciales de un pedido de palés", "relevant": {"c06": 2}}
+{"id": "t027", "category": "typo", "query": "el calendario de pago a proveedroes", "relevant": {"c07": 2, "c08": 1}}
+{"id": "t028", "category": "chatty", "query": "hola, necesito saber algo de la forma de presentar las facturas, ¿me ayudas?", "relevant": {"c08": 2, "c07": 1}}
+{"id": "t029", "category": "chatty", "query": "hola, necesito saber algo de las nuevas condiciones del servicio de limpieza, ¿me ayudas?", "relevant": {"c09": 2}}
+{"id": "t030", "category": "typo", "query": "la renovación del contrato de las carretlilas", "relevant": {"c10": 2, "c11": 1}}
+{"id": "t031", "category": "typo", "query": "el fin del contrato de los ascenosres", "relevant": {"c11": 2, "c10": 1}}
+{"id": "t032", "category": "keywords", "query": "devolucion mercancia defectos", "relevant": {"c12": 2}}
+{"id": "t033", "category": "question", "query": "¿dónde se explica la justificación de los gastos de viaje?", "relevant": {"c13": 2, "c14": 1}}
+{"id": "t034", "category": "keywords", "query": "pago usar coche particular", "relevant": {"c14": 2, "c13": 1}}
+{"id": "t035", "category": "chatty", "query": "hola, necesito saber algo de la reserva de vuelos de trabajo, ¿me ayudas?", "relevant": {"c15": 2}}
+{"id": "t036", "category": "phrase", "query": "las quejas por retrasos de un proveedor de madera", "relevant": {"c16": 2}}
+{"id": "t037", "category": "question", "query": "¿dónde se explica el encarecimiento de un producto químico?", "relevant": {"c17": 2}}
+{"id": "t038", "category": "phrase", "query": "el uso de la tarjeta de empresa", "relevant": {"c18": 2}}
+{"id": "t039", "category": "question", "query": "¿dónde se explican las multas a un transportista por llegar tarde?", "relevant": {"c19": 2}}
+{"id": "t040", "category": "keywords", "query": "coste cambiar luces nave", "relevant": {"c20": 2}}
+{"id": "t041", "category": "typo", "query": "la caída del correo eletcrónico", "relevant": {"i01": 2}}
+{"id": "t042", "category": "typo", "query": "los probelmas para imprimir etiquetas", "relevant": {"i02": 2}}
+{"id": "t043", "category": "keywords", "query": "fallos wifi", "relevant": {"i03": 2}}
+{"id": "t044", "category": "phrase", "query": "el fallo de las copias de seguridad nocturnas", "relevant": {"i04": 2, "s13": 1}}
+{"id": "t045", "category": "question", "query": "¿dónde se explica la pérdida de pedidos al recuperar una base de datos?", "relevant": {"i05": 2}}
+{"id": "t046", "category": "typo", "query": "el chqoue de un camión en un muelle", "relevant": {"i06": 2}}
+{"id": "t047", "category": "chatty", "query": "hola, necesito saber algo de la caída de un trabajador, ¿me ayudas?", "relevant": {"i07": 2}}
+{"id": "t048", "category": "typo", "query": "un engaño por correo a nombre de una dierctiva", "relevant": {"i08": 2}}
+{"id": "t049", "category": "keywords", "query": "averia camara frio", "relevant": {"i09": 2, "i10": 1}}
+{"id": "t050", "category": "phrase", "query": "una falsa alarma de temperatura", "relevant": {"i10": 2, "i09": 1}}
+{"id": "t051", "category": "keywords", "query": "pagos tarjeta rechazados", "relevant": {"i11": 2}}
+{"id": "t052", "category": "question", "query": "¿dónde se explica el aviso de batería baja del lector de códigos?", "relevant": {"i12": 2, "i13": 1}}
+{"id": "t053", "category": "keywords", "query": "lector codigos conecta base", "relevant": {"i13": 2, "i12": 1}}
+{"id": "t054", "category": "question", "query": "¿dónde se explica el corte de luz en una planta?", "relevant": {"i14": 2}}
+{"id": "t055", "category": "typo", "query": "la rotura de una cinta trasnportadora", "relevant": {"i15": 2}}
+{"id": "t056", "category": "phrase", "query": "los documentos mojados por una gotera", "relevant": {"i16": 2}}
+{"id": "t057", "category": "question", "query": "¿dónde se explica el retraso contable causado por una actualización?", "relevant": {"i17": 2}}
+{"id": "t058", "category": "question", "query": "¿dónde se explican los clientes repetidos tras cambiar de sistema?", "relevant": {"i18": 2}}
+{"id": "t059", "category": "typo", "query": "la parada de la línea de evnasado", "relevant": {"i19": 2}}
+{"id": "t060", "category": "typo", "query": "el ataque inforámtico que tumbó la web", "relevant": {"i20": 2}}
+{"id": "t061", "category": "phrase", "query": "los planes de expansión comercial", "relevant": {"m01": 2}}
+{"id": "t062", "category": "chatty", "query": "hola, necesito saber algo del retraso en abrir una oficina nueva, ¿me ayudas?", "relevant": {"m02": 2}}
+{"id": "t063", "category": "chatty", "query": "hola, necesito saber algo de la verificación en dos pasos obligatoria, ¿me ayudas?", "relevant": {"m03": 2}}
+{"id": "t064", "category": "question", "query": "¿dónde se explica el ahorro de combustible en el reparto?", "relevant": {"m04": 2}}
+{"id": "t065", "category": "chatty", "query": "hola, necesito saber algo de las quejas por paquetes dañados, ¿me ayudas?", "relevant": {"m05": 2}}
+{"id": "t066", "category": "phrase", "query": "el reparto de beneficios a los socios", "relevant": {"m06": 2}}
+{"id": "t067", "category": "typo", "query": "la compra de un tererno para ampliar la planta", "relevant": {"m07": 2}}
+{"id": "t068", "category": "question", "query": "¿dónde se explica el aumento de ventas de primavera?", "relevant": {"m08": 2, "m09": 1}}
+{"id": "t069", "category": "typo", "query": "la bjaada de ventas de verano", "relevant": {"m09": 2, "m08": 1}}
+{"id": "t070", "category": "chatty", "query": "hola, necesito saber algo del aplazamiento de una obra por falta de permiso, ¿me ayudas?", "relevant": {"m10": 2}}
+{"id": "t071", "category": "phrase", "query": "el estreno de la web para clientes", "relevant": {"m11": 2}}
+{"id": "t072", "category": "question", "query": "¿dónde se explica el nombramiento del responsable de privacidad?", "relevant": {"m12": 2}}
+{"id": "t073", "category": "keywords", "query": "publicidad prevista otono", "relevant": {"m13": 2}}
+{"id": "t074", "category": "keywords", "query": "decision sobre centro atencion telefonica", "relevant": {"m14": 2}}
+{"id": "t075", "category": "question", "query": "¿dónde se explican los defectos hallados por los auditores?", "relevant": {"m15": 2}}
+{"id": "t076", "category": "phrase", "query": "la puntualidad de los envíos", "relevant": {"m16": 2}}
+{"id": "t077", "category": "typo", "query": "la staisfacción de los clientes industriales", "relevant": {"m17": 2}}
+{"id": "t078", "category": "keywords", "query": "cambio furgonetas electricas", "relevant": {"m18": 2}}
+{"id": "t079", "category": "typo", "query": "el desaceurdo municipal sobre descargas de noche", "relevant": {"m19": 2}}
+{"id": "t080", "category": "chatty", "query": "hola, necesito saber algo de las propuestas para contaminar menos, ¿me ayudas?", "relevant": {"m20": 2}}
+{"id": "t081", "category": "chatty", "query": "hola, necesito saber algo de la bomba para líquidos muy calientes, ¿me ayudas?", "relevant": {"p01": 2, "p02": 1}}
+{"id": "t082", "category": "question", "query": "¿dónde se explica la bomba para regar el jardín?", "relevant": {"p02": 2, "p01": 1}}
+{"id": "t083", "category": "phrase", "query": "la válvula que impide que el agua vuelva atrás", "relevant": {"p03": 2}}
+{"id": "t084", "category": "chatty", "query": "hola, necesito saber algo de la válvula que protege de la sobrepresión, ¿me ayudas?", "relevant": {"p04": 2}}
+{"id": "t085", "category": "phrase", "query": "el armario resistente al fuego", "relevant": {"p05": 2}}
+{"id": "t086", "category": "question", "query": "¿dónde se explica la silla de oficina regulable?", "relevant": {"p06": 2}}
+{"id": "t087", "category": "phrase", "query": "la carretilla de batería", "relevant": {"p07": 2, "p08": 1, "e04": 1}}
+{"id": "t088", "category": "question", "query": "¿dónde se explica la carretilla de gasóleo para exteriores?", "relevant": {"p08": 2, "p07": 1}}
+{"id": "t089", "category": "keywords", "query": "frecuencia cambio filtro", "relevant": {"p09": 2}}
+{"id": "t090", "category": "typo", "query": "el pegametno de secado rápido", "relevant": {"p10": 2}}
+{"id": "t091", "category": "phrase", "query": "el medidor inalámbrico de temperatura", "relevant": {"p11": 2}}
+{"id": "t092", "category": "phrase", "query": "el producto de limpieza biodegradable", "relevant": {"p12": 2}}
+{"id": "t093", "category": "question", "query": "¿dónde se explica la vida útil del casco?", "relevant": {"p13": 2}}
+{"id": "t094", "category": "keywords", "query": "guantes contra cortes", "relevant": {"p14": 2}}
+{"id": "t095", "category": "phrase", "query": "la pérdida de la garantía de las bombas", "relevant": {"p15": 2}}
+{"id": "t096", "category": "typo", "query": "la máquina de etiqueatr botellas", "relevant": {"p16": 2}}
+{"id": "t097", "category": "question", "query": "¿dónde se explican las revisiones del extintor?", "relevant": {"p17": 2}}
+{"id": "t098", "category": "typo", "query": "la aplciación de pintura en el suelo", "relevant": {"p18": 2}}
+{"id": "t099", "category": "typo", "query": "la estantería que se monta sin herraimentas", "relevant": {"p19": 2}}
+{"id": "t100", "category": "keywords", "query": "programa control existencias", "relevant": {"p20": 2, "x07": 1}}
+{"id": "t101", "category": "typo", "query": "las reglas para crear contraesñas", "relevant": {"s01": 2, "s02": 1}}
+{"id": "t102", "category": "phrase", "query": "la obligación de no revelar las claves", "relevant": {"s02": 2, "s01": 1}}
+{"id": "t103", "category": "chatty", "query": "hola, necesito saber algo de la conexión segura desde fuera de la oficina, ¿me ayudas?", "relevant": {"s03": 2}}
+{"id": "t104", "category": "typo", "query": "el tiempo de cnoservación de currículos y expedientes", "relevant": {"s04": 2}}
+{"id": "t105", "category": "keywords", "query": "plazo responder peticiones privacidad", "relevant": {"s05": 2}}
+{"id": "t106", "category": "chatty", "query": "hola, necesito saber algo del aviso a las autoridades tras una fuga de datos, ¿me ayudas?", "relevant": {"s06": 2}}
+{"id": "t107", "category": "phrase", "query": "el control de las visitas", "relevant": {"s07": 2}}
+{"id": "t108", "category": "phrase", "query": "los obsequios que se pueden aceptar", "relevant": {"s08": 2}}
+{"id": "t109", "category": "phrase", "query": "las denuncias anónimas", "relevant": {"s09": 2}}
+{"id": "t110", "category": "question", "query": "¿dónde se explica el equipo de protección en las zonas de fabricación?", "relevant": {"s10": 2}}
+{"id": "t111", "category": "question", "query": "¿dónde se explica la salida de emergencia y el lugar de reunión?", "relevant": {"s11": 2}}
+{"id": "t112", "category": "question", "query": "¿dónde se explica la protección de los ordenadores portátiles?", "relevant": {"s12": 2}}
+{"id": "t113", "category": "keywords", "query": "conservacion prueba copias seguridad", "relevant": {"s13": 2, "i04": 1, "x06": 1}}
+{"id": "t114", "category": "phrase", "query": "la prohibición del tabaco", "relevant": {"s14": 2}}
+{"id": "t115", "category": "phrase", "query": "los tiempos de respuesta del soporte técnico", "relevant": {"s15": 2}}
+{"id": "t116", "category": "keywords", "query": "multas coche empresa", "relevant": {"s16": 2}}
+{"id": "t117", "category": "chatty", "query": "hola, necesito saber algo del almacenamiento de desechos tóxicos, ¿me ayudas?", "relevant": {"s17": 2}}
+{"id": "t118", "category": "question", "query": "¿dónde se explican las publicaciones en redes sociales?", "relevant": {"s18": 2}}
+{"id": "t119", "category": "question", "query": "¿dónde se explica el cuadre semanal de las cuentas del banco?", "relevant": {"s19": 2}}
+{"id": "t120", "category": "question", "query": "¿dónde se explica la autorización de rebajas de precio?", "relevant": {"s20": 2}}
+{"id": "t121", "category": "chatty", "query": "hola, necesito saber algo del curso inicial de prevención de riesgos, ¿me ayudas?", "relevant": {"e01": 2, "h12": 1}}
+{"id": "t122", "category": "keywords", "query": "borrado fichas antiguas clientes", "relevant": {"e02": 2}}
+{"id": "t123", "category": "typo", "query": "los errores al pagar tras una versión defectusoa", "relevant": {"e03": 2, "x02": 1}}
+{"id": "t124", "category": "typo", "query": "el cargador para dos carretlilas", "relevant": {"e04": 2, "p07": 1}}
+{"id": "t125", "category": "keywords", "query": "requisitos acceso colaboradores externos", "relevant": {"e05": 2}}
+{"id": "t126", "category": "keywords", "query": "posible fusion empresa transporte", "relevant": {"e06": 2}}
+{"id": "t127", "category": "phrase", "query": "la subida del coste de envío al norte de Europa", "relevant": {"e07": 2}}
+{"id": "t128", "category": "question", "query": "¿dónde se explica el aparato que quita la humedad?", "relevant": {"e08": 2}}
+{"id": "t129", "category": "question", "query": "¿dónde se explica el bloqueo del portal desde los móviles?", "relevant": {"e09": 2}}
+{"id": "t130", "category": "chatty", "query": "hola, necesito saber algo de las ayudas para mudarse a otro país, ¿me ayudas?", "relevant": {"e10": 2}}
+{"id": "t131", "category": "chatty", "query": "hola, necesito saber algo de las fechas del nuevo panel de control, ¿me ayudas?", "relevant": {"x01": 2}}
+{"id": "t132", "category": "keywords", "query": "inicio sesion roto actualizacion", "relevant": {"x02": 2, "e03": 1}}
+{"id": "t133", "category": "chatty", "query": "hola, necesito saber algo de la fecha límite para integrar el seguimiento de envíos, ¿me ayudas?", "relevant": {"x03": 2}}
+{"id": "t134", "category": "keywords", "query": "renovacion licencias programa soporte", "relevant": {"x04": 2}}
+{"id": "t135", "category": "keywords", "query": "acogida programadores nuevos", "relevant": {"x05": 2, "h12": 1}}
+{"id": "t136", "category": "typo", "query": "la responsaiblidad sobre las copias de los ordenadores", "relevant": {"x06": 2, "s13": 1}}
+{"id": "t137", "category": "keywords", "query": "consulta existencias api", "relevant": {"x07": 2, "p20": 1}}
+{"id": "t138", "category": "question", "query": "¿dónde se explica la fuga de clientes pequeños?", "relevant": {"x08": 2}}
+{"id": "t139", "category": "chatty", "query": "hola, necesito saber algo de las ventas infladas en el panel, ¿me ayudas?", "relevant": {"x09": 2}}
+{"id": "t140", "category": "typo", "query": "la opniión anónima sobre los jefes", "relevant": {"x10": 2, "h10": 1}}

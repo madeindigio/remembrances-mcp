@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"math"
 	"regexp"
 	"sort"
@@ -276,8 +275,6 @@ COMMIT TRANSACTION;`,
 		return nil, kbErr("save", err)
 	}
 
-	s.kbBumpDocumentCount(ctx, t, 1)
-
 	stored, err := s.GetKBDocument(ctx, doc.FilePath)
 	if err != nil {
 		return nil, err
@@ -472,7 +469,6 @@ func (s *SurrealDBStorage) DeleteKBDocument(ctx context.Context, filePath string
 	if _, err := s.query(ctx, query, params); err != nil {
 		return false, kbErr("delete", err)
 	}
-	s.kbBumpDocumentCount(ctx, t, -1)
 	return true, nil
 }
 
@@ -1129,15 +1125,6 @@ const kbInWriteScope = "scope = type::record($" + paramScope + ")"
 // update or delete picked, bound as $kb_scope_key (the key of a mem_scope id
 // read back from that row, see keyOfTable).
 const kbInPickedScope = "scope = type::record('mem_scope', $kb_scope_key)"
-
-// kbBumpDocumentCount adjusts the document_count stat. A failure is logged
-// with a fixed code only: the error text of the engine can name record ids,
-// scopes and the legacy user label.
-func (s *SurrealDBStorage) kbBumpDocumentCount(ctx context.Context, t *tenancy, delta int) {
-	if err := s.updateUserStat(ctx, t.Principal().LegacyUserID, "document_count", delta); err != nil {
-		slog.Warn("kb document: document_count stat not updated", "code", "kb-stat-update-failed")
-	}
-}
 
 // kbRecordIDRe matches record ids of the tenancy and KB tables in engine
 // error text: org:x, mem_scope:x, app_user:x, user_group:x, kb_doc:x,

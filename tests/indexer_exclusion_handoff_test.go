@@ -94,6 +94,7 @@ func (s *indexerSpyStorage) CreateCodeProject(ctx context.Context, project *tree
 		ProjectID: project.ProjectID,
 		Name:      project.Name,
 		RootPath:  project.RootPath,
+		Writable:  true,
 	}
 	return nil
 }
