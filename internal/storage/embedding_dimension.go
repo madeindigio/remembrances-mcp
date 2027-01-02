@@ -13,7 +13,7 @@ import (
 const DefaultEmbeddingDimension = migrations.DefaultEmbeddingDimension
 
 // SetEmbeddingDimension configures the vector width used by the schema (HNSW
-// indexes and array<float, N> field types) and by embedding normalisation.
+// indexes and the check of the fields) and by embedding normalisation.
 // Values below 1 are ignored so a zero-valued configuration keeps the default.
 //
 // Call it before InitializeSchema, which refuses a store built at another
@@ -42,7 +42,7 @@ func EmbeddingWidthMismatches() int64 {
 
 // normalizeEmbedding pads with zeros or truncates so the vector always matches
 // the configured dimension, and converts to []float64 for SurrealDB's JSON
-// numeric handling. SurrealDB reads array<float, N> as exactly N elements,
+// numeric handling. The fields take exactly N elements (migrations/vector_fields.go),
 // so a vector of another width would be rejected at write time.
 //
 // A width mismatch means the embedder and the configured dimension disagree

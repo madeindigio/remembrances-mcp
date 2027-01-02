@@ -9,8 +9,8 @@ const DefaultEmbeddingDimension = 768
 
 // embeddingDimension is the single authority for the vector width used by every
 // schema statement in this package. It is process wide because the SurrealQL
-// schema is process wide: one binary talks to one datastore, and SurrealDB 3.x
-// enforces `array<float, N>` as exactly N elements, so the schema and the write
+// schema is process wide: one binary talks to one datastore, and the
+// fields take exactly N elements, so the schema and the write
 // path must agree on N or every insert fails.
 //
 // Nothing else in the code base may hard-code a dimension; storage.SetEmbeddingDimension
@@ -22,7 +22,7 @@ func init() {
 }
 
 // SetEmbeddingDimension configures the vector width rendered into HNSW index
-// definitions and `array<float, N>` field types. Values below 1 are ignored so
+// definitions and into the check of the fields. Values below 1 are ignored so
 // that a zero-valued configuration keeps the default instead of producing an
 // unusable schema.
 func SetEmbeddingDimension(dim int) {

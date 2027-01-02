@@ -18,8 +18,8 @@ const (
 	// tables disagree with each other, or the main and code embedders
 	// produce different widths.
 	CodeEmbeddingDimensionMismatch = "embedding-dimension-mismatch"
-	// CodeReembedIncomplete: a reembed run stopped part way through (an
-	// index is missing or a field is still at the transitional type).
+	// CodeReembedIncomplete: an index is missing or a field is still at the
+	// transitional type, as after a reembed run that stopped part way.
 	CodeReembedIncomplete = "reembed-incomplete"
 	// CodeEmbeddingWidthMismatch: a single vector handed to the storage
 	// layer does not have the configured width.
@@ -46,7 +46,7 @@ func (e *EmbeddingDimensionError) Error() string {
 	stored := joinInts(e.Stored)
 	switch {
 	case e.Code == CodeReembedIncomplete:
-		return fmt.Sprintf("%s: a reembed run did not finish (configured width %d, stored widths %s); run `remembrances-mcp reembed` again, it resumes where it stopped",
+		return fmt.Sprintf("%s: a vector index is missing or a reembed run did not finish (configured width %d, stored widths %s); run `remembrances-mcp reembed`, it does only what is left",
 			e.Code, e.Configured, stored)
 	case len(e.Stored) > 1:
 		return fmt.Sprintf("%s: the store's vector tables use different widths (%s; configured %d); run `remembrances-mcp reembed` to bring every table to %d",
@@ -112,19 +112,20 @@ func (s *SurrealDBStorage) CheckEmbeddingDimension(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("read the schema version: %w", err)
 	}
-	return s.checkEmbeddingDimension(ctx, version)
+	_, err = s.checkEmbeddingDimension(ctx, version)
+	return err
 }
 
-func (s *SurrealDBStorage) checkEmbeddingDimension(ctx context.Context, version int) error {
+func (s *SurrealDBStorage) checkEmbeddingDimension(ctx context.Context, version int) ([]migrations.VectorColumn, error) {
 	cols, err := s.VectorColumns(ctx)
 	if err != nil {
-		return fmt.Errorf("read the vector index definitions: %w", err)
+		return nil, fmt.Errorf("read the vector index definitions: %w", err)
 	}
-	return checkVectorColumns(cols, EmbeddingDimension(), version >= migrations.TargetVersion)
+	return cols, checkVectorColumns(cols, EmbeddingDimension(), version >= migrations.ReembedMinVersion)
 }
 
 // checkVectorColumns is the decision of CheckEmbeddingDimension. complete is
-// true when the store's migrations have all run, so every defined vector
+// true from migrations.ReembedMinVersion on, when every defined vector
 // column must carry its index at the field's width; below that a missing
 // index is a migration still to run, not an interrupted reembed.
 func checkVectorColumns(cols []migrations.VectorColumn, configured int, complete bool) error {

@@ -40,6 +40,9 @@ import (
 //     word is refused before it runs. What the statements yield is discarded.
 //   - The statements must not contain BEGIN, COMMIT or CANCEL, and they may run
 //     more than once: a transaction that loses a write conflict is replayed.
+//   - The statements should be fast. The rows of the write already have their
+//     versions, and the change feed waits only some time for them
+//     (feedSettleTime).
 //   - The statements are executed as given, with the authority of the storage.
 //     They come from code, never from user input; values go in the parameters.
 //

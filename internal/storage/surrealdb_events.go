@@ -82,8 +82,8 @@ func (s *SurrealDBStorage) SaveEventPieces(ctx context.Context, userID, subject,
 	params := t.params(map[string]interface{}{
 		"subject": subject,
 		"content": content,
-		// Pad or truncate to the configured vector width: SurrealDB 3.x reads
-		// array<float, N> as exactly N elements.
+		// Pad or truncate to the configured vector width, the only
+		// one that the field takes.
 		"embedding": normalizeEmbedding(embedding),
 		"metadata":  metadata,
 		"user_id":   t.Principal().LegacyUserID,
@@ -93,8 +93,14 @@ func (s *SurrealDBStorage) SaveEventPieces(ctx context.Context, userID, subject,
 	}
 
 	var result *[]QueryResult
-	if c := WriteCompanionFromContext(ctx); c != nil {
-		rows, err := s.commitWithCompanion(ctx, c, companionWrite{rows: query}, params)
+	if c := WriteCompanionFromContext(ctx); c != nil || len(pieces) > 0 {
+		commit := s.commitWithCompanion
+		if len(pieces) > 0 {
+			commit = func(ctx context.Context, c *WriteCompanion, w companionWrite, params map[string]interface{}) ([]map[string]interface{}, error) {
+				return s.writeWithLease(ctx, t, []string{t.p.WriteScope}, c, w, params)
+			}
+		}
+		rows, err := commit(ctx, c, companionWrite{rows: query}, params)
 		if err != nil {
 			return "", time.Time{}, fmt.Errorf("failed to save event: %w", err)
 		}
@@ -398,9 +404,10 @@ func (s *SurrealDBStorage) DeleteEvent(ctx context.Context, eventID, userID stri
 	if err := s.requireWritable(ctx, t, "events", "id = type::record('events', $id_key)", map[string]interface{}{"id_key": key}); err != nil {
 		return err
 	}
+	// The row can hold many vectors, which are written again with it.
 	query := fmt.Sprintf("UPDATE events SET %s %s", t.invalidateSet(),
 		t.whereWritable("id = type::record('events', $id_key)"))
-	if err := s.runWrite(ctx, query, t.params(map[string]interface{}{"id_key": key})); err != nil {
+	if err := s.commit(ctx, t, t.writableScopes(), companionWrite{rows: query}, query, t.params(map[string]interface{}{"id_key": key})); err != nil {
 		return fmt.Errorf("failed to delete event: %w", err)
 	}
 

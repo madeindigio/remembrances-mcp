@@ -38,6 +38,12 @@ import (
 // MemoryPiecesVersion is the schema version that adds memory pieces.
 const MemoryPiecesVersion = 18
 
+// ReembedMinVersion is the schema version from which Reembed can work and a
+// vector column without its index is a reembed that stopped. It is the one of
+// the first release with reembed. It stays when later versions come: a store
+// that one of them finds half way needs reembed before its migrations.
+const ReembedMinVersion = MemoryPiecesVersion
+
 // VectorPiecesTable is the table of the piece vectors of vector_memories.
 const VectorPiecesTable = "vector_pieces"
 
@@ -108,9 +114,7 @@ func v18Statements(dim int) []SchemaElement {
 		index(`DEFINE INDEX IF NOT EXISTS idx_vpiece_memory ON vector_pieces FIELDS memory;`),
 		index(hnswIndex("idx_vpiece_embedding", t, "embedding", dim, false)),
 
-		// Event pieces on the row. The element width is not part of the type:
-		// storage pads every piece to the configured width as it does the row
-		// vector, and reembed rebuilds the pieces with the rows.
-		{Type: "field", Statement: `DEFINE FIELD OVERWRITE piece_embeddings ON events TYPE option<array<array<float>>>;`, OnTable: "events"},
+		// Event pieces on the row.
+		{Type: "field", Statement: eventPieceField(), OnTable: "events"},
 	}
 }

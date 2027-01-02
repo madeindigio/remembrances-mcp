@@ -75,3 +75,13 @@ func TestEveryMigrationFieldIsRewritableAtLevel4(t *testing.T) {
 		}
 	}
 }
+
+// The engine takes the type any without the clause. With it, the index on the
+// field would be built again.
+func TestVectorFieldsMigrateNoRows(t *testing.T) {
+	for _, e := range vectorFieldStatements(768) {
+		if got := ForCompatibility(e.Statement, FeedLeaseVersion, 4); got != e.Statement {
+			t.Errorf("%s", got)
+		}
+	}
+}

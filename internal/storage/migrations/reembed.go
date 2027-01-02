@@ -99,8 +99,18 @@ type ReembedPlan struct {
 	Dimension int
 	Tables    []ReembedTablePlan
 	// CodeFiles is how many indexed code files would be marked for
-	// re-indexing (their stored hash is cleared).
+	// re-indexing (their stored hash is cleared): all of them when a code
+	// table has vectors to clear, else CodeFilesLost.
 	CodeFiles int
+	// CodeFilesLost is how many files have symbols, none of them with a
+	// vector, and a stored hash, which makes the indexer skip them. A
+	// reembed before v3.2 left them so when it stopped at the end, and so
+	// does an embedder that failed while the file was indexed.
+	CodeFilesLost int
+	// CodeFilesWaiting is how many files are marked already and not indexed
+	// again yet, CodeProjectsWaiting of how many projects.
+	CodeFilesWaiting, CodeProjectsWaiting int
+	lostCodeFiles                         []string
 	// PieceSize is the piece size the plan counted with, 0 when the pieces
 	// pass was not planned; Pieces is its per-table view.
 	PieceSize int
@@ -119,6 +129,16 @@ func (p *ReembedPlan) Pending() bool {
 			return true
 		}
 	}
+	return p.CodeFilesLost > 0
+}
+
+// clearsCode reports whether a code table has vectors to clear.
+func (p *ReembedPlan) clearsCode() bool {
+	for _, t := range p.Tables {
+		if t.Mode == ReembedModeClear && t.Pending > 0 {
+			return true
+		}
+	}
 	return false
 }
 
@@ -129,6 +149,9 @@ type ReembedReport struct {
 	// CodeFilesReset is how many code files had their stored hash cleared so
 	// the next code_index_project re-embeds them.
 	CodeFilesReset int
+	// CodeFilesWaiting is how many code files have no stored hash at the
+	// end, whichever run cleared it, CodeProjectsWaiting of how many projects.
+	CodeFilesWaiting, CodeProjectsWaiting int
 	// TablesRebuilt is how many HNSW indexes were defined at the new width.
 	TablesRebuilt int
 	// Pieced is, per table, how many rows got search pieces.
@@ -209,7 +232,6 @@ func PlanReembedCounted(ctx context.Context, exec Executor, dim, pieceSize int, 
 		return nil, err
 	}
 	plan := &ReembedPlan{Dimension: dim}
-	codeWork := false
 	for _, c := range cols {
 		src := reembedSources[c.Table]
 		tp := ReembedTablePlan{Table: c.Table, Mode: src.mode, IndexDim: c.IndexDim}
@@ -227,15 +249,21 @@ func PlanReembedCounted(ctx context.Context, exec Executor, dim, pieceSize int, 
 		}
 		wantOptional := !RequiredVectorFields[c.Table]
 		tp.Done = tp.Pending == 0 && c.IndexDim == dim && c.FieldDim == dim && c.FieldOptional == wantOptional
-		if src.mode == ReembedModeClear && !tp.Done {
-			codeWork = true
-		}
 		plan.Tables = append(plan.Tables, tp)
 	}
-	if codeWork {
+	if plan.clearsCode() {
 		if plan.CodeFiles, err = countRows(ctx, exec, "code_files", "file_hash != ''", dim); err != nil {
 			return nil, err
 		}
+	} else {
+		if plan.lostCodeFiles, err = lostCodeFiles(ctx, exec); err != nil {
+			return nil, err
+		}
+		plan.CodeFilesLost = len(plan.lostCodeFiles)
+		plan.CodeFiles = plan.CodeFilesLost
+	}
+	if plan.CodeFilesWaiting, plan.CodeProjectsWaiting, err = waitingCodeFiles(ctx, exec); err != nil {
+		return nil, err
 	}
 	if pieceSize > 0 {
 		plan.PieceSize = pieceSize
@@ -248,6 +276,102 @@ func PlanReembedCounted(ctx context.Context, exec Executor, dim, pieceSize int, 
 		}
 	}
 	return plan, nil
+}
+
+// codeFile is what a code file is unique by. Its rows and its symbols can be of
+// different scopes.
+type codeFile struct{ project, path string }
+
+func codeFileOf(r map[string]interface{}) codeFile {
+	return codeFile{stringOf(r["project_id"]), stringOf(r["file_path"])}
+}
+
+// lostCodeFiles returns the record ids of the files ReembedPlan.CodeFilesLost
+// counts. The indexer gives every symbol a vector, so such a file is never
+// what it should be.
+func lostCodeFiles(ctx context.Context, exec Executor) ([]string, error) {
+	query := func(q string, params map[string]interface{}) ([]map[string]interface{}, error) {
+		rows, err := exec.Query(ctx, q, params)
+		if err != nil && !isMissingTableError(err) {
+			return nil, fmt.Errorf("reembed: look for code files without vectors: %w", err)
+		}
+		return rows, nil
+	}
+	rows, err := query("SELECT project_id, file_path FROM code_symbols WHERE embedding = NONE GROUP BY project_id, file_path;", nil)
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	without := make(map[codeFile]bool, len(rows))
+	for _, r := range rows {
+		without[codeFileOf(r)] = true
+	}
+	if rows, err = query("SELECT <string> id AS id, project_id, file_path FROM code_files WHERE file_hash != '';", nil); err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, r := range rows {
+		f := codeFileOf(r)
+		if !without[f] {
+			continue
+		}
+		// Only these few are looked up, by the index of the files: reading all
+		// the vectors of a large store takes long.
+		with, err := query("SELECT id FROM code_symbols WHERE project_id = $project AND file_path = $path AND embedding != NONE LIMIT 1;",
+			map[string]interface{}{"project": f.project, "path": f.path})
+		if err != nil {
+			return nil, err
+		}
+		if len(with) == 0 {
+			ids = append(ids, stringOf(idOf(r)))
+		}
+	}
+	return ids, nil
+}
+
+// markAllCodeFiles clears the stored hash of the code files, so that the
+// indexer reads them again.
+func markAllCodeFiles(ctx context.Context, exec Executor) (int, error) {
+	n, err := countRows(ctx, exec, "code_files", "file_hash != ''", 0)
+	if err != nil || n == 0 {
+		return 0, err
+	}
+	if _, err := exec.Query(ctx, "UPDATE code_files SET file_hash = '' WHERE file_hash != '' RETURN NONE;", nil); err != nil {
+		return 0, fmt.Errorf("reembed: mark code files for re-indexing: %w", err)
+	}
+	slog.Info("reembed: code files marked for re-indexing", "files", n)
+	return n, nil
+}
+
+// markCodeFiles does it for the files with these record ids.
+func markCodeFiles(ctx context.Context, exec Executor, ids []string) (int, error) {
+	for n, id := range ids {
+		if _, err := exec.Query(ctx, "UPDATE type::record($id) SET file_hash = '' RETURN NONE;", map[string]interface{}{"id": id}); err != nil {
+			return n, fmt.Errorf("reembed: mark code files for re-indexing: %w", err)
+		}
+	}
+	if len(ids) > 0 {
+		slog.Info("reembed: code files without vectors marked for re-indexing", "files", len(ids))
+	}
+	return len(ids), nil
+}
+
+// waitingCodeFiles counts the files without a stored hash, and their projects.
+func waitingCodeFiles(ctx context.Context, exec Executor) (files, projects int, err error) {
+	rows, err := exec.Query(ctx, "SELECT project_id, count() AS n FROM code_files WHERE file_hash = '' GROUP BY project_id;", nil)
+	if err != nil {
+		if isMissingTableError(err) {
+			return 0, 0, nil
+		}
+		return 0, 0, err
+	}
+	for _, r := range rows {
+		n, err := toInt(r["n"])
+		if err != nil {
+			return 0, 0, err
+		}
+		files += n
+	}
+	return files, len(rows), nil
 }
 
 func countRows(ctx context.Context, exec Executor, table, where string, dim int) (int, error) {
@@ -269,10 +393,9 @@ func countRows(ctx context.Context, exec Executor, table, where string, dim int)
 }
 
 // Reembed brings every vector table to opts.Dimension. Per table it removes
-// the HNSW index, relaxes the embedding field to option<array<float, N>>,
-// re-embeds (or, for the code tables, clears) every row whose vector is at
-// another width, in id order and in batches, then restores the field type
-// and defines the HNSW index at N. Every row is processed, superseded
+// the HNSW index, lets the embedding field take any width, re-embeds (or, for
+// the code tables, clears) every row whose vector is at another width, in id
+// order and in batches, then makes the field take N only and defines the HNSW index at N. Every row is processed, superseded
 // history included, because the index covers them all.
 //
 // It is resumable: a table already at N is skipped, and inside a table only
@@ -303,26 +426,36 @@ func Reembed(ctx context.Context, exec Executor, opts ReembedOptions) (*ReembedR
 	}
 	report := &ReembedReport{Reembedded: map[string]int{}, Cleared: map[string]int{}, Pieced: map[string]int{},
 		SkippedEmpty: map[string]int{}}
-	level := CompatibilityLevel(ctx, exec)
-	codeWork := false
+	clearsCode, codeTouched := plan.clearsCode(), false
+	if report.CodeFilesReset, err = markCodeFiles(ctx, exec, plan.lostCodeFiles); err != nil {
+		return report, err
+	}
 	for _, tp := range plan.Tables {
 		if tp.Done {
 			continue
 		}
 		vi := vectorIndexFor(tp.Table)
 		src := reembedSources[tp.Table]
-		required := RequiredVectorFields[tp.Table]
 		slog.Info("reembed: table started", "table", tp.Table, "mode", src.mode, "pending", tp.Pending)
+
+		// Before the first vector goes, which relaxing the field can do: a run
+		// that stops later would leave files without vectors that the indexer
+		// skips.
+		if src.mode == ReembedModeClear && !codeTouched {
+			if clearsCode {
+				if report.CodeFilesReset, err = markAllCodeFiles(ctx, exec); err != nil {
+					return report, err
+				}
+			}
+			codeTouched = true
+		}
 
 		if _, err := exec.Query(ctx, fmt.Sprintf("REMOVE INDEX IF EXISTS %s ON TABLE %s;", vi.Index, vi.Table), nil); err != nil {
 			return report, fmt.Errorf("reembed %s: remove index: %w", tp.Table, err)
 		}
-		// At compatibility level 4 the relaxed type is applied to the rows
-		// too: a vector at another width becomes NONE, which is still
-		// pending. A row already at N is kept, so a resumed run keeps its
-		// progress.
-		relax := reembedFieldStatement(ctx, exec, level, vi.Table, vi.Field, dim, true, "relax")
-		if _, err := exec.Query(ctx, relax, nil); err != nil {
+		// The rows keep their vectors, and one at another width is pending. A
+		// resumed run finds the ones at N.
+		if _, err := exec.Query(ctx, relaxedVectorField(vi.Field, vi.Table), nil); err != nil {
 			return report, fmt.Errorf("reembed %s: relax field: %w", tp.Table, err)
 		}
 
@@ -335,7 +468,6 @@ func Reembed(ctx context.Context, exec Executor, opts ReembedOptions) (*ReembedR
 			}
 			report.Cleared[tp.Table] = tp.Pending
 		case ReembedModeClear:
-			codeWork = true
 			if _, err := exec.Query(ctx, fmt.Sprintf("UPDATE %s SET %s = NONE WHERE %s RETURN NONE;",
 				tp.Table, vi.Field, pendingWhere(src.mode)), map[string]interface{}{"dim": dim}); err != nil {
 				return report, fmt.Errorf("reembed %s: clear: %w", tp.Table, err)
@@ -360,11 +492,8 @@ func Reembed(ctx context.Context, exec Executor, opts ReembedOptions) (*ReembedR
 			}
 		}
 
-		if required {
-			restore := reembedFieldStatement(ctx, exec, level, vi.Table, vi.Field, dim, false, "require")
-			if _, err := exec.Query(ctx, restore, nil); err != nil {
-				return report, fmt.Errorf("reembed %s: restore field: %w", tp.Table, err)
-			}
+		if _, err := exec.Query(ctx, vectorField(vi.Field, vi.Table, dim, !RequiredVectorFields[tp.Table]), nil); err != nil {
+			return report, fmt.Errorf("reembed %s: restore field: %w", tp.Table, err)
 		}
 		if _, err := exec.Query(ctx, hnswIndex(vi.Index, vi.Table, vi.Field, dim, false), nil); err != nil {
 			return report, fmt.Errorf("reembed %s: define index: %w", tp.Table, err)
@@ -374,18 +503,21 @@ func Reembed(ctx context.Context, exec Executor, opts ReembedOptions) (*ReembedR
 			"reembedded", report.Reembedded[tp.Table], "cleared", report.Cleared[tp.Table],
 			"skipped_empty", report.SkippedEmpty[tp.Table])
 	}
-	if codeWork {
-		n, err := countRows(ctx, exec, "code_files", "file_hash != ''", dim)
+	if codeTouched {
+		// A server that was not stopped can have indexed files meanwhile, whose
+		// vectors then went with the others.
+		lost, err := lostCodeFiles(ctx, exec)
 		if err != nil {
 			return report, err
 		}
-		if n > 0 {
-			if _, err := exec.Query(ctx, "UPDATE code_files SET file_hash = '' WHERE file_hash != '' RETURN NONE;", nil); err != nil {
-				return report, fmt.Errorf("reembed: mark code files for re-indexing: %w", err)
-			}
+		n, err := markCodeFiles(ctx, exec, lost)
+		report.CodeFilesReset += n
+		if err != nil {
+			return report, err
 		}
-		report.CodeFilesReset = n
-		slog.Info("reembed: code files marked for re-indexing", "files", n)
+	}
+	if report.CodeFilesWaiting, report.CodeProjectsWaiting, err = waitingCodeFiles(ctx, exec); err != nil {
+		return report, err
 	}
 	if pieceSize > 0 {
 		for _, table := range PieceTables {
@@ -722,34 +854,4 @@ func reembedRows(ctx context.Context, exec Executor, embed ReembedFunc, table st
 		}
 		after = last
 	}
-}
-
-// reembedFieldStatement renders the embedding field type at dim. At
-// compatibility level 4 a SCHEMAFULL table with rows refuses a type change
-// without MIGRATE EXISTING ROWS. Relaxing to option<...> falls back to NONE
-// (a vector at the old width is dropped and stays pending). Requiring the
-// type again needs a constant of the sized type as the fallback, N zeros;
-// it is never used, because every row is at N by then. The migration name
-// carries the width and the phase, so a resumed run reuses its own name with
-// the same transform, as the engine requires, and a later reembed to
-// another width gets a new one.
-func reembedFieldStatement(ctx context.Context, exec Executor, level int, table, field string, dim int, optional bool, phase string) string {
-	stmt := vectorField(field, table, dim, optional)
-	if level < MigrateRowsLevel {
-		return stmt
-	}
-	rows, err := exec.Query(ctx, fmt.Sprintf("SELECT id FROM %s LIMIT 1;", table), nil)
-	if err != nil || len(rows) == 0 {
-		return stmt
-	}
-	fallback := "NONE"
-	if !optional {
-		zeros := make([]string, dim)
-		for i := range zeros {
-			zeros[i] = "0.0f"
-		}
-		fallback = "[" + strings.Join(zeros, ",") + "]"
-	}
-	name := fmt.Sprintf("reembed_%s_%s_%d_%s", migrationIdent(table), migrationIdent(field), dim, phase)
-	return strings.TrimSuffix(stmt, ";") + fmt.Sprintf(" MIGRATE EXISTING ROWS AS %s USING $value FALLBACK %s;", name, fallback)
 }

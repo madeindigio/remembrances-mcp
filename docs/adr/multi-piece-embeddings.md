@@ -45,7 +45,7 @@ v18), `vector_pieces`:
 | tenancy | `org_id`, `scope`, `created_by`, `visibility`, `source`, `valid_from`, `valid_to`, `created_at`, `updated_at`, `version` |
 | `memory` | `record<vector_memories>` (indexed) |
 | `piece_index`, `piece_count` | int |
-| `embedding` | `array<float, N>`, HNSW `idx_vpiece_embedding` at the configured width |
+| `embedding` | N numbers, HNSW `idx_vpiece_embedding` at the configured width |
 
 - Writes: the memory row and its pieces are created in one transaction with the caller's tenancy
   (`contentFields()`). Update and delete invalidate the row and its pieces in one transaction
@@ -65,7 +65,7 @@ v18), `vector_pieces`:
 ### events: piece vectors on the row
 
 Event search is already a full scan (it combines BM25, cosine and time filters), so the piece
-vectors live on the row in `events.piece_embeddings` (`option<array<array<float>>>`, v18) and
+vectors live on the row in `events.piece_embeddings` (arrays of numbers or NONE, v18) and
 the scan scores
 
     math::max(array::concat([cosine(embedding, $q)],
@@ -75,6 +75,20 @@ in the relevance expression and in the hybrid candidate filter. An event without
 its whole-text cosine as before. The shape is probed on embedded and remote 4.0.1
 (`cmd/surrealql-probe`, risky observations). No extra table, and team adoption and sync copy the
 pieces with the row.
+
+### The type of the vector columns
+
+Since v20 every vector column has the type `any` and an `ASSERT` with what it takes
+(`migrations/vector_fields.go`). With a type like `array<float, N>` the engine defines a field for
+the elements too, and every `UPDATE` of a row goes through all of them, whatever it changes.
+Deleting an event took 1.5 s with 25 pieces and 7 to 13 s with 50; now it takes 0.1 s with 50 and
+0.4 s with 200. The columns refuse the same values as before. The one difference is that an
+integer or a decimal stays what it is, where it was made a float. Searches read both, and the last
+digits of an exact score can change. `INFO FOR TABLE` shows the width in the `ASSERT` and has no
+`embedding.*` any more.
+
+`reembed` of a release from before v20 defines the typed columns again, also in a newer store.
+Every start looks for them and defines them as above. That changes no row and no index.
 
 ### Migration and existing data
 

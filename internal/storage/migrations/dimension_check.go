@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
+	"strings"
 )
 
 // VectorColumn is what the store says about one embedding column: the width
@@ -15,24 +16,28 @@ type VectorColumn struct {
 	Index string
 	// IndexDim is the HNSW DIMENSION of the index, 0 when the index is absent.
 	IndexDim int
-	// FieldDim is N in the field's array<float, N>, 0 when the field is not
-	// defined or carries no fixed width.
+	// FieldDefined is true when the store has the field, with any type.
+	FieldDefined bool
+	// FieldDim is the width the field takes, 0 when it is not defined or takes
+	// any, as while a reembed runs.
 	FieldDim int
-	// FieldOptional is true when the field type is option<array<float, N>>.
+	// FieldOptional is true when the field also takes NONE.
 	FieldOptional bool
+	// Typed is true when the field has the type array<float, N> from before
+	// v20 (vector_fields.go).
+	Typed bool
 }
 
 // Defined reports whether the store defines the column at all. A table the
 // schema has not reached yet (a fresh store, or one below the version that
 // adds it) defines neither the field nor the index.
 func (c VectorColumn) Defined() bool {
-	return c.IndexDim > 0 || c.FieldDim > 0
+	return c.IndexDim > 0 || c.FieldDim > 0 || c.FieldDefined
 }
 
 // RequiredVectorFields lists the tables whose embedding field is required
-// (array<float, N>, not option<...>) in the canonical schema. The code tables
-// carry an optional embedding because the indexer writes symbols before their
-// vectors.
+// in the canonical schema. The code tables carry an optional embedding because
+// the indexer writes symbols before their vectors.
 var RequiredVectorFields = map[string]bool{
 	"vector_memories": true,
 	"knowledge_base":  true,
@@ -44,9 +49,12 @@ var (
 	hnswDimensionRe = regexp.MustCompile(`(?i)\bHNSW\s+DIMENSION\s+(\d+)\b`)
 	// The field type, up to the next clause. 4.x renders option<T> as
 	// "none | T".
-	fieldTypeRe    = regexp.MustCompile(`(?i)\bTYPE\s+(.+?)(?:\s+(?:FLEXIBLE|DEFAULT|READONLY|ASSERT|VALUE|PERMISSIONS|COMMENT|REFERENCE)\b|\s*;?\s*$)`)
-	vectorTypeRe   = regexp.MustCompile(`(?i)\barray\s*<\s*float\s*,\s*(\d+)\s*>`)
-	optionalTypeRe = regexp.MustCompile(`(?i)\boption\s*<|\bnone\b`)
+	fieldTypeRe  = regexp.MustCompile(`(?i)\bTYPE\s+(.+?)(?:\s+(?:FLEXIBLE|DEFAULT|READONLY|ASSERT|VALUE|PERMISSIONS|COMMENT|REFERENCE)\b|\s*;?\s*$)`)
+	vectorTypeRe = regexp.MustCompile(`(?i)\barray\s*<\s*float\s*,\s*(\d+)\s*>`)
+	// What vectorField renders.
+	vectorAssertRe   = regexp.MustCompile(`(?i)\bASSERT\b.*\barray::len\(\$value\)\s*=\s*(\d+)`)
+	optionalAssertRe = regexp.MustCompile(`(?i)\bASSERT\s+\(*\$value\s*=\s*NONE\s+OR\b`)
+	optionalTypeRe   = regexp.MustCompile(`(?i)\boption\s*<|\bnone\b`)
 )
 
 // ParseHNSWDimension returns the DIMENSION of an HNSW index definition as
@@ -72,14 +80,20 @@ func ParseHNSWDimension(def string) (int, bool) {
 //
 //	DEFINE FIELD embedding ON vector_memories TYPE array<float, 768> PERMISSIONS FULL
 //	DEFINE FIELD embedding ON code_symbols TYPE none | array<float, 768> PERMISSIONS FULL
+//	DEFINE FIELD embedding ON vector_memories TYPE any DEFAULT ALWAYS [] ASSERT type::is_array($value) AND array::len($value) = 768 AND ... PERMISSIONS FULL
 //
-// and false when the field has no fixed-width float array type.
+// The typed ones are from before v20. It returns false when the field has no
+// fixed width.
 func ParseVectorFieldType(def string) (dim int, optional bool, ok bool) {
 	tm := fieldTypeRe.FindStringSubmatch(def)
 	if tm == nil {
 		return 0, false, false
 	}
+	optionalRe, in := optionalTypeRe, tm[1]
 	m := vectorTypeRe.FindStringSubmatch(tm[1])
+	if m == nil && strings.EqualFold(tm[1], "any") {
+		m, optionalRe, in = vectorAssertRe.FindStringSubmatch(def), optionalAssertRe, def
+	}
 	if m == nil {
 		return 0, false, false
 	}
@@ -87,7 +101,7 @@ func ParseVectorFieldType(def string) (dim int, optional bool, ok bool) {
 	if err != nil || n < 1 {
 		return 0, false, false
 	}
-	return n, optionalTypeRe.MatchString(tm[1]), true
+	return n, optionalRe.MatchString(in), true
 }
 
 // StoredVectorColumns reads, for every table in VectorIndexes, the width the
@@ -119,7 +133,9 @@ func StoredVectorColumns(ctx context.Context, exec Executor) ([]VectorColumn, er
 			}
 			if fields, ok := row["fields"].(map[string]interface{}); ok {
 				if def, ok := fields[vi.Field].(string); ok {
+					col.FieldDefined = true
 					col.FieldDim, col.FieldOptional, _ = ParseVectorFieldType(def)
+					col.Typed = vectorTypeRe.MatchString(def)
 				}
 			}
 		}

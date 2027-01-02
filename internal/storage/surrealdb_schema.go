@@ -37,13 +37,18 @@ func (s *SurrealDBStorage) InitializeSchema(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("failed to get current schema version: %w", err)
 	}
+	if currentVersion > TargetSchemaVersion {
+		slog.Warn(NewerSchemaWarning, "reason", DegradedNewerSchema, "version", currentVersion, "known", TargetSchemaVersion)
+		MarkDegraded(DegradedNewerSchema)
+	}
 
 	// Refuse a store built at another embedding width before anything is
 	// written to it: a migration would render the configured width into new
 	// field types next to indexes at the old one, and every write would be
 	// padded or truncated into the wrong space. Re-embedding is the
 	// operator-run `remembrances-mcp reembed`.
-	if err := s.checkEmbeddingDimension(ctx, currentVersion); err != nil {
+	vectorColumns, err := s.checkEmbeddingDimension(ctx, currentVersion)
+	if err != nil {
 		return err
 	}
 
@@ -65,6 +70,11 @@ func (s *SurrealDBStorage) InitializeSchema(ctx context.Context) error {
 				return fmt.Errorf("failed to record the engine version: %w", err)
 			}
 		}
+	}
+
+	// They only make writes slow, so the server starts all the same.
+	if failed := migrations.RedefineTypedVectorColumns(ctx, s, vectorColumns); len(failed) > 0 {
+		slog.Warn("typed vector columns stay, and updates are slow", "reason", "typed-vector-columns", "tables", failed)
 	}
 
 	// Once the store is at v13 or later the v13 data model is in force, and a
@@ -93,7 +103,13 @@ const (
 	// are hidden.
 	DegradedV13RepairCheckFailed = "v13-repair-check-failed"
 	DegradedFactIndexRepair      = "fact-index-repair"
+	// DegradedNewerSchema: a later release migrated the store. The server
+	// works with it, because going back a version can be on purpose.
+	DegradedNewerSchema = "newer-schema"
 )
+
+// NewerSchemaWarning is what a program says when it opens such a store.
+const NewerSchemaWarning = "the datastore has a newer schema than this release knows; use the release that migrated it, or a later one"
 
 var (
 	degradedMu    sync.Mutex
@@ -378,6 +394,8 @@ func (s *SurrealDBStorage) applyMigration(ctx context.Context, version int) erro
 		migration = migrations.NewV18MemoryPieces(s.db)
 	case 19:
 		migration = migrations.NewV19GrantPerms(s.db)
+	case 20:
+		migration = migrations.NewV20FeedLease(s.db)
 	default:
 		return fmt.Errorf("unknown migration version: %d", version)
 	}

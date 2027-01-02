@@ -1,6 +1,9 @@
 package storage
 
-import "testing"
+import (
+	"encoding/base64"
+	"testing"
+)
 
 // TestATombstoneNamesTheClientsOwnRecord pins the RM-9 feed's half of defect 11
 // of the Alchemai v1 defect list.
@@ -43,7 +46,7 @@ func TestATombstoneNamesTheClientsOwnRecord(t *testing.T) {
 			}
 			result := &[]QueryResult{{Status: "OK", Result: []map[string]interface{}{row}}}
 
-			changes, err := changesFromResult(result, "vector")
+			changes, _, err := changesFromResult(result, "vector")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -67,7 +70,7 @@ func TestATombstoneNamesTheClientsOwnRecord(t *testing.T) {
 		result := &[]QueryResult{{Status: "OK", Result: []map[string]interface{}{
 			{"id": "vector_memories:two", "valid_to": "2026-09-06T00:00:00Z"},
 		}}}
-		changes, err := changesFromResult(result, "vector")
+		changes, _, err := changesFromResult(result, "vector")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -80,7 +83,7 @@ func TestATombstoneNamesTheClientsOwnRecord(t *testing.T) {
 		result := &[]QueryResult{{Status: "OK", Result: []map[string]interface{}{
 			{"id": "vector_memories:three", "source": map[string]interface{}{"local_id": "L-2"}},
 		}}}
-		changes, err := changesFromResult(result, "vector")
+		changes, _, err := changesFromResult(result, "vector")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -94,4 +97,32 @@ func TestATombstoneNamesTheClientsOwnRecord(t *testing.T) {
 			t.Errorf("LocalID = %q", changes[0].LocalID)
 		}
 	})
+}
+
+func TestCursorFormats(t *testing.T) {
+	raw := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
+	last := cursor{Version: 7, Table: "entities", Key: "string:a|b"}
+	for token, want := range map[string]cursor{
+		"":                              {},
+		last.encode():                   last,
+		raw("1|7|1700000000|`abc-def`"): {Version: 7},
+		raw("1|7|1700000000|"):          {Version: 7},
+		raw("1|7|1700000000|\xff"):      {Version: 7},
+	} {
+		if got, err := decodeCursor(token); err != nil || got != want {
+			t.Errorf("%q: %+v %v, want %+v", token, got, err, want)
+		}
+	}
+	for _, token := range []string{"%", raw("3|7|entities|a"), raw("2|x|entities|a"), raw("2|7|entities"), raw("2|7|entities|a"), raw("2|7|entities|int:a"), raw("2|7|entities|uuid:a"), raw("1|x|0|a"), raw("2|7|entities|string:\xff"), raw("2|7|\xff|string:a")} {
+		if _, err := decodeCursor(token); err == nil {
+			t.Errorf("%q was accepted", token)
+		}
+	}
+	// A table that is not there repeats the version and skips nothing.
+	gone := cursor{Version: 7, Table: "gone", Key: "string:z"}
+	for i := range changeFeedTables {
+		if got := gone.after(i); got != "version >= $__since_version" {
+			t.Errorf("table %d: %s", i, got)
+		}
+	}
 }

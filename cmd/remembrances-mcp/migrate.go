@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
@@ -169,7 +171,9 @@ func runMigrate(ctx context.Context, args []string) int {
 		fmt.Fprintf(os.Stderr, "migration failed: %v\n", err)
 		return 1
 	}
-	fmt.Printf("Schema is at version %d.\n", storage.TargetSchemaVersion)
+	if version, err := st.SchemaVersion(ctx); err == nil {
+		fmt.Printf("Schema is at version %d.\n", version)
+	}
 	if code := degradedExit(os.Stderr); code != 0 {
 		return code
 	}
@@ -184,7 +188,9 @@ func runMigrate(ctx context.Context, args []string) int {
 // whether the store is right, so the command says no and exits 1. Only the
 // fixed codes are printed; the details are in the ERROR log above them.
 func degradedExit(w io.Writer) int {
-	codes := storage.DegradedReason()
+	// A newer schema is no failed repair, and the log has the warning.
+	codes := strings.Join(slices.DeleteFunc(strings.Split(storage.DegradedReason(), ", "),
+		func(c string) bool { return c == storage.DegradedNewerSchema }), ", ")
 	if codes == "" {
 		return 0
 	}

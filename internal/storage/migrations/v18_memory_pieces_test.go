@@ -25,7 +25,7 @@ func TestV18DefinesThePiecesTable(t *testing.T) {
 			"memory":      "record<vector_memories>",
 			"piece_index": "int",
 			"piece_count": "int",
-			"embedding":   fmt.Sprintf("array<float, %d>", dim),
+			"embedding":   fmt.Sprintf("any DEFAULT ALWAYS [] ASSERT type::is_array($value) AND array::len($value) = %d ", dim),
 		}
 		for f, typ := range fields {
 			needle := fmt.Sprintf("DEFINE FIELD OVERWRITE %s ON vector_pieces TYPE %s", f, typ)
@@ -46,7 +46,7 @@ func TestV18DefinesThePiecesTable(t *testing.T) {
 		}
 		// Additive only: the events field is optional and nothing is
 		// removed or rewritten.
-		if !strings.Contains(joined, "DEFINE FIELD OVERWRITE piece_embeddings ON events TYPE option<array<array<float>>>;") {
+		if !strings.Contains(joined, "DEFINE FIELD OVERWRITE piece_embeddings ON events TYPE any ASSERT $value = NONE OR ") {
 			t.Error("v18 does not add the optional events.piece_embeddings")
 		}
 		for _, bad := range []string{"REMOVE ", "UPDATE ", "DELETE ", "CREATE "} {

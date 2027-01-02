@@ -84,6 +84,8 @@ func TestToFloat64AcceptsEveryNumericKind(t *testing.T) {
 		{uint8(3), 3},
 		{int(3), 3},
 		{json.Number("0.25"), 0.25},
+		{models.DecimalString("-0.25"), -0.25},
+		{"79228162514264337593543950335", 79228162514264337593543950335},
 	}
 	for _, c := range cases {
 		got, err := ToFloat64(c.in)
@@ -94,9 +96,11 @@ func TestToFloat64AcceptsEveryNumericKind(t *testing.T) {
 			t.Errorf("ToFloat64(%T %v) = %v, want %v", c.in, c.in, got, c.want)
 		}
 	}
-	for _, bad := range []interface{}{nil, "0.5", true, json.Number("x"), struct{}{}} {
+	for _, bad := range []interface{}{nil, "x", "", "NaN", "inf", "0x1p-2", "1_000", " 1", "1e999", "secret", models.DecimalString("x"), true, json.Number("x"), json.Number("NaN"), json.Number("0x1p-2"), json.Number("1_0"), struct{}{}} {
 		if got, err := ToFloat64(bad); err == nil {
 			t.Errorf("ToFloat64(%T %v) = %v, want an error", bad, bad, got)
+		} else if strings.Contains(err.Error(), "secret") || strings.Contains(err.Error(), `"`) {
+			t.Errorf("the error quotes the value: %v", err)
 		}
 	}
 }
@@ -199,7 +203,7 @@ func TestChangesFromResultDecodesEveryKindAndRefusesTheRest(t *testing.T) {
 		{"id": "vector_memories:two", "scope": nil, "version": float64(6)},
 		{"id": "vector_memories:three", "version": json.Number("7")},
 	}}}
-	changes, err := changesFromResult(result, "vector")
+	changes, _, err := changesFromResult(result, "vector")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +225,7 @@ func TestChangesFromResultDecodesEveryKindAndRefusesTheRest(t *testing.T) {
 		"scope id": {"id": "vector_memories:x", "scope": 1.5, "version": int64(1)},
 	} {
 		bad := &[]QueryResult{{Status: "OK", Result: []map[string]interface{}{row}}}
-		if got, err := changesFromResult(bad, "vector"); err == nil {
+		if got, _, err := changesFromResult(bad, "vector"); err == nil {
 			t.Errorf("an undecodable %s was accepted: %+v", name, got)
 		}
 	}
@@ -247,7 +251,7 @@ func TestEmbeddingFromRowReadsEveryNumericKind(t *testing.T) {
 }
 
 func TestGetFloat64(t *testing.T) {
-	row := map[string]interface{}{"a": int64(1), "b": float64(0.5), "c": nil, "d": "0.5"}
+	row := map[string]interface{}{"a": int64(1), "b": float64(0.5), "c": nil, "d": "x"}
 	if v, err := getFloat64(row, "a"); err != nil || v != 1 {
 		t.Errorf("int64 = %v, %v", v, err)
 	}

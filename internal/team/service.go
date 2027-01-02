@@ -940,7 +940,17 @@ func (s *Service) AdoptLegacy(ctx context.Context, allUsers bool) (map[string]in
 		});
 	};
 };`, table, "$row.id")
-		if _, err := s.db.Query(ctx, q, params); err != nil {
+		err := storage.WithFeedLease(ctx, func(ctx context.Context, stmt string, params map[string]interface{}) error {
+			_, err := s.db.Query(ctx, stmt, params)
+			return err
+		}, t.Org, []string{t.Scope}, func(lease storage.FeedLease) error {
+			for name, value := range lease.Params {
+				params[name] = value
+			}
+			_, err := s.db.Query(ctx, "{ "+lease.Guard+"; "+q+" RETURN []; };", params)
+			return err
+		})
+		if err != nil {
 			return nil, fmt.Errorf("team: adopting legacy rows of %s: %w", table, err)
 		}
 	}
