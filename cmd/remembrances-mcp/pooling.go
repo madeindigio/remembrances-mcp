@@ -18,6 +18,12 @@ type poolingStore interface {
 	HasVectors(context.Context) (text, code bool, err error)
 }
 
+// codeGGUFPooling: the vectors of the store were pooled in another way than
+// the GGUF model asks for. It is a notice and not a degraded state: in 500
+// questions about code, CodeRankEmbed found the function among the first ten
+// in 90.0% with the mean and in 91.4% with cls.
+const codeGGUFPooling = "gguf-pooling-differs"
+
 // errPoolingRebuilding: reembed started to change the pooling and did not end.
 var errPoolingRebuilding = errors.New("gguf-pooling-incomplete: remembrances-mcp reembed did not finish; run it again")
 

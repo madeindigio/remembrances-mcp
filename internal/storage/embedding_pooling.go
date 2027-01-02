@@ -6,11 +6,6 @@ import (
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
 )
 
-// DegradedGGUFPooling: the vectors of the store were pooled in another way
-// than the GGUF model asks for. The server keeps theirs, so searches work as
-// before, until the operator runs reembed.
-const DegradedGGUFPooling = "gguf-pooling-differs"
-
 // Pooling and PoolingState are the record of how the vectors were pooled.
 type (
 	Pooling      = migrations.Pooling

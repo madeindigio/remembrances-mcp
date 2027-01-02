@@ -452,10 +452,9 @@ func Main() {
 		use := plan.serve()
 		cfg.GGUFPooling, cfg.CodeGGUFPooling = use.Text, use.Code
 		if plan.differs() {
-			slog.Warn("searches keep working as before; run remembrances-mcp reembed to improve them",
-				"reason", storage.DegradedGGUFPooling, "detail", plan.notice())
-			storage.MarkDegraded(storage.DegradedGGUFPooling)
-			fmt.Fprintf(os.Stderr, "%s: %s; run remembrances-mcp reembed\n", storage.DegradedGGUFPooling, plan.notice())
+			slog.Warn("searches keep working as before; remembrances-mcp reembed would change them",
+				"reason", codeGGUFPooling, "detail", plan.notice())
+			fmt.Fprintf(os.Stderr, "%s: %s; searches keep working, and remembrances-mcp reembed would change them\n", codeGGUFPooling, plan.notice())
 		}
 		if rec := plan.recorded(use); use != (storage.Pooling{}) && (!plan.state.Recorded || rec.Pooling != plan.state.Pooling) {
 			recordPooling = func() error { return ps.WritePooling(ctx, rec) }

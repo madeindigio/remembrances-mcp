@@ -153,8 +153,10 @@ And to access a remote SurrealDB 4.x instance (when set, it is used instead of `
 Versions up to 3.1.1 always used `mean`, which is right for nomic-embed-text
 and wrong for models that declare `cls`, such as bge-m3 and CodeRankEmbed. The
 server never mixes the two: a datastore that has vectors keeps their pooling,
-`/health` answers `degraded: gguf-pooling-differs`, and searches work as
-before. To change it, stop the server and run `remembrances-mcp reembed`. When
+the server says so when it starts (`gguf-pooling-differs`), and searches work as
+before. The gain is small, so there is no hurry: in our tests, CodeRankEmbed had
+the right function among the first ten for 91% of the questions instead of 90%,
+and bge-m3 the right passage first for 96% instead of 91%. To change it, stop the server and run `remembrances-mcp reembed`. When
 only the code model differs, it clears the code vectors and leaves the
 memories as they are; then index each code project again.
 

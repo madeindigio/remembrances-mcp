@@ -26,7 +26,7 @@ Re-embeds the datastore at the width the configured embedding model
 produces, for a store built with another model. The server refuses such a
 store at startup (embedding-dimension-mismatch); this is the way out.
 It also builds the vectors again when a GGUF model asks for another pooling
-than they have (gguf-pooling-differs in /health); the server keeps the old
+than they have (gguf-pooling-differs at startup); the server keeps the old
 one until then.
 
 It reads the same configuration as the server (--config, the standard
