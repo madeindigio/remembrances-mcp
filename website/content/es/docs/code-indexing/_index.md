@@ -134,37 +134,9 @@ code_reindex_file({
 
 ## Manipulación de Código
 
-Más allá de la búsqueda y navegación, Remembrances proporciona herramientas para modificar código:
+Cuatro herramientas editan ficheros de código por símbolo: `code_replace_symbol`, `code_insert_before_symbol`, `code_insert_after_symbol` y `code_delete_symbol`.
 
-**Obtener Cuerpo del Símbolo** – Recuperar la implementación completa:
-
-```
-code_get_symbol_body({
-  "project_id": "mi-proyecto",
-  "symbol_name": "validateToken"
-})
-```
-
-**Reemplazar Cuerpo del Símbolo** – Actualizar una implementación:
-
-```
-code_replace_symbol_body({
-  "project_id": "mi-proyecto",
-  "symbol_name": "validateToken",
-  "new_body": "func validateToken(token string) bool {\n  // Nueva implementación\n}"
-})
-```
-
-**Insertar Símbolo** – Añadir nuevo código en una ubicación específica:
-
-```
-code_insert_symbol({
-  "project_id": "mi-proyecto",
-  "file_path": "src/services/auth.go",
-  "position": "after:validateToken",
-  "code": "func refreshToken(token string) (string, error) {\n  // Implementación\n}"
-})
-```
+**Desactivadas por defecto desde la v3.1.2: estas herramientas pueden dañar ficheros de código.** Editan en las posiciones guardadas en el índice y no comprueban que el fichero siga siendo el que se indexó. Edita los ficheros con otra herramienta. `unsafe-code-edit-tools: true` en el fichero de configuración las activa; revisa cada cambio con `git diff`.
 
 ## Mejores Prácticas
 

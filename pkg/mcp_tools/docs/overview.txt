@@ -25,7 +25,7 @@ TOOL CATEGORIES
    - search_events: Query events with hybrid search and time filters
 
 4. CODE TOOLS (topic: "code")
-   Code indexing, search, and manipulation operations.
+   Code indexing and search operations.
    
    Indexing:
    - code_index_project, code_index_status, code_list_projects
@@ -35,7 +35,7 @@ TOOL CATEGORIES
    - code_get_symbols_overview, code_find_symbol, code_search_symbols_semantic
    - code_search_pattern, code_find_references, code_hybrid_search
    
-   Manipulation:
+   Editing (OFF by default, these can damage files; edit with another tool):
    - code_replace_symbol, code_insert_after_symbol, code_insert_before_symbol, code_delete_symbol
 
 USAGE

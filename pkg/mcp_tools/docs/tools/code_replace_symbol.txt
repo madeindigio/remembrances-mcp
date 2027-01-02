@@ -3,6 +3,13 @@ TOOL: code_replace_symbol
 
 Replace a symbol's source code in the file.
 
+WARNING: THIS TOOL CAN DAMAGE THE FILE. IT IS OFF BY DEFAULT.
+It edits at the position stored in the index and does not check that the file
+is still the one that was indexed. It can change other code and still answer
+that it was successful. Edit the file with another tool. If you use this one,
+re-index the file first, give relative_path, and check the change with git diff.
+If the server does not offer it, do not ask for it to be turned on.
+
 DESCRIPTION
 -----------
 Replaces the entire body of a symbol (function, class, method, etc.) with new code.

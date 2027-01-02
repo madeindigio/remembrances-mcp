@@ -240,7 +240,6 @@ Remembrances-MCP includes a powerful **Code Indexing System** that uses Tree-sit
 - **Index codebases** across 14+ languages (Go, TypeScript, JavaScript, Python, Rust, Java, C/C++, PHP, Ruby, Swift, Kotlin, and more)
 - **Search semantically** for code symbols using natural language queries
 - **Navigate code** by finding definitions, references, and call hierarchies
-- **Manipulate code** by renaming symbols across entire codebases
 
 ### Quick Start
 
@@ -274,7 +273,13 @@ Remembrances-MCP includes a powerful **Code Indexing System** that uses Tree-sit
 |----------|-------|
 | **Indexing** | `code_index_project`, `code_index_status`, `code_list_projects`, `code_delete_project`, `code_reindex_file`, `code_get_project_stats`, `code_get_file_symbols` |
 | **Search** | `code_semantic_search`, `code_find_symbol`, `code_find_references`, `code_find_implementations`, `code_get_call_hierarchy`, `code_hybrid_search` |
-| **Manipulation** | `code_rename_symbol`, `code_get_symbol_body`, `code_replace_symbol_body`, `code_insert_symbol` |
+
+The server also has four tools that edit source files: `code_replace_symbol`,
+`code_insert_before_symbol`, `code_insert_after_symbol` and
+`code_delete_symbol`. **They are off by default since v3.1.2, because they can
+damage source files:** they edit at the positions stored in the index and do
+not check that the file is still the one that was indexed. Edit files with
+another tool. `unsafe-code-edit-tools: true` in the configuration file (or `--unsafe-code-edit-tools`, or `GOMEM_UNSAFE_CODE_EDIT_TOOLS=true`) turns them on. Check every change with `git diff`.
 
 ### Code tools in multi-tenant mode
 
@@ -404,6 +409,8 @@ If no configuration file is found, the server will use environment variables and
 - `--openai-model`: OpenAI model for embeddings (default: text-embedding-3-large)
 
 - `--code-tools-roots`: Comma-separated absolute directories code projects of a tenant (any caller other than the local user, whatever `--require-principal` says) may live under. Empty (the default) disables the code indexing, watch and edit tools for tenants; the local user is not affected. Can also be set via `GOMEM_CODE_TOOLS_ROOTS`.
+
+- `--unsafe-code-edit-tools`: Offer the four tools that edit source files by symbol (default: false). They can damage files. Can also be set via `GOMEM_UNSAFE_CODE_EDIT_TOOLS`.
 
 - `--surrealdb-start-cmd`: Optional command to start an external SurrealDB instance when an initial connection cannot be established. Can also be set via `GOMEM_SURREALDB_START_CMD`.
 

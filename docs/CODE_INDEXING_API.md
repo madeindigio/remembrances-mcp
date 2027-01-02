@@ -658,6 +658,8 @@ Perform advanced hybrid search combining semantic similarity with structural fil
 
 ## Manipulation Tools
 
+> **Off by default.** These four tools are off by default since v3.1.2, because they can damage source files: they edit at the positions stored in the index and do not check that the file is still the one that was indexed. `unsafe-code-edit-tools: true` in the configuration file (or `--unsafe-code-edit-tools`, or `GOMEM_UNSAFE_CODE_EDIT_TOOLS=true`) turns them on. Check every change with `git diff`.
+
 ### code_replace_symbol
 
 Replace the body of a symbol with new code.

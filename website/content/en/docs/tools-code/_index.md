@@ -6,7 +6,7 @@ description: >
   Source code indexing and semantic search
 ---
 
-Code tools enable indexing entire projects for semantic search, intelligent navigation, and code manipulation using AST analysis with Tree-sitter.
+Code tools enable indexing entire projects for semantic search and intelligent navigation using AST analysis with Tree-sitter.
 
 ## Tool Categories
 
@@ -34,6 +34,8 @@ Find code using different methods:
 - `code_hybrid_search`: Combined semantic + pattern search
 
 ### Manipulation Tools
+
+**Off by default since v3.1.2: these tools can damage source files.** They edit at the positions stored in the index and do not check that the file is still the one that was indexed. Edit files with another tool. `unsafe-code-edit-tools: true` in the configuration file turns them on; check every change with `git diff`.
 
 Modify source code:
 
@@ -108,19 +110,6 @@ Search for "authentication" using hybrid search (semantic + text pattern)
 Find code related to cache that contains the word "redis"
 ```
 
-### For Code Manipulation
-
-```
-Replace the login method with this new implementation: [code]
-```
-
-```
-Insert this new function after the validateUser method
-```
-
-```
-Delete the obsolete oldAuthentication method
-```
 
 ## Typical Workflow
 

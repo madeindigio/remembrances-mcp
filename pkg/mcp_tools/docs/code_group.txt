@@ -4,7 +4,7 @@ CODE TOOLS GROUP
 CODE TOOLS DOCUMENTATION
 ------------------------
 
-Code tools provide indexing, semantic search, and manipulation of source code projects.
+Code tools provide indexing and semantic search of source code projects.
 
 INDEXING TOOLS
 --------------
@@ -29,9 +29,10 @@ Find code using various methods:
 - code_find_references: Find symbol usages
 - code_hybrid_search: Combined semantic + pattern search
 
-MANIPULATION TOOLS
-------------------
-Modify source code:
+EDITING TOOLS (OFF BY DEFAULT)
+------------------------------
+These can damage source files: they edit at the positions stored in the index.
+Edit files with another tool.
 
 - code_replace_symbol: Replace a symbol's entire body
 - code_insert_after_symbol: Add code after a symbol
@@ -43,7 +44,7 @@ TYPICAL WORKFLOW
 1. Index project: code_index_project
 2. Explore files: code_get_symbols_overview
 3. Find code: code_find_symbol or code_search_symbols_semantic
-4. Modify if needed: code_replace_symbol, code_insert_*, code_delete_symbol
+4. Modify if needed, with another tool
 5. Update index: code_reindex_file after changes
 
 SUPPORTED LANGUAGES
