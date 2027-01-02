@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sort"
 
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
 )
@@ -70,7 +71,12 @@ func (s *SurrealDBStorage) SaveFact(ctx context.Context, userID, key string, val
 	return nil
 }
 
+// ownFact tells whether a row is in the caller's write scope.
+const ownFact = "(scope = type::record($" + paramScope + "))"
+
 // GetFact retrieves the live value of a key in the caller's visible scopes.
+// The fact of the write scope wins over one that others share, however recent
+// that is; among the shared ones, the most recent. See SharedFactKeys.
 func (s *SurrealDBStorage) GetFact(ctx context.Context, userID, key string) (interface{}, error) {
 	t, err := s.scope(ctx, userID)
 	if err != nil {
@@ -81,8 +87,8 @@ func (s *SurrealDBStorage) GetFact(ctx context.Context, userID, key string) (int
 	// and an unescaped leading `value` is parsed as that modifier. version is
 	// projected as well as ordered by: 3.x rejects an ORDER BY over a column
 	// the selection does not carry.
-	query := fmt.Sprintf("SELECT `value`, version FROM kv_memories %s ORDER BY version DESC LIMIT 1",
-		t.whereByScopeInVersionOrder("key = $key"))
+	query := fmt.Sprintf("SELECT `value`, version, %s AS own FROM kv_memories %s ORDER BY own DESC, version DESC LIMIT 1",
+		ownFact, t.whereByScope("key = $key"))
 	result, err := s.query(ctx, query, t.params(map[string]interface{}{"key": key}))
 	if err != nil {
 		return nil, fmt.Errorf("failed to get fact: %w", err)
@@ -141,14 +147,15 @@ func (s *SurrealDBStorage) DeleteFact(ctx context.Context, userID, key string) e
 	return nil
 }
 
-// ListFacts retrieves every live fact visible to the caller.
+// ListFacts retrieves every live fact visible to the caller, one per key: the
+// one GetFact answers.
 func (s *SurrealDBStorage) ListFacts(ctx context.Context, userID string) (map[string]interface{}, error) {
 	t, err := s.scope(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
 
-	query := fmt.Sprintf("SELECT key, `value`, version FROM kv_memories %s ORDER BY version ASC", t.whereByScopeInVersionOrder())
+	query := fmt.Sprintf("SELECT key, `value`, version, %s AS own FROM kv_memories %s ORDER BY own ASC, version ASC", ownFact, t.whereByScope())
 	result, err := s.query(ctx, query, t.params(nil))
 	if err != nil {
 		return nil, fmt.Errorf("failed to list facts: %w", err)
@@ -176,4 +183,44 @@ func (s *SurrealDBStorage) ListFacts(ctx context.Context, userID string) (map[st
 	}
 
 	return facts, nil
+}
+
+// SharedFactKeys implements FactSharing.
+func (s *SurrealDBStorage) SharedFactKeys(ctx context.Context, userID, key string) ([]string, error) {
+	t, err := s.scope(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if len(t.p.ReadScopes()) < 2 {
+		return nil, nil
+	}
+	var conditions []string
+	if key != "" {
+		conditions = append(conditions, "key = $key")
+	}
+	result, err := s.query(ctx, fmt.Sprintf("SELECT key, %s AS own FROM kv_memories %s", ownFact, t.whereByScope(conditions...)),
+		t.params(map[string]interface{}{"key": key}))
+	if err != nil {
+		return nil, fmt.Errorf("failed to look for shared facts: %w", err)
+	}
+	if result == nil || len(*result) == 0 {
+		return nil, nil
+	}
+	own, shared := map[string]bool{}, map[string]bool{}
+	for _, row := range (*result)[0].Result {
+		k, _ := row["key"].(string)
+		if mine, _ := row["own"].(bool); mine {
+			own[k] = true
+		} else {
+			shared[k] = true
+		}
+	}
+	var out []string
+	for k := range own {
+		if shared[k] {
+			out = append(out, k)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
 }

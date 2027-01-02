@@ -7,6 +7,8 @@ import (
 	"log/slog"
 
 	"github.com/ThinkInAIXYZ/go-mcp/protocol"
+
+	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
 )
 
 // Fact tool definitions
@@ -93,6 +95,9 @@ func (tm *ToolManager) getFactHandler(ctx context.Context, request *protocol.Cal
 		"key":     input.Key,
 		"value":   value,
 	}
+	if len(tm.sharedFactKeys(ctx, input.UserID, input.Key)) > 0 {
+		response["also_shared"] = true
+	}
 
 	return protocol.NewCallToolResult([]protocol.Content{
 		&protocol.TextContent{Type: "text", Text: MarshalTOON(response)},
@@ -126,10 +131,29 @@ func (tm *ToolManager) listFactsHandler(ctx context.Context, request *protocol.C
 		"count":   len(facts),
 		"facts":   facts,
 	}
+	if keys := tm.sharedFactKeys(ctx, input.UserID, ""); len(keys) > 0 {
+		response["also_shared"] = keys
+	}
 
 	return protocol.NewCallToolResult([]protocol.Content{
 		&protocol.TextContent{Type: "text", Text: MarshalTOON(response)},
 	}, false), nil
+}
+
+// sharedFactKeys returns which of the caller's own facts hide a shared one with
+// the same key. It is only a notice: a storage without it, or a failure, gives
+// none.
+func (tm *ToolManager) sharedFactKeys(ctx context.Context, userID, key string) []string {
+	s, ok := tm.storage.(storage.FactSharing)
+	if !ok {
+		return nil
+	}
+	keys, err := s.SharedFactKeys(ctx, userID, key)
+	if err != nil {
+		slog.Warn("could not look for shared facts", "error", err)
+		return nil
+	}
+	return keys
 }
 
 func (tm *ToolManager) deleteFactHandler(ctx context.Context, request *protocol.CallToolRequest) (*protocol.CallToolResult, error) {

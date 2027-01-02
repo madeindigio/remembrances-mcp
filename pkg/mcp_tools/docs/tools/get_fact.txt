@@ -11,6 +11,9 @@ DESCRIPTION
 -----------
 Returns the stored value for the given user/key. If not found, returns nil.
 
+When you have a fact with this key and someone shares another one with you
+(a team, for example), you get yours. The answer then has also_shared: true.
+
 WHEN TO CALL
 ------------
 Use when you know the exact key you stored and need the precise value back 

@@ -63,6 +63,9 @@ type (
 	// ChangeLister it is standalone, and consumers assert for it.
 	CodeSymbolLookup = storage.CodeSymbolLookup
 
+	// FactSharing tells which of the caller's own facts hide a shared one.
+	FactSharing = storage.FactSharing
+
 	// RecentActivityLister lists recent entities and documents for
 	// last_to_remember. Standalone, asserted for.
 	RecentActivityLister = storage.RecentActivityLister

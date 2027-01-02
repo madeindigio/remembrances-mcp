@@ -838,3 +838,50 @@ func TestEntityLookupNeverCastsANameToARecordID(t *testing.T) {
 		t.Error("DeleteVector accepted a string that is no vector id")
 	}
 }
+
+// The caller's own fact wins over a shared one with the same key, whichever is
+// newer, and the caller can learn that the other exists.
+func TestOwnFactWinsOverASharedOne(t *testing.T) {
+	tn := newTenants(t)
+	alice, nosy := as(tn.alice), as(tn.nosy) // nosy reads alice's scope too
+	save := func(ctx context.Context, key, value string) {
+		if err := tn.st.SaveFact(ctx, "", key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(nosy, "colour", "own")
+	save(alice, "colour", "shared")
+	save(alice, "size", "shared")
+	save(alice, "shape", "shared")
+	save(nosy, "shape", "own")
+	save(nosy, "taste", "own")
+	save(as(tn.bob), "taste", "another organisation")
+
+	check := func(ctx context.Context, want map[string]string, shared ...string) {
+		t.Helper()
+		all, err := tn.st.ListFacts(ctx, "")
+		if err != nil || len(all) != len(want) {
+			t.Errorf("list = %v, want %v (%v)", all, want, err)
+		}
+		for k, v := range want {
+			if got, err := tn.st.GetFact(ctx, "", k); err != nil || got != v || all[k] != v {
+				t.Errorf("%s = %v, in the list %v, want %s (%v)", k, got, all[k], v, err)
+			}
+			one, err := tn.st.SharedFactKeys(ctx, "", k)
+			if err != nil || (len(one) == 1) != containsString(shared, k) {
+				t.Errorf("%s: also shared = %v (%v)", k, one, err)
+			}
+		}
+		if keys, err := tn.st.SharedFactKeys(ctx, "", ""); err != nil || strings.Join(keys, " ") != strings.Join(shared, " ") {
+			t.Errorf("also shared = %v, want %v (%v)", keys, shared, err)
+		}
+	}
+	check(nosy, map[string]string{"colour": "own", "size": "shared", "shape": "own", "taste": "own"}, "colour", "shape")
+	check(alice, map[string]string{"colour": "shared", "size": "shared", "shape": "shared"})
+
+	// Without the caller's own, the shared one is back.
+	if err := tn.st.DeleteFact(nosy, "", "colour"); err != nil {
+		t.Fatal(err)
+	}
+	check(nosy, map[string]string{"colour": "shared", "size": "shared", "shape": "own", "taste": "own"}, "shape")
+}

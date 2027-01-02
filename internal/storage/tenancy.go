@@ -396,19 +396,6 @@ func (t *tenancy) whereByScope(conditions ...string) string {
 	return readWhere(len(t.p.ReadScopes()), true, true, conditions...)
 }
 
-// whereByScopeInVersionOrder is whereByScope for a query with ORDER BY version.
-// For one scope the engine would take that order from (org_id, version) and
-// walk the whole organisation; repeating the branch, which selects the same
-// rows once, keeps it on the scope.
-func (t *tenancy) whereByScopeInVersionOrder(conditions ...string) string {
-	where := t.whereByScope(conditions...)
-	if len(t.p.ReadScopes()) != 1 {
-		return where
-	}
-	branch := strings.TrimSuffix(strings.TrimPrefix(where, "WHERE ("), ")")
-	return "WHERE (" + branch + " OR " + branch + ")"
-}
-
 // writable renders the condition that a row is in the caller's write scope.
 // Being able to read a scope does not allow replacing or deleting what others
 // keep in it.

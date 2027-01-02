@@ -7,6 +7,9 @@ DESCRIPTION
 -----------
 Returns all facts previously saved for the specified user as a map of keys to values.
 
+When you have a fact with the same key as one that is shared with you, the list
+has yours, and also_shared names those keys.
+
 WHEN TO CALL
 ------------
 Use when you need an overview of stored preferences or when initializing a user session.
