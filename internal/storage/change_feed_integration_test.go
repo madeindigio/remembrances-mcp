@@ -294,7 +294,7 @@ func TestFeedWithManyWriters(t *testing.T) {
 				if i%3 == 2 && i%2 == 0 {
 					err = st.DeleteFact(ctx, "", key)
 				} else {
-					err = st.SaveFact(ctx, "", key, fmt.Sprint("v", i))
+					err = st.SaveFact(ctx, "", key, fmt.Sprint(g, " ", i))
 				}
 				if err != nil {
 					t.Error(err)

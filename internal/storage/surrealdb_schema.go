@@ -378,6 +378,8 @@ func (s *SurrealDBStorage) applyMigration(ctx context.Context, version int) erro
 		migration = migrations.NewV18MemoryPieces(s.db)
 	case 19:
 		migration = migrations.NewV19GrantPerms(s.db)
+	case 20:
+		migration = migrations.NewV20FeedLease(s.db)
 	default:
 		return fmt.Errorf("unknown migration version: %d", version)
 	}

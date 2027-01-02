@@ -210,8 +210,7 @@ func (s *SurrealDBStorage) SaveKBDocument(ctx context.Context, w KBDocWrite) (*K
 	docWhere := t.where(kbInWriteScope, "file_path IN $paths")
 	chunkWhere := t.where(kbInWriteScope, "(source_file IN $paths OR file_path IN $paths)")
 	histWhere := t.whereAny(kbInWriteScope, "valid_to != NONE", "file_path IN $paths")
-	query := fmt.Sprintf(`BEGIN TRANSACTION;
-LET $prev = (SELECT created_by, doc_created_at, status, outdated_by, outdated_at, outdated_reason FROM kb_doc %[1]s ORDER BY doc_created_at ASC LIMIT 1)[0];
+	query := fmt.Sprintf(`LET $prev = (SELECT created_by, doc_created_at, status, outdated_by, outdated_at, outdated_reason FROM kb_doc %[1]s ORDER BY doc_created_at ASC LIMIT 1)[0];
 LET $hist = IF $prev = NONE { (SELECT created_by, doc_created_at, valid_to FROM kb_doc %[15]s ORDER BY valid_to DESC LIMIT 1)[0] } ELSE { NONE };
 LET $prev_chunk = (SELECT created_at FROM knowledge_base %[2]s ORDER BY created_at ASC LIMIT 1)[0];
 LET $status_changed = $prev != NONE AND $prev.status != $status;
@@ -271,7 +270,12 @@ COMMIT TRANSACTION;`,
 		t.contentFieldsCreatedBy(creator), t.userExpr(), reviewBy, outdatedBy, outdatedAt, outdatedReason,
 		t.contentFields(), migrations.ContentHashSurrealExpr("$c.content"), histWhere)
 
-	if _, err := s.query(ctx, query, t.params(own)); err != nil {
+	err = s.withFeedLease(ctx, t, []string{t.p.WriteScope}, func(lease FeedLease) error {
+		_, params := lease.addTo(companionWrite{}, t.params(own))
+		_, err := s.query(ctx, "BEGIN TRANSACTION;\n"+lease.Guard+";\n"+query, params)
+		return err
+	})
+	if err != nil {
 		return nil, kbErr("save", err)
 	}
 
@@ -394,17 +398,16 @@ func (s *SurrealDBStorage) UpdateKBDocumentMetadata(ctx context.Context, filePat
 	}
 	docSet = append(docSet, "updated_by = "+t.userExpr())
 
-	stmts := []string{
-		"BEGIN TRANSACTION;",
-		fmt.Sprintf("UPDATE kb_doc SET %s%s %s;", t.updateSet(), strings.Join(docSet, ", "),
-			t.where(kbInPickedScope, "file_path = $file_path")),
+	updateDoc := fmt.Sprintf("UPDATE kb_doc SET %s%s %s", t.updateSet(), strings.Join(docSet, ", "),
+		t.where(kbInPickedScope, "file_path = $file_path"))
+	if len(chunkSet) == 0 {
+		_, err = s.query(ctx, updateDoc, t.params(own))
+	} else {
+		_, err = s.writeWithLease(ctx, t, []string{scopeOf(row)}, nil, companionWrite{before: []string{updateDoc},
+			rows: fmt.Sprintf("UPDATE knowledge_base SET %s%s %s", t.updateSet(), strings.Join(chunkSet, ", "),
+				t.where(kbInPickedScope, "source_file = $file_path"))}, t.params(own))
 	}
-	if len(chunkSet) > 0 {
-		stmts = append(stmts, fmt.Sprintf("UPDATE knowledge_base SET %s%s %s;", t.updateSet(), strings.Join(chunkSet, ", "),
-			t.where(kbInPickedScope, "source_file = $file_path")))
-	}
-	stmts = append(stmts, "COMMIT TRANSACTION;")
-	if _, err := s.query(ctx, strings.Join(stmts, "\n"), t.params(own)); err != nil {
+	if err != nil {
 		return nil, kbErr("update metadata", err)
 	}
 	return s.GetKBDocument(ctx, cur.FilePath)
@@ -462,11 +465,12 @@ func (s *SurrealDBStorage) DeleteKBDocument(ctx context.Context, filePath string
 	}
 
 	params := t.params(map[string]interface{}{"paths": paths, "kb_scope_key": scopeKey})
-	query := fmt.Sprintf("BEGIN TRANSACTION;\nUPDATE kb_doc SET %[1]s %[2]s;\nUPDATE knowledge_base SET %[1]s %[3]s;\nCOMMIT TRANSACTION;",
-		t.invalidateSet(),
-		t.where(kbInPickedScope, "file_path IN $paths"),
-		t.where(kbInPickedScope, "(source_file IN $paths OR file_path IN $paths)"))
-	if _, err := s.query(ctx, query, params); err != nil {
+	_, err = s.writeWithLease(ctx, t, []string{scope}, nil, companionWrite{
+		before: []string{fmt.Sprintf("UPDATE kb_doc SET %s %s", t.invalidateSet(), t.where(kbInPickedScope, "file_path IN $paths"))},
+		rows: fmt.Sprintf("UPDATE knowledge_base SET %s %s", t.invalidateSet(),
+			t.where(kbInPickedScope, "(source_file IN $paths OR file_path IN $paths)")),
+	}, params)
+	if err != nil {
 		return false, kbErr("delete", err)
 	}
 	return true, nil

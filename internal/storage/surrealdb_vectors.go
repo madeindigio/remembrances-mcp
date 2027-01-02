@@ -62,11 +62,11 @@ func (s *SurrealDBStorage) IndexVectorPieces(ctx context.Context, userID, conten
 			strings.TrimSpace(create), vectorPiecesCreate(t))
 	}
 
-	if c := WriteCompanionFromContext(ctx); c != nil {
-		if _, err := s.commitWithCompanion(ctx, c, vectorCompanionWrite(t, nil, len(pieces) > 0), params); err != nil {
-			return fmt.Errorf("failed to index vector: %w", err)
-		}
-	} else if _, err := s.query(ctx, query, params); err != nil {
+	var lease []string
+	if len(pieces) > feedLeaseRows {
+		lease = []string{t.p.WriteScope}
+	}
+	if err := s.commit(ctx, t, lease, vectorCompanionWrite(t, nil, len(pieces) > 0), query, params); err != nil {
 		return fmt.Errorf("failed to index vector: %w", err)
 	}
 
@@ -363,11 +363,12 @@ func (s *SurrealDBStorage) UpdateVectorPieces(ctx context.Context, id, userID, c
 		params["pieces"] = pieceParams(pieces)
 		params["piece_count"] = len(pieces)
 	}
-	if c := WriteCompanionFromContext(ctx); c != nil {
-		if _, err := s.commitWithCompanion(ctx, c, vectorCompanionWrite(t, []string{vectorInvalidate(t)}, len(pieces) > 0), params); err != nil {
-			return fmt.Errorf("failed to update vector: %w", err)
-		}
-		return nil
+	lease, err := s.leaseForRows(ctx, t, feedLeaseRows, migrations.VectorPiecesTable, piecesOfVector, map[string]interface{}{"id_key": key})
+	if err != nil {
+		return err
+	}
+	if len(pieces) > feedLeaseRows {
+		lease = t.writableScopes()
 	}
 
 	stmts := []string{
@@ -382,7 +383,7 @@ func (s *SurrealDBStorage) UpdateVectorPieces(ctx context.Context, id, userID, c
 		stmts = append(stmts, strings.TrimSpace(vectorMemoryCreate(t))+";")
 	}
 	stmts = append(stmts, "COMMIT TRANSACTION;")
-	if _, err := s.query(ctx, strings.Join(stmts, "\n"), params); err != nil {
+	if err := s.commit(ctx, t, lease, vectorCompanionWrite(t, []string{vectorInvalidate(t)}, len(pieces) > 0), strings.Join(stmts, "\n"), params); err != nil {
 		return fmt.Errorf("failed to update vector: %w", err)
 	}
 
@@ -404,8 +405,11 @@ func vectorMemoryInvalidate(t *tenancy) string {
 // vectorPiecesInvalidate renders the invalidation of the pieces of $id_key.
 func vectorPiecesInvalidate(t *tenancy) string {
 	return fmt.Sprintf("UPDATE vector_pieces SET %s %s", t.invalidateSet(),
-		t.whereWritable("memory = type::record('vector_memories', $id_key)"))
+		t.whereWritable(piecesOfVector))
 }
+
+// piecesOfVector is the condition of the pieces of $id_key.
+const piecesOfVector = "memory = type::record('vector_memories', $id_key)"
 
 // DeleteVector invalidates a vector memory and its pieces in the caller's
 // scopes, in one transaction.
@@ -423,14 +427,13 @@ func (s *SurrealDBStorage) DeleteVector(ctx context.Context, id, userID string) 
 		return err
 	}
 	params := t.params(map[string]interface{}{"id_key": key})
-	if c := WriteCompanionFromContext(ctx); c != nil {
-		_, err = s.commitWithCompanion(ctx, c, companionWrite{
-			rows: vectorMemoryInvalidate(t), after: []string{vectorPiecesInvalidate(t)},
-		}, params)
-	} else {
-		_, err = s.query(ctx, "BEGIN TRANSACTION;\n"+vectorInvalidate(t)+";\nCOMMIT TRANSACTION;", params)
-	}
+	lease, err := s.leaseForRows(ctx, t, feedLeaseRows, migrations.VectorPiecesTable, piecesOfVector, map[string]interface{}{"id_key": key})
 	if err != nil {
+		return err
+	}
+	if err := s.commit(ctx, t, lease, companionWrite{
+		rows: vectorMemoryInvalidate(t), after: []string{vectorPiecesInvalidate(t)},
+	}, "BEGIN TRANSACTION;\n"+vectorInvalidate(t)+";\nCOMMIT TRANSACTION;", params); err != nil {
 		return fmt.Errorf("failed to delete vector: %w", err)
 	}
 

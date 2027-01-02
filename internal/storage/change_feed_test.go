@@ -107,12 +107,13 @@ func TestCursorFormats(t *testing.T) {
 		last.encode():                   last,
 		raw("1|7|1700000000|`abc-def`"): {Version: 7},
 		raw("1|7|1700000000|"):          {Version: 7},
+		raw("1|7|1700000000|\xff"):      {Version: 7},
 	} {
 		if got, err := decodeCursor(token); err != nil || got != want {
 			t.Errorf("%q: %+v %v, want %+v", token, got, err, want)
 		}
 	}
-	for _, token := range []string{"%", raw("3|7|entities|a"), raw("2|x|entities|a"), raw("2|7|entities"), raw("2|7|entities|a"), raw("2|7|entities|int:a"), raw("2|7|entities|uuid:a"), raw("1|x|0|a")} {
+	for _, token := range []string{"%", raw("3|7|entities|a"), raw("2|x|entities|a"), raw("2|7|entities"), raw("2|7|entities|a"), raw("2|7|entities|int:a"), raw("2|7|entities|uuid:a"), raw("1|x|0|a"), raw("2|7|entities|string:\xff"), raw("2|7|\xff|string:a")} {
 		if _, err := decodeCursor(token); err == nil {
 			t.Errorf("%q was accepted", token)
 		}

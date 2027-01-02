@@ -93,8 +93,14 @@ func (s *SurrealDBStorage) SaveEventPieces(ctx context.Context, userID, subject,
 	}
 
 	var result *[]QueryResult
-	if c := WriteCompanionFromContext(ctx); c != nil {
-		rows, err := s.commitWithCompanion(ctx, c, companionWrite{rows: query}, params)
+	if c := WriteCompanionFromContext(ctx); c != nil || len(pieces) > feedLeaseRows {
+		commit := s.commitWithCompanion
+		if len(pieces) > feedLeaseRows {
+			commit = func(ctx context.Context, c *WriteCompanion, w companionWrite, params map[string]interface{}) ([]map[string]interface{}, error) {
+				return s.writeWithLease(ctx, t, []string{t.p.WriteScope}, c, w, params)
+			}
+		}
+		rows, err := commit(ctx, c, companionWrite{rows: query}, params)
 		if err != nil {
 			return "", time.Time{}, fmt.Errorf("failed to save event: %w", err)
 		}
@@ -398,9 +404,15 @@ func (s *SurrealDBStorage) DeleteEvent(ctx context.Context, eventID, userID stri
 	if err := s.requireWritable(ctx, t, "events", "id = type::record('events', $id_key)", map[string]interface{}{"id_key": key}); err != nil {
 		return err
 	}
+	own := map[string]interface{}{"id_key": key}
+	lease, err := s.leaseForRows(ctx, t, 0, "events", fmt.Sprintf("id = type::record('events', $id_key) AND array::len(%s ?? []) > %d",
+		migrations.EventPieceField, feedLeaseEventPieces), own)
+	if err != nil {
+		return err
+	}
 	query := fmt.Sprintf("UPDATE events SET %s %s", t.invalidateSet(),
 		t.whereWritable("id = type::record('events', $id_key)"))
-	if err := s.runWrite(ctx, query, t.params(map[string]interface{}{"id_key": key})); err != nil {
+	if err := s.commit(ctx, t, lease, companionWrite{rows: query}, query, t.params(own)); err != nil {
 		return fmt.Errorf("failed to delete event: %w", err)
 	}
 

@@ -194,6 +194,9 @@ func edgeTableName(relationshipType string) (string, error) {
 			return "", fmt.Errorf("invalid relationship type %q: expected letters, digits and underscore", relationshipType)
 		}
 	}
+	if strings.EqualFold(name, migrations.FeedLeaseTable) {
+		return "", fmt.Errorf("invalid relationship type %q: the store uses that name", relationshipType)
+	}
 	return name, nil
 }
 
@@ -406,8 +409,13 @@ func (s *SurrealDBStorage) DeleteEntity(ctx context.Context, entityID string) er
 	if err := s.requireWritable(ctx, t, "entities", condition, own); err != nil {
 		return err
 	}
+	// Any number of entities can have one name.
+	lease, err := s.leaseForRows(ctx, t, feedLeaseRows, "entities", condition, own)
+	if err != nil {
+		return err
+	}
 	query := fmt.Sprintf("UPDATE entities SET %s %s", t.invalidateSet(), t.whereWritable(condition))
-	if err := s.runWrite(ctx, query, t.params(own)); err != nil {
+	if err := s.commit(ctx, t, lease, companionWrite{rows: query}, query, t.params(own)); err != nil {
 		return fmt.Errorf("failed to delete entity: %w", err)
 	}
 

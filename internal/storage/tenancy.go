@@ -366,6 +366,15 @@ func (t *tenancy) writable() string {
 	return condition
 }
 
+// writableScopes are the scopes of writable.
+func (t *tenancy) writableScopes() []string {
+	scopes := []string{t.p.WriteScope}
+	if t.p.FromLegacyPath() && t.p.WriteScope != migrations.LegacyUnassignedScopeID {
+		scopes = append(scopes, migrations.LegacyUnassignedScopeID)
+	}
+	return scopes
+}
+
 // canWrite is writable for a scope id already read from a row.
 func (t *tenancy) canWrite(scope string) bool {
 	return scope == t.p.WriteScope || (t.p.FromLegacyPath() && scope == migrations.LegacyUnassignedScopeID)

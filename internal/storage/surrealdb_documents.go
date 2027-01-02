@@ -107,7 +107,8 @@ func (s *SurrealDBStorage) DeleteDocument(ctx context.Context, filePath string) 
 	}
 	query := fmt.Sprintf("UPDATE knowledge_base SET %s %s", t.invalidateSet(),
 		t.whereWritable("(source_file = $file_path OR file_path = $file_path)"))
-	if err := s.runWrite(ctx, query, t.params(map[string]interface{}{"file_path": filePath})); err != nil {
+	if _, err := s.writeWithLease(ctx, t, t.writableScopes(), WriteCompanionFromContext(ctx), companionWrite{rows: query},
+		t.params(map[string]interface{}{"file_path": filePath})); err != nil {
 		return fmt.Errorf("failed to delete document: %w", err)
 	}
 
@@ -241,7 +242,7 @@ func (s *SurrealDBStorage) SaveDocumentChunks(ctx context.Context, filePath stri
 	invalidate := fmt.Sprintf("UPDATE knowledge_base SET %s %s", t.invalidateSet(),
 		t.whereWritable("(source_file = $file_path OR file_path = $file_path)"))
 	if err := s.withTxnRetry(ctx, func(ctx context.Context) error {
-		_, err := s.query(ctx, invalidate, t.params(map[string]interface{}{"file_path": filePath}))
+		_, err := s.writeWithLease(ctx, t, t.writableScopes(), nil, companionWrite{rows: invalidate}, t.params(map[string]interface{}{"file_path": filePath}))
 		return err
 	}); err != nil {
 		return fmt.Errorf("failed to invalidate existing chunks: %w", err)
@@ -329,7 +330,7 @@ func (s *SurrealDBStorage) saveDocumentChunksWithCompanion(ctx context.Context, 
 
 	// The previous generation is invalidated first, so the live rows of the
 	// path are exactly the ones the loop creates.
-	_, err := s.commitWithCompanion(ctx, c, companionWrite{
+	_, err := s.writeWithLease(ctx, t, t.writableScopes(), c, companionWrite{
 		before: []string{fmt.Sprintf("UPDATE knowledge_base SET %s %s", t.invalidateSet(), live), create},
 		rows:   "SELECT id, version, created_at, chunk_index FROM knowledge_base " + live + " ORDER BY chunk_index ASC",
 	}, t.params(map[string]interface{}{

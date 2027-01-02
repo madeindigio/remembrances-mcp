@@ -84,8 +84,9 @@ var rawQueryAllowlist = map[string]int{
 	// team_token, team_invite) by record id, with no tenant data in them.
 	// Its one read of memory tables is --adopt-legacy, which filters on the
 	// legacy org explicitly and is reachable only from the team CLI and the
-	// peer-uid-checked admin socket, never from a tool or a route.
-	"internal/team/service.go|team.Querier.Query": 20,
+	// peer-uid-checked admin socket, never from a tool or a route. It also
+	// writes and deletes the lease of the change feed for the team's own scope.
+	"internal/team/service.go|team.Querier.Query": 21,
 
 	// Developer diagnostics: separate binaries that open an engine of their
 	// own and query it directly. They hold no principal, serve no request

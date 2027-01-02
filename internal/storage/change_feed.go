@@ -4,12 +4,16 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
+
+	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
 )
 
 // The RM-9 change feed.
@@ -29,7 +33,7 @@ import (
 //     row with valid_to set and a fresh version: a tombstone the consumer can
 //     mirror. The feed therefore reads with the scope predicate but without
 //     the live restriction. And no row is passed while it is not committed:
-//     see feedSettleTime.
+//     see feedSettleTime for short writes and feed_lease.go for long ones.
 //   - Resumability. The cursor is opaque and carries the version, the table and
 //     the key of the last row served, so it is stateless and survives a restart
 //     of either side.
@@ -52,7 +56,8 @@ type ChangeLister interface {
 	// non-empty one must be among them.
 	//
 	// When the last change is very recent it waits up to feedSettleTime, so
-	// that no write that is not committed yet is passed. The cursor advances
+	// that no write that is not committed yet is passed. While a long write
+	// runs in scope, what comes after it waits. The cursor advances
 	// whenever there are changes. A change is always the present state of its
 	// row, so to read a part again and apply it by id is harmless.
 	ListChanges(ctx context.Context, scope, since string, limit int) ([]Change, string, error)
@@ -99,8 +104,8 @@ var changeFeedTables = []struct {
 // defaultChangeFeedLimit is the page size used when the caller asks for none.
 const defaultChangeFeedLimit = 100
 
-// maxChangeFeedLimit bounds a page. The feed queries one table at a time and
-// merges, so the work per call is limit multiplied by the table count.
+// maxChangeFeedLimit bounds a page. The feed reads a page of every table and
+// merges them, so the work per call is limit multiplied by the table count.
 const maxChangeFeedLimit = 1000
 
 // payloadOmitted are the columns stripped from a change payload. Embeddings
@@ -164,6 +169,10 @@ func decodeCursor(token string) (cursor, error) {
 	}
 	if parts[0] == "1" {
 		return cursor{Version: version}, nil
+	}
+	// The engine refuses such a parameter with an error of its own.
+	if !utf8.ValidString(parts[2]) || !utf8.ValidString(parts[3]) {
+		return cursor{}, fmt.Errorf("invalid cursor: bad key")
 	}
 	c := cursor{Version: version, Table: parts[2], Key: parts[3]}
 	switch kind, key, ok := strings.Cut(c.Key, ":"); {
@@ -258,7 +267,7 @@ func (s *SurrealDBStorage) ListChanges(ctx context.Context, scope, since string,
 	})
 	params[paramScopes] = scopes
 
-	page, now, err := s.readFeed(ctx, t, from, params, limit)
+	page, now, err := s.readPage(ctx, t, from, params, limit)
 	if err != nil {
 		return nil, "", err
 	}
@@ -269,7 +278,7 @@ func (s *SurrealDBStorage) ListChanges(ctx context.Context, scope, since string,
 		case <-time.After(wait):
 		}
 		top := page[len(page)-1].Version
-		if page, _, err = s.readFeed(ctx, t, from, params, limit); err != nil {
+		if page, _, err = s.readPage(ctx, t, from, params, limit); err != nil {
 			return nil, "", err
 		}
 		// What came after the first read is not settled. A row that got a new
@@ -299,8 +308,9 @@ func (s *SurrealDBStorage) ListChanges(ctx context.Context, scope, since string,
 //
 // With 8 writers on a loaded machine, about 20,000 writes of facts, vectors,
 // events and relationships took at most 240 ms from the call to the answer, on
-// both engines. This is 8 times that. Only a write that is longer can still be
-// passed: replacing or deleting a document of 500 chunks takes 2 s.
+// both engines. This is 8 times that. A write that can take longer has a lease
+// (feed_lease.go), which is a short write itself. A write without one that is
+// longer all the same can still be passed.
 //
 // A reader waits only when the last row of its page is newer than this, so
 // reading what is old has no delay and writers pay nothing.
@@ -332,41 +342,26 @@ func (s *SurrealDBStorage) unsettled(page []feedEntry, now time.Time) time.Durat
 	return min(settle, settle-now.Sub(written))
 }
 
-// readFeed reads one page after from, and the clock of the store before it.
-func (s *SurrealDBStorage) readFeed(ctx context.Context, t *tenancy, from cursor, params map[string]interface{}, limit int) ([]feedEntry, time.Time, error) {
-	var now time.Time
-	result, err := s.query(ctx, "RETURN [{ now: time::now() }]", nil)
-	if err == nil && result != nil && len(*result) > 0 && len((*result)[0].Result) > 0 {
-		now = getTime((*result)[0].Result[0], "now")
-	}
-	if err == nil && now.IsZero() {
-		err = fmt.Errorf("no answer")
-	}
-	if err != nil {
-		return nil, now, fmt.Errorf("failed to read the clock of the store: %w", err)
-	}
+// readPage reads the page after from, and the clock of the store before it. It
+// ends below the versions of the long writes that run.
+func (s *SurrealDBStorage) readPage(ctx context.Context, t *tenancy, from cursor, params map[string]interface{}, limit int) ([]feedEntry, time.Time, error) {
 	var all []feedEntry
-	for i, tbl := range changeFeedTables {
-		query := fmt.Sprintf(`
-			SELECT *, %s AS %s FROM %s
-			%s
-			ORDER BY version ASC, id ASC
-			LIMIT $__feed_limit
-		`, feedKeyExpr, feedKeyColumn, tbl.Table, t.whereAny(from.after(i)))
-
-		result, err := s.query(ctx, query, params)
-		if err != nil {
-			if isMissingTable(err) {
-				continue
-			}
-			return nil, now, fmt.Errorf("failed to read the change feed of %s: %w", tbl.Table, err)
+	var now time.Time
+	var floor int64
+	for try := 1; ; try++ {
+		var expired bool
+		var err error
+		if all, now, floor, expired, err = s.readFeed(ctx, t, from, params); err != nil {
+			return nil, now, err
 		}
-		changes, keys, err := changesFromResult(result, tbl.Kind)
-		if err != nil {
-			return nil, now, fmt.Errorf("failed to decode the change feed of %s: %w", tbl.Table, err)
+		// An expired lease holds the feed until it is deleted: see
+		// feed_lease.go. If it cannot be, the next poll tries again.
+		if !expired || try == feedLeaseTries {
+			break
 		}
-		for j, change := range changes {
-			all = append(all, feedEntry{change, i, keys[j]})
+		if err := s.dropExpiredLeases(ctx, params); err != nil {
+			slog.Warn("An expired lease still holds the change feed", "error", err)
+			break
 		}
 	}
 
@@ -377,7 +372,92 @@ func (s *SurrealDBStorage) readFeed(ctx context.Context, t *tenancy, from cursor
 	if len(all) > limit {
 		all = all[:limit]
 	}
+	// What comes after the floor waits until the write commits.
+	if floor > 0 {
+		all = all[:sort.Search(len(all), func(i int) bool { return all[i].Version >= floor })]
+	}
 	return all, now, nil
+}
+
+// readFeed reads one page of each table, in the order of changeFeedTables, and
+// the leases. floor is the lowest version that a lease keeps, or 0, and now is
+// the clock of the store before it reads. It is all one statement and so one
+// snapshot: with one query for each table, a write
+// that commits between two of them was skipped in the first and moved the
+// cursor in the second.
+//
+// Only the leases of the scopes of the feed count. The versions are of the whole
+// store, but a write in another scope has no row that this feed could lose, and
+// waiting for it would tell the caller that somebody writes there.
+func (s *SurrealDBStorage) readFeed(ctx context.Context, t *tenancy, from cursor, params map[string]interface{}) (all []feedEntry, now time.Time, floor int64, expired bool, err error) {
+	omit := make([]string, 0, len(payloadOmitted))
+	for column := range payloadOmitted {
+		omit = append(omit, column)
+	}
+	sort.Strings(omit)
+	read := func(exists func(table string) bool) (*[]QueryResult, error) {
+		fields := []string{"now: $__now"}
+		if exists(migrations.FeedLeaseTable) {
+			fields = append(fields, fmt.Sprintf("leases: (SELECT floor, expires_at < time::now() AS expired FROM %s WHERE %s)", migrations.FeedLeaseTable, feedLeasePredicate))
+		}
+		for i, tbl := range changeFeedTables {
+			if exists(tbl.Table) {
+				fields = append(fields, fmt.Sprintf("t%d: (SELECT *, %s AS %s OMIT %s FROM %s %s ORDER BY version ASC, id ASC LIMIT $__feed_limit)",
+					i, feedKeyExpr, feedKeyColumn, strings.Join(omit, ", "), tbl.Table, t.whereAny(from.after(i))))
+			}
+		}
+		return s.query(ctx, "{ LET $__now = time::now(); RETURN [{ "+strings.Join(fields, ",\n")+" }]; }", params)
+	}
+	result, err := read(func(string) bool { return true })
+	if isMissingTable(err) {
+		var info *[]QueryResult
+		if info, err = s.query(ctx, "RETURN [{ tables: (INFO FOR DB).tables }]", nil); err == nil && info != nil && len(*info) > 0 && len((*info)[0].Result) > 0 {
+			tables := getMap((*info)[0].Result[0], "tables")
+			result, err = read(func(table string) bool { _, ok := tables[table]; return ok })
+		}
+	}
+	if err != nil {
+		return nil, now, 0, false, fmt.Errorf("failed to read the change feed: %w", err)
+	}
+	if result == nil || len(*result) == 0 || len((*result)[0].Result) != 1 {
+		return nil, now, 0, false, fmt.Errorf("failed to read the change feed: the store returned no answer")
+	}
+	answer := (*result)[0].Result[0]
+	if now = getTime(answer, "now"); now.IsZero() {
+		return nil, now, 0, false, fmt.Errorf("failed to read the change feed: the store returned no time")
+	}
+	rowsIn := func(field string) []map[string]interface{} {
+		list, _ := answer[field].([]interface{})
+		rows := make([]map[string]interface{}, 0, len(list))
+		for _, item := range list {
+			if row, ok := item.(map[string]interface{}); ok {
+				rows = append(rows, row)
+			}
+		}
+		return rows
+	}
+	for _, lease := range rowsIn("leases") {
+		version, err := ToInt64(lease["floor"])
+		if err != nil {
+			return nil, now, 0, false, fmt.Errorf("failed to read a lease of the change feed: %w", err)
+		}
+		if floor == 0 || version < floor {
+			floor = version
+		}
+		if old, _ := lease["expired"].(bool); old {
+			expired = true
+		}
+	}
+	for i, tbl := range changeFeedTables {
+		changes, keys, err := changesFromResult(&[]QueryResult{{Status: "OK", Result: rowsIn(fmt.Sprintf("t%d", i))}}, tbl.Kind)
+		if err != nil {
+			return nil, now, 0, false, fmt.Errorf("failed to decode the change feed of %s: %w", tbl.Table, err)
+		}
+		for j, change := range changes {
+			all = append(all, feedEntry{change, i, keys[j]})
+		}
+	}
+	return all, now, floor, expired, nil
 }
 
 // changesFromResult converts one table's rows into feed entries, and returns the
