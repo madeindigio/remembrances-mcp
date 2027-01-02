@@ -40,6 +40,21 @@ func TestNoLegacyDialect(t *testing.T) {
 	}
 }
 
+// closure matches the start of a closure: its parameters, or none.
+var closure = regexp.MustCompile(`\|\s*\$|\|\s*\|`)
+
+// TestNoClosureInDefinitions: SurrealDB 4 refuses every write a definition
+// with a closure applies to, unless a root user of a remote server defined it.
+func TestNoClosureInDefinitions(t *testing.T) {
+	for version := 1; version <= TargetVersion; version++ {
+		for _, stmt := range StatementStrings(version, DefaultEmbeddingDimension) {
+			if closure.MatchString(stmt) {
+				t.Errorf("v%d has a closure in a definition: %s", version, stmt)
+			}
+		}
+	}
+}
+
 // TestFlexibleOnlyOnSchemafullTables guards the constraint the 3.2.4 engine
 // enforces: "FLEXIBLE can only be used in SCHEMAFULL tables".
 func TestFlexibleOnlyOnSchemafullTables(t *testing.T) {

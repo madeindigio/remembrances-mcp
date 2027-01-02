@@ -179,21 +179,6 @@ func (s *SurrealDBStorage) queryRemote(ctx context.Context, query string, params
 	return &queryResults, nil
 }
 
-// create creates a record on either embedded or remote backend
-func (s *SurrealDBStorage) create(ctx context.Context, resource string, data interface{}) (interface{}, error) {
-	if s.useEmbedded {
-		if s.embeddedDB == nil {
-			return nil, fmt.Errorf("embedded database not initialized")
-		}
-		return s.embeddedDB.Create(resource, data)
-	}
-
-	if s.db == nil {
-		return nil, fmt.Errorf("remote database not initialized")
-	}
-	return surrealdb.Create[map[string]interface{}](ctx, s.db, resource, data)
-}
-
 // update updates a record on either embedded or remote backend
 func (s *SurrealDBStorage) update(ctx context.Context, resource string, data interface{}) (interface{}, error) {
 	if s.useEmbedded {

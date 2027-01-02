@@ -1,0 +1,140 @@
+h01	el procedimiento para pedir las vacaciones	h02
+h02	la caducidad de las vacaciones sin usar	h01
+h03	la baja de paternidad y maternidad
+h04	los días libres por casarse
+h05	las normas del teletrabajo	h06
+h06	la ayuda económica para quien trabaja en casa	h05
+h07	el horario de los meses de verano
+h08	la fecha de cobro y las reclamaciones sobre el sueldo	h09
+h09	los adelantos de sueldo
+h10	la valoración anual del rendimiento	x10
+h11	las horas de formación de la plantilla
+h12	la bienvenida a los trabajadores nuevos	x05,e01
+h13	los trámites para dimitir
+h14	la excedencia para atender a la familia
+h15	una oferta de empleo para analizar datos
+h16	el premio por recomendar a un candidato
+h17	la compensación de las horas extra
+h18	la cobertura sanitaria de la familia del trabajador
+h19	el relevo al frente de Recursos Humanos
+h20	los límites de conducción de los camioneros
+c01	los permisos necesarios para compras pequeñas	c02
+c02	los requisitos de las compras de gran importe	c01
+c03	los papeles para dar de alta a un proveedor
+c04	una factura bloqueada de la papelera	c05
+c05	una factura ya abonada a la papelera	c04
+c06	las entregas parciales de un pedido de palés
+c07	el calendario de pago a proveedores	c08
+c08	la forma de presentar las facturas	c07
+c09	las nuevas condiciones del servicio de limpieza
+c10	la renovación del contrato de las carretillas	c11
+c11	el fin del contrato de los ascensores	c10
+c12	la devolución de mercancía con defectos
+c13	la justificación de los gastos de viaje	c14
+c14	el pago por usar el coche particular	c13
+c15	la reserva de vuelos de trabajo
+c16	las quejas por retrasos de un proveedor de madera
+c17	el encarecimiento de un producto químico
+c18	el uso de la tarjeta de empresa
+c19	las multas a un transportista por llegar tarde
+c20	el coste de cambiar las luces de una nave
+i01	la caída del correo electrónico
+i02	los problemas para imprimir etiquetas
+i03	los fallos de la wifi
+i04	el fallo de las copias de seguridad nocturnas	s13
+i05	la pérdida de pedidos al recuperar una base de datos
+i06	el choque de un camión en un muelle
+i07	la caída de un trabajador
+i08	un engaño por correo a nombre de una directiva
+i09	la avería de una cámara de frío	i10
+i10	una falsa alarma de temperatura	i09
+i11	los pagos con tarjeta rechazados
+i12	el aviso de batería baja del lector de códigos	i13
+i13	el lector de códigos que no conecta con su base	i12
+i14	el corte de luz en una planta
+i15	la rotura de una cinta transportadora
+i16	los documentos mojados por una gotera
+i17	el retraso contable causado por una actualización
+i18	los clientes repetidos tras cambiar de sistema
+i19	la parada de la línea de envasado
+i20	el ataque informático que tumbó la web
+m01	los planes de expansión comercial
+m02	el retraso en abrir una oficina nueva
+m03	la verificación en dos pasos obligatoria
+m04	el ahorro de combustible en el reparto
+m05	las quejas por paquetes dañados
+m06	el reparto de beneficios a los socios
+m07	la compra de un terreno para ampliar la planta
+m08	el aumento de ventas de primavera	m09
+m09	la bajada de ventas de verano	m08
+m10	el aplazamiento de una obra por falta de permiso
+m11	el estreno de la web para clientes
+m12	el nombramiento del responsable de privacidad
+m13	la publicidad prevista para el otoño
+m14	la decisión sobre el centro de atención telefónica
+m15	los defectos hallados por los auditores
+m16	la puntualidad de los envíos
+m17	la satisfacción de los clientes industriales
+m18	el cambio a furgonetas eléctricas
+m19	el desacuerdo municipal sobre descargas de noche
+m20	las propuestas para contaminar menos
+p01	la bomba para líquidos muy calientes	p02
+p02	la bomba para regar el jardín	p01
+p03	la válvula que impide que el agua vuelva atrás
+p04	la válvula que protege de la sobrepresión
+p05	el armario resistente al fuego
+p06	la silla de oficina regulable
+p07	la carretilla de batería	p08,e04
+p08	la carretilla de gasóleo para exteriores	p07
+p09	la frecuencia de cambio de un filtro
+p10	el pegamento de secado rápido
+p11	el medidor inalámbrico de temperatura
+p12	el producto de limpieza biodegradable
+p13	la vida útil del casco
+p14	los guantes contra cortes
+p15	la pérdida de la garantía de las bombas
+p16	la máquina de etiquetar botellas
+p17	las revisiones del extintor
+p18	la aplicación de pintura en el suelo
+p19	la estantería que se monta sin herramientas
+p20	el programa de control de existencias	x07
+s01	las reglas para crear contraseñas	s02
+s02	la obligación de no revelar las claves	s01
+s03	la conexión segura desde fuera de la oficina
+s04	el tiempo de conservación de currículos y expedientes
+s05	el plazo para responder a peticiones de privacidad
+s06	el aviso a las autoridades tras una fuga de datos
+s07	el control de las visitas
+s08	los obsequios que se pueden aceptar
+s09	las denuncias anónimas
+s10	el equipo de protección en las zonas de fabricación
+s11	la salida de emergencia y el lugar de reunión
+s12	la protección de los ordenadores portátiles
+s13	la conservación y prueba de las copias de seguridad	i04,x06
+s14	la prohibición del tabaco
+s15	los tiempos de respuesta del soporte técnico
+s16	las multas con el coche de la empresa
+s17	el almacenamiento de desechos tóxicos
+s18	las publicaciones en redes sociales
+s19	el cuadre semanal de las cuentas del banco
+s20	la autorización de rebajas de precio
+e01	el curso inicial de prevención de riesgos	h12
+e02	el borrado de fichas antiguas de clientes
+e03	los errores al pagar tras una versión defectuosa	x02
+e04	el cargador para dos carretillas	p07
+e05	los requisitos de acceso para colaboradores externos
+e06	la posible fusión con una empresa de transporte
+e07	la subida del coste de envío al norte de Europa
+e08	el aparato que quita la humedad
+e09	el bloqueo del portal desde los móviles
+e10	las ayudas para mudarse a otro país
+x01	las fechas del nuevo panel de control
+x02	el inicio de sesión roto tras una actualización	e03
+x03	la fecha límite para integrar el seguimiento de envíos
+x04	la renovación de licencias del programa de soporte
+x05	la acogida de los programadores nuevos	h12
+x06	la responsabilidad sobre las copias de los ordenadores	s13
+x07	la consulta de existencias por API	p20
+x08	la fuga de clientes pequeños
+x09	las ventas infladas en el panel
+x10	la opinión anónima sobre los jefes	h10
