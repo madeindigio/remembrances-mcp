@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/principal"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/treesitter"
 )
@@ -37,9 +38,22 @@ type tenants struct {
 
 func newTenants(t *testing.T) *tenants {
 	t.Helper()
+	return newTenantsAt(t, migrations.MigrateRowsLevel)
+}
+
+// newTenantsAt is newTenants in a database of a compatibility level. A new one
+// has 4, and one that came from 3.x has 3.
+func newTenantsAt(t *testing.T, level int) *tenants {
+	t.Helper()
 
 	ctx := context.Background()
 	st := newIntegrationStorage(t)
+	if level != migrations.MigrateRowsLevel {
+		raw(t, st, fmt.Sprintf("DEFINE DATABASE OVERWRITE %s COMPATIBILITY %d", st.config.Database, level))
+	}
+	if got := migrations.CompatibilityLevel(ctx, st); got != level {
+		t.Fatalf("compatibility level %d, want %d", got, level)
+	}
 	if err := st.InitializeSchema(ctx); err != nil {
 		t.Fatalf("schema initialisation failed: %v", err)
 	}

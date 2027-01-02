@@ -56,12 +56,11 @@ const feedLeaseTries = 3
 
 // feedLeaseRows is from how many rows, or vectors of one row, a write of a size
 // that only the data tells takes a lease. 50 pieces of a vector are deleted in
-// 0.2 s, and a write without a lease has feedSettleTime.
+// 0.1 s, and a write without a lease has feedSettleTime.
 const feedLeaseRows = 50
 
 // feedLeaseEventPieces is the same for deleting an event, whose vectors are in one
-// row. The engine indexes them all again then: 5 take 0.1 s, 25 take 1.5 s and
-// 50 take 10 s.
+// row that is written again: 50 take 0.1 s and 200 take 0.4 s.
 const feedLeaseEventPieces = 5
 
 // FeedLease is what a long write adds to its transaction.

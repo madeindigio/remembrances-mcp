@@ -8,8 +8,9 @@ import (
 )
 
 // Migration v20: the long writes that the change feed waits for
-// (internal/storage/feed_lease.go). It is DDL only, and the table is empty
-// while nobody writes.
+// (internal/storage/feed_lease.go), and vector columns that do not make each
+// UPDATE slow (vector_fields.go). It is DDL only. The new table is empty while
+// nobody writes.
 
 // FeedLeaseVersion is the schema version that adds feed_lease.
 const FeedLeaseVersion = 20
@@ -33,7 +34,7 @@ func (m *V20FeedLease) Version() int { return FeedLeaseVersion }
 
 // Description returns the migration description.
 func (m *V20FeedLease) Description() string {
-	return "Adding the feed_lease table (v20)"
+	return "Adding the feed_lease table and defining the vector columns again (v20)"
 }
 
 // Apply executes the migration.
@@ -42,7 +43,7 @@ func (m *V20FeedLease) Apply(ctx context.Context, db *surrealdb.DB) error {
 	return m.ApplyVersion(ctx, FeedLeaseVersion)
 }
 
-func v20Statements() []SchemaElement {
+func v20Statements(dim int) []SchemaElement {
 	out := []SchemaElement{{Type: "table", Statement: "DEFINE TABLE IF NOT EXISTS feed_lease SCHEMAFULL;", OnTable: FeedLeaseTable}}
 	for _, field := range []string{
 		"org_id ON feed_lease TYPE record<org>",
@@ -54,5 +55,5 @@ func v20Statements() []SchemaElement {
 	} {
 		out = append(out, SchemaElement{Type: "field", Statement: "DEFINE FIELD OVERWRITE " + field + ";", OnTable: FeedLeaseTable})
 	}
-	return out
+	return append(out, vectorFieldStatements(dim)...)
 }

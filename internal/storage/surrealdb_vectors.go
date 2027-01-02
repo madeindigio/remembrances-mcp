@@ -46,8 +46,8 @@ func (s *SurrealDBStorage) IndexVectorPieces(ctx context.Context, userID, conten
 
 	params := t.params(map[string]interface{}{
 		"content": content,
-		// Pad or truncate to the configured vector width: SurrealDB reads
-		// array<float, N> as exactly N elements.
+		// Pad or truncate to the configured vector width, the only
+		// one that the field takes.
 		"embedding": normalizeEmbedding(embedding),
 		"metadata":  metadata,
 		"user_id":   t.Principal().LegacyUserID,

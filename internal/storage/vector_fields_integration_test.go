@@ -1,0 +1,354 @@
+//go:build integration
+
+package storage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math/rand"
+	"reflect"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
+	"github.com/madeindigio/remembrances-mcp/v2/pkg/treesitter"
+)
+
+// typedVectorFields defines the vector columns as v1 to v19 did. The tables
+// must be empty.
+func typedVectorFields(t *testing.T, st *SurrealDBStorage) {
+	t.Helper()
+	for _, v := range migrations.VectorIndexes {
+		typ := fmt.Sprintf("array<float, %d>", EmbeddingDimension())
+		if !migrations.RequiredVectorFields[v.Table] {
+			typ = "option<" + typ + ">"
+		}
+		raw(t, st, fmt.Sprintf("DEFINE FIELD OVERWRITE %s ON %s TYPE %s", v.Field, v.Table, typ))
+	}
+	raw(t, st, "DEFINE FIELD OVERWRITE piece_embeddings ON events TYPE option<array<array<float>>>")
+	raw(t, st, "UPSERT schema_version:current SET version = 19")
+}
+
+// noisyVec is a vector without round numbers, like those of a model.
+func noisyVec(r *rand.Rand) []float32 {
+	out := make([]float32, EmbeddingDimension())
+	for i := range out {
+		out[i] = float32(r.NormFloat64())
+	}
+	return out
+}
+
+// fillVectors writes rows with a vector in every table that has them.
+func fillVectors(t *testing.T, st *SurrealDBStorage, ctx context.Context, r *rand.Rand, n int) {
+	t.Helper()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(st.CreateCodeProject(ctx, codeProjectFixture()))
+	for i := range n {
+		pieces := [][]float32{noisyVec(r), noisyVec(r), noisyVec(r)}
+		name := fmt.Sprint("row ", i)
+		must(st.IndexVectorPieces(ctx, "", name, noisyVec(r), pieces, nil))
+		must(st.SaveDocument(ctx, name, name, noisyVec(r), nil))
+		_, _, err := st.SaveEventPieces(ctx, "", "s", name, noisyVec(r), pieces, nil)
+		must(err)
+		symbol := &treesitter.CodeSymbol{ProjectID: "proj", FilePath: "main.go", Language: "go", SymbolType: "function",
+			Name: name, NamePath: name, StartLine: i, EndLine: i, SourceCode: name, Embedding: noisyVec(r)}
+		must(st.SaveCodeSymbol(ctx, symbol))
+		must(st.SaveCodeChunk(ctx, &CodeChunk{SymbolID: name, ProjectID: "proj", FilePath: "main.go", ChunkCount: 1, Content: name,
+			SymbolName: name, SymbolType: "function", Language: "go", Embedding: noisyVec(r)}))
+	}
+}
+
+// definitions renders the fields and indexes of the vector tables.
+func definitions(t *testing.T, st *SurrealDBStorage) (fields, indexes map[string]interface{}) {
+	t.Helper()
+	fields, indexes = map[string]interface{}{}, map[string]interface{}{}
+	for _, v := range migrations.VectorIndexes {
+		info := raw(t, st, "RETURN [(INFO FOR TABLE "+v.Table+")]")[0]
+		for name, def := range getMap(info, "fields") {
+			fields[v.Table+"."+name] = def
+		}
+		for name, def := range getMap(info, "indexes") {
+			indexes[v.Table+"."+name] = def
+		}
+	}
+	return fields, indexes
+}
+
+// What a vector column took and refused with the types, it takes and refuses
+// without them.
+func TestVectorColumnsRefuseTheSame(t *testing.T) {
+	tn := newTenants(t)
+	ctx, st := as(tn.alice), tn.st
+	typedVectorFields(t, st)
+	r := rand.New(rand.NewSource(1))
+	fillVectors(t, st, ctx, r, 1)
+	good := make([]interface{}, EmbeddingDimension())
+	for i, x := range noisyVec(r) {
+		good[i] = float64(x)
+	}
+	with := func(x interface{}) []interface{} {
+		out := append([]interface{}(nil), good...)
+		out[7] = x
+		return out
+	}
+	integers := make([]interface{}, len(good))
+	for i := range integers {
+		integers[i] = i % 3
+	}
+	values := map[string]interface{}{
+		"good": good, "integers": integers, "one integer": with(2), "short": good[1:], "long": append(with(1.5), 1.5), "empty": []interface{}{},
+		"text inside": with("x"), "number as text": with("1.5"), "null inside": with(nil), "bool inside": with(true), "array inside": with([]interface{}{1.5}),
+		"object inside": with(map[string]interface{}{"a": 1}), "text": "abc", "number": 5, "null": nil, "object": map[string]interface{}{"a": 1},
+	}
+	pieces := map[string]interface{}{
+		"good": []interface{}{good, good}, "integers": []interface{}{integers}, "no pieces": []interface{}{}, "numbers": []interface{}{1.5, 2.5}, "one vector": good,
+		"text inside": []interface{}{good, with("x")}, "null inside": []interface{}{with(nil)}, "null piece": []interface{}{nil}, "array inside": []interface{}{with([]interface{}{1.5})},
+		"text": "abc", "texts": []interface{}{"abc"}, "null": nil, "object": map[string]interface{}{"a": 1},
+		"vector and number": []interface{}{good, 1.5}, "vector and null": []interface{}{good, nil}, "null and vector": []interface{}{nil, good},
+	}
+	try := func() map[string]bool {
+		out := map[string]bool{}
+		column := func(table, field string, values map[string]interface{}) {
+			for name, value := range values {
+				_, err := st.query(ctx, fmt.Sprintf("UPDATE %s SET %s = $v RETURN NONE", table, field), map[string]interface{}{"v": value})
+				out[table+"."+field+" "+name] = err == nil
+			}
+			_, err := st.query(ctx, fmt.Sprintf("UPDATE %s SET %s = NONE RETURN NONE", table, field), nil)
+			out[table+"."+field+" none"] = err == nil
+			_, err = st.query(ctx, fmt.Sprintf("UPDATE %s UNSET %s RETURN NONE", table, field), nil)
+			out[table+"."+field+" left out"] = err == nil
+		}
+		for _, v := range migrations.VectorIndexes {
+			column(v.Table, v.Field, values)
+		}
+		column("events", "piece_embeddings", pieces)
+		return out
+	}
+	before := try()
+	if !before["events.embedding good"] || before["events.embedding short"] || before["events.embedding none"] || !before["code_symbols.embedding none"] || before["events.piece_embeddings numbers"] {
+		t.Fatalf("fixture: %v", before)
+	}
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatal(err)
+	}
+	after := try()
+	for name, ok := range before {
+		if after[name] != ok {
+			t.Errorf("%s: accepted %v, and %v with the types", name, after[name], ok)
+		}
+	}
+	t.Logf("%d values", len(before))
+}
+
+// A store with rows gets the new columns without touching rows or indexes, and
+// searches find the same.
+func TestVectorColumnsOfAStoreWithRows(t *testing.T) {
+	for _, level := range []int{4, 3} {
+		t.Run(fmt.Sprint("compatibility ", level), func(t *testing.T) {
+			tn := newTenantsAt(t, level)
+			ctx, st := as(tn.alice), tn.st
+			typedVectorFields(t, st)
+			r := rand.New(rand.NewSource(1))
+			fillVectors(t, st, ctx, r, 30)
+			queries := [][]float32{noisyVec(r), noisyVec(r), noisyVec(r)}
+			rows := func() string {
+				var out []string
+				for _, v := range migrations.VectorIndexes {
+					for _, row := range raw(t, st, "SELECT * FROM "+v.Table+" ORDER BY id") {
+						for _, x := range row[v.Field].([]interface{}) {
+							if _, ok := x.(float64); !ok {
+								t.Fatalf("%s: read as %T", v.Table, x)
+							}
+						}
+						out = append(out, fmt.Sprint(row))
+					}
+				}
+				return strings.Join(out, "\n")
+			}
+			search := func() []string {
+				var out []string
+				for _, q := range queries {
+					vectors, err := st.SearchSimilar(ctx, "", q, 10)
+					if err != nil {
+						t.Fatal(err)
+					}
+					for _, v := range vectors {
+						out = append(out, fmt.Sprintf("vector %s %v", v.Content, v.Similarity))
+					}
+					documents, err := st.SearchDocuments(ctx, q, 10)
+					if err != nil {
+						t.Fatal(err)
+					}
+					for _, d := range documents {
+						out = append(out, fmt.Sprintf("document %s %v", d.Document.Content, d.Similarity))
+					}
+					events, err := st.SearchEvents(ctx, EventSearchParams{Embedding: q, Limit: 10})
+					if err != nil {
+						t.Fatal(err)
+					}
+					for _, e := range events {
+						out = append(out, fmt.Sprintf("event %s %v", e.Event.Content, e.Relevance))
+					}
+					for _, v := range migrations.VectorIndexes {
+						for _, knn := range []string{"<|10,COSINE|>", fmt.Sprintf("<|10,%d|>", knnEF)} {
+							result, err := st.query(ctx, fmt.Sprintf("SELECT id, vector::similarity::cosine(%s, $q) AS s FROM %s WHERE %s %s $q ORDER BY s DESC, id", v.Field, v.Table, v.Field, knn), map[string]interface{}{"q": normalizeEmbedding(q)})
+							if err != nil || len((*result)[0].Result) != 10 {
+								t.Fatalf("%s %s: %v", v.Table, knn, err)
+							}
+							out = append(out, fmt.Sprint(v.Table, knn, (*result)[0].Result))
+						}
+					}
+				}
+				return out
+			}
+			rowsBefore, searchBefore := rows(), search()
+			fieldsBefore, indexesBefore := definitions(t, st)
+			if err := st.InitializeSchema(ctx); err != nil {
+				t.Fatal(err)
+			}
+			fields, indexes := definitions(t, st)
+			if !reflect.DeepEqual(indexes, indexesBefore) {
+				t.Errorf("the indexes changed:\n%v\n%v", indexesBefore, indexes)
+			}
+			var changed []string
+			for name := range fieldsBefore {
+				if fields[name] != fieldsBefore[name] {
+					changed = append(changed, name)
+				}
+			}
+			for name := range fields {
+				if strings.Contains(name, "embedding") && strings.Contains(name, "*") {
+					t.Errorf("%s is still defined", name)
+				}
+			}
+			sort.Strings(changed)
+			t.Logf("changed: %v", changed)
+			if rows() != rowsBefore {
+				t.Error("the rows changed")
+			}
+			if got := search(); !reflect.DeepEqual(got, searchBefore) {
+				t.Errorf("other results:\n%v\n%v", searchBefore, got)
+			}
+			// The same once the rows were written again.
+			for _, v := range migrations.VectorIndexes {
+				raw(t, st, fmt.Sprintf("UPDATE %s SET %s = %s.map(|$x| $x) RETURN NONE", v.Table, v.Field, v.Field))
+			}
+			if got := search(); !reflect.DeepEqual(got, searchBefore) {
+				t.Errorf("other results after an update:\n%v\n%v", searchBefore, got)
+			}
+			if err := st.CheckEmbeddingDimension(ctx); err != nil {
+				t.Error(err)
+			}
+			if plan, err := st.PlanReembed(ctx, EmbeddingDimension(), 0); err != nil || plan.Pending() {
+				t.Errorf("there is nothing to reembed: %+v %v", plan, err)
+			}
+		})
+	}
+}
+
+// 100 pieces did not fit in the time of a remote call.
+func TestEventWithManyPiecesCanBeDeleted(t *testing.T) {
+	tn := newTenants(t)
+	ctx, st := as(tn.alice), tn.st
+	r := rand.New(rand.NewSource(1))
+	pieces := make([][]float32, 100)
+	for i := range pieces {
+		pieces[i] = noisyVec(r)
+	}
+	id, _, err := st.SaveEventPieces(ctx, "", "s", "long", noisyVec(r), pieces, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if err := st.DeleteEvent(ctx, id, ""); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > 10*time.Second {
+		t.Errorf("it took %v", took)
+	}
+	if rows := raw(t, st, "SELECT id FROM events WHERE valid_to = NONE"); len(rows) != 0 {
+		t.Errorf("%v", rows)
+	}
+}
+
+// A user of the database, without rights on the server, defines the schema and
+// writes the columns.
+func TestVectorColumnsWithoutARootUser(t *testing.T) {
+	ctx := context.Background()
+	st := newIntegrationStorage(t)
+	if st.useEmbedded {
+		t.Skip("the embedded engine has no users, and none of its statements runs as root")
+	}
+	raw(t, st, "DEFINE USER plain ON DATABASE PASSWORD 'plain' ROLES OWNER")
+	if _, err := st.db.SignIn(ctx, map[string]interface{}{"NS": st.config.Namespace, "DB": st.config.Database, "user": "plain", "pass": "plain"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.query(ctx, "DEFINE NAMESPACE other", nil); err == nil {
+		t.Fatal("fixture: this user has rights on the server")
+	}
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatal(err)
+	}
+	r := rand.New(rand.NewSource(1))
+	fillVectors(t, st, ctx, r, 2)
+	for _, v := range migrations.VectorIndexes {
+		raw(t, st, "UPDATE "+v.Table+" SET updated_at = time::now() RETURN NONE")
+	}
+	if found, err := st.SearchSimilar(ctx, "", noisyVec(r), 5); err != nil || len(found) != 2 {
+		t.Errorf("%v %v", found, err)
+	}
+}
+
+// Reembed finishes a store that stopped half way with the typed columns.
+func TestReembedFinishesAStoreWithTypedColumns(t *testing.T) {
+	withDimension(t, 32)
+	tn := newTenants(t)
+	ctx, st := as(tn.alice), tn.st
+	typedVectorFields(t, st)
+	r := rand.New(rand.NewSource(1))
+	fillVectors(t, st, ctx, r, 3)
+	// The first table as it was left: no index, the new width, and one row done.
+	raw(t, st, "REMOVE INDEX idx_vector_embedding ON vector_memories")
+	raw(t, st, "DEFINE FIELD OVERWRITE embedding ON vector_memories TYPE option<array<float, 16>> MIGRATE EXISTING ROWS AS relax USING $value FALLBACK NONE")
+	SetEmbeddingDimension(16)
+	if _, err := st.query(ctx, "UPDATE (SELECT VALUE id FROM vector_memories LIMIT 1) SET embedding = $v", map[string]interface{}{"v": normalizeEmbedding(noisyVec(r))}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.InitializeSchema(ctx); !errors.Is(err, ErrEmbeddingDimensionMismatch) {
+		t.Fatalf("got %v", err)
+	}
+	embed := func(_ context.Context, _ string, texts []string) ([][]float32, error) {
+		out := make([][]float32, len(texts))
+		for i := range out {
+			out[i] = noisyVec(r)
+		}
+		return out, nil
+	}
+	report, err := st.Reembed(ctx, migrations.ReembedOptions{Dimension: 16, Embed: embed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Reembedded["vector_memories"] != 2 || report.Reembedded["events"] != 3 || report.Reembedded["knowledge_base"] != 3 {
+		t.Errorf("%+v", report)
+	}
+	if err := st.InitializeSchema(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if plan, err := st.PlanReembed(ctx, 16, 0); err != nil || plan.Pending() {
+		t.Errorf("%+v %v", plan, err)
+	}
+	if found, err := st.SearchSimilar(ctx, "", noisyVec(r), 5); err != nil || len(found) != 3 {
+		t.Errorf("%v %v", found, err)
+	}
+	if _, err := st.query(ctx, "UPDATE events SET embedding = [1.5] RETURN NONE", nil); err == nil {
+		t.Error("the width is not checked")
+	}
+}

@@ -82,8 +82,8 @@ func (s *SurrealDBStorage) SaveEventPieces(ctx context.Context, userID, subject,
 	params := t.params(map[string]interface{}{
 		"subject": subject,
 		"content": content,
-		// Pad or truncate to the configured vector width: SurrealDB 3.x reads
-		// array<float, N> as exactly N elements.
+		// Pad or truncate to the configured vector width, the only
+		// one that the field takes.
 		"embedding": normalizeEmbedding(embedding),
 		"metadata":  metadata,
 		"user_id":   t.Principal().LegacyUserID,

@@ -298,7 +298,7 @@ func TestFeedLeases(t *testing.T) {
 	// A table of this name from before v20 has rows without these columns.
 	raw(t, st, "REMOVE TABLE feed_lease")
 	raw(t, st, "CREATE feed_lease:old SET org_id = org:a, scope = mem_scope:a1, from_entity = 'a'")
-	for _, el := range migrations.Statements(migrations.FeedLeaseVersion, 0) {
+	for _, el := range migrations.Statements(migrations.FeedLeaseVersion, EmbeddingDimension()) {
 		raw(t, st, el.Statement)
 	}
 	save(tn.alice, "zero")

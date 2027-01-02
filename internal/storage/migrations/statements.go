@@ -89,17 +89,6 @@ func objectField(field, table, typ, def string) string {
 	return stmt + ";"
 }
 
-// vectorField renders an embedding field type. SurrealDB 3.x reads
-// `array<float, N>` as exactly N elements, which is why storage normalises every
-// embedding to EmbeddingDimension() before writing.
-func vectorField(field, table string, dim int, optional bool) string {
-	typ := fmt.Sprintf("array<float, %d>", dim)
-	if optional {
-		typ = "option<" + typ + ">"
-	}
-	return fmt.Sprintf("DEFINE FIELD OVERWRITE %s ON %s TYPE %s;", field, table, typ)
-}
-
 // Statements returns the canonical statement list for a schema version rendered
 // at the given embedding dimension. It is the single source of SurrealQL for
 // both the remote and the embedded execution paths: the embedded path is a thin
@@ -148,7 +137,7 @@ func Statements(version, dim int) []SchemaElement {
 	case 19:
 		return v19Statements()
 	case 20:
-		return v20Statements()
+		return v20Statements(dim)
 	default:
 		return nil
 	}

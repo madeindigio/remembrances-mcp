@@ -108,9 +108,7 @@ func v18Statements(dim int) []SchemaElement {
 		index(`DEFINE INDEX IF NOT EXISTS idx_vpiece_memory ON vector_pieces FIELDS memory;`),
 		index(hnswIndex("idx_vpiece_embedding", t, "embedding", dim, false)),
 
-		// Event pieces on the row. The element width is not part of the type:
-		// storage pads every piece to the configured width as it does the row
-		// vector, and reembed rebuilds the pieces with the rows.
-		{Type: "field", Statement: `DEFINE FIELD OVERWRITE piece_embeddings ON events TYPE option<array<array<float>>>;`, OnTable: "events"},
+		// Event pieces on the row.
+		{Type: "field", Statement: eventPieceField(), OnTable: "events"},
 	}
 }

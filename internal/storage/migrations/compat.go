@@ -89,6 +89,10 @@ func ForCompatibility(stmt string, version, level int) string {
 	if loc := clauseRe.FindStringIndex(rest); loc != nil {
 		typ, clauses = strings.TrimSpace(rest[:loc[0]]), rest[loc[0]:]
 	}
+	// Every row satisfies it, and the engine changes it without the clause.
+	if strings.EqualFold(typ, "any") {
+		return stmt
+	}
 	// A computed field holds no stored value to migrate.
 	if regexp.MustCompile(`(?i)\sVALUE\s`).MatchString(" " + clauses + " ") {
 		return stmt

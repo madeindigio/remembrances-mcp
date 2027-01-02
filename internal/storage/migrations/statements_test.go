@@ -87,7 +87,7 @@ func TestDimensionIsRenderedEverywhere(t *testing.T) {
 				t.Errorf("the literal 768 survives at dimension %d", dim)
 			}
 
-			wantField := fmt.Sprintf("array<float, %d>", dim)
+			wantField := fmt.Sprintf("array::len($value) = %d ", dim)
 			if !strings.Contains(joined, wantField) {
 				t.Errorf("no statement declares %s", wantField)
 			}

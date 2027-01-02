@@ -269,10 +269,9 @@ func countRows(ctx context.Context, exec Executor, table, where string, dim int)
 }
 
 // Reembed brings every vector table to opts.Dimension. Per table it removes
-// the HNSW index, relaxes the embedding field to option<array<float, N>>,
-// re-embeds (or, for the code tables, clears) every row whose vector is at
-// another width, in id order and in batches, then restores the field type
-// and defines the HNSW index at N. Every row is processed, superseded
+// the HNSW index, lets the embedding field take any width, re-embeds (or, for
+// the code tables, clears) every row whose vector is at another width, in id
+// order and in batches, then makes the field take N only and defines the HNSW index at N. Every row is processed, superseded
 // history included, because the index covers them all.
 //
 // It is resumable: a table already at N is skipped, and inside a table only
@@ -303,7 +302,6 @@ func Reembed(ctx context.Context, exec Executor, opts ReembedOptions) (*ReembedR
 	}
 	report := &ReembedReport{Reembedded: map[string]int{}, Cleared: map[string]int{}, Pieced: map[string]int{},
 		SkippedEmpty: map[string]int{}}
-	level := CompatibilityLevel(ctx, exec)
 	codeWork := false
 	for _, tp := range plan.Tables {
 		if tp.Done {
@@ -311,18 +309,14 @@ func Reembed(ctx context.Context, exec Executor, opts ReembedOptions) (*ReembedR
 		}
 		vi := vectorIndexFor(tp.Table)
 		src := reembedSources[tp.Table]
-		required := RequiredVectorFields[tp.Table]
 		slog.Info("reembed: table started", "table", tp.Table, "mode", src.mode, "pending", tp.Pending)
 
 		if _, err := exec.Query(ctx, fmt.Sprintf("REMOVE INDEX IF EXISTS %s ON TABLE %s;", vi.Index, vi.Table), nil); err != nil {
 			return report, fmt.Errorf("reembed %s: remove index: %w", tp.Table, err)
 		}
-		// At compatibility level 4 the relaxed type is applied to the rows
-		// too: a vector at another width becomes NONE, which is still
-		// pending. A row already at N is kept, so a resumed run keeps its
-		// progress.
-		relax := reembedFieldStatement(ctx, exec, level, vi.Table, vi.Field, dim, true, "relax")
-		if _, err := exec.Query(ctx, relax, nil); err != nil {
+		// The rows keep their vectors, and one at another width is pending. A
+		// resumed run finds the ones at N.
+		if _, err := exec.Query(ctx, relaxedVectorField(vi.Field, vi.Table), nil); err != nil {
 			return report, fmt.Errorf("reembed %s: relax field: %w", tp.Table, err)
 		}
 
@@ -360,11 +354,8 @@ func Reembed(ctx context.Context, exec Executor, opts ReembedOptions) (*ReembedR
 			}
 		}
 
-		if required {
-			restore := reembedFieldStatement(ctx, exec, level, vi.Table, vi.Field, dim, false, "require")
-			if _, err := exec.Query(ctx, restore, nil); err != nil {
-				return report, fmt.Errorf("reembed %s: restore field: %w", tp.Table, err)
-			}
+		if _, err := exec.Query(ctx, vectorField(vi.Field, vi.Table, dim, !RequiredVectorFields[tp.Table]), nil); err != nil {
+			return report, fmt.Errorf("reembed %s: restore field: %w", tp.Table, err)
 		}
 		if _, err := exec.Query(ctx, hnswIndex(vi.Index, vi.Table, vi.Field, dim, false), nil); err != nil {
 			return report, fmt.Errorf("reembed %s: define index: %w", tp.Table, err)
@@ -722,34 +713,4 @@ func reembedRows(ctx context.Context, exec Executor, embed ReembedFunc, table st
 		}
 		after = last
 	}
-}
-
-// reembedFieldStatement renders the embedding field type at dim. At
-// compatibility level 4 a SCHEMAFULL table with rows refuses a type change
-// without MIGRATE EXISTING ROWS. Relaxing to option<...> falls back to NONE
-// (a vector at the old width is dropped and stays pending). Requiring the
-// type again needs a constant of the sized type as the fallback, N zeros;
-// it is never used, because every row is at N by then. The migration name
-// carries the width and the phase, so a resumed run reuses its own name with
-// the same transform, as the engine requires, and a later reembed to
-// another width gets a new one.
-func reembedFieldStatement(ctx context.Context, exec Executor, level int, table, field string, dim int, optional bool, phase string) string {
-	stmt := vectorField(field, table, dim, optional)
-	if level < MigrateRowsLevel {
-		return stmt
-	}
-	rows, err := exec.Query(ctx, fmt.Sprintf("SELECT id FROM %s LIMIT 1;", table), nil)
-	if err != nil || len(rows) == 0 {
-		return stmt
-	}
-	fallback := "NONE"
-	if !optional {
-		zeros := make([]string, dim)
-		for i := range zeros {
-			zeros[i] = "0.0f"
-		}
-		fallback = "[" + strings.Join(zeros, ",") + "]"
-	}
-	name := fmt.Sprintf("reembed_%s_%s_%d_%s", migrationIdent(table), migrationIdent(field), dim, phase)
-	return strings.TrimSuffix(stmt, ";") + fmt.Sprintf(" MIGRATE EXISTING ROWS AS %s USING $value FALLBACK %s;", name, fallback)
 }

@@ -75,7 +75,7 @@ func riskyBaseFixture() []string {
 		// vector and the piece vectors is the event's similarity.
 		`DEFINE TABLE IF NOT EXISTS risky_pcs SCHEMAFULL`,
 		`DEFINE FIELD OVERWRITE embedding ON risky_pcs TYPE array<float, 4>`,
-		`DEFINE FIELD OVERWRITE piece_embeddings ON risky_pcs TYPE option<array<array<float>>>`,
+		`DEFINE FIELD OVERWRITE piece_embeddings ON risky_pcs TYPE any ASSERT $value = NONE OR (type::is_array($value) AND $value[WHERE !type::is_array($this)] = [] AND vector::magnitude(array::flatten($value)) != NONE)`,
 		`CREATE risky_pcs:short SET embedding = [0.0, 1.0, 0.0, 0.0]`,
 		`CREATE risky_pcs:long SET embedding = [0.0, 0.0, 1.0, 0.0], piece_embeddings = [[0.0, 0.0, 1.0, 0.0], [1.0, 0.1, 0.0, 0.0]]`,
 		`CREATE risky_pcs:empty SET embedding = [0.5, 0.5, 0.0, 0.0], piece_embeddings = []`,
@@ -153,19 +153,18 @@ func observations() []observation {
 		{Name: "record links IN a mapped list of id strings (vector pieces join)", Query: `SELECT record::id(id) AS id FROM risky_pcs WHERE id IN $ids.map(|$s| type::record($s)) ORDER BY id`, Params: map[string]interface{}{"ids": []string{"risky_pcs:long", "risky_pcs:short"}}, Show: true},
 
 		// reembed (cmd/remembrances-mcp/reembed.go, migrations/reembed.go):
-		// drop the index, relax the field to option<> at the new width with
-		// MIGRATE EXISTING ROWS (rows at the old width become NONE), write a
-		// row, require the type again with a zero-vector fallback, define the
-		// index at the new width. Expect every step OK and a = [0,0,1], b = NONE
-		// before the require step re-types it.
+		// drop the index, let the field take any width, write a row, check the
+		// new width, define the index. Expect every step OK but the last write,
+		// and the rows as they were after the relax.
 		{Name: "reembed: REMOVE INDEX IF EXISTS ... ON TABLE", Query: `REMOVE INDEX IF EXISTS idx_risky_re ON TABLE risky_re`},
-		{Name: "reembed: relax to option<array<float, 3>> MIGRATE EXISTING ROWS", Query: `DEFINE FIELD OVERWRITE embedding ON risky_re TYPE option<array<float, 3>> MIGRATE EXISTING ROWS AS reembed_risky_re_embedding_3_relax USING $value FALLBACK NONE`},
-		{Name: "reembed: rows after the relax (expect NONE)", Query: `SELECT record::id(id) AS id, embedding FROM risky_re ORDER BY id`, Show: true},
+		{Name: "reembed: relax from array<float, 4> to any", Query: `DEFINE FIELD OVERWRITE embedding ON risky_re TYPE any`},
+		{Name: "reembed: rows after the relax (expect both at width 4)", Query: `SELECT record::id(id) AS id, embedding FROM risky_re ORDER BY id`, Show: true},
 		{Name: "reembed: write a row at the new width", Query: `UPDATE risky_re:a SET embedding = [0.0, 0.0, 1.0] RETURN NONE`},
 		{Name: "reembed: pending rows by array::len(embedding ?? [])", Query: `SELECT VALUE record::id(id) FROM risky_re WHERE array::len(embedding ?? []) != 3 ORDER BY id`, Show: true},
 		{Name: "reembed: drop derived rows at another width (DELETE ... WHERE)", Query: `DELETE risky_re WHERE array::len(embedding ?? []) != 3 RETURN NONE`},
-		{Name: "reembed: require array<float, 3> MIGRATE EXISTING ROWS, zero fallback", Query: `DEFINE FIELD OVERWRITE embedding ON risky_re TYPE array<float, 3> MIGRATE EXISTING ROWS AS reembed_risky_re_embedding_3_require USING $value FALLBACK [0.0f,0.0f,0.0f]`},
+		{Name: "reembed: require 3 numbers", Query: `DEFINE FIELD OVERWRITE embedding ON risky_re TYPE any DEFAULT ALWAYS [] ASSERT type::is_array($value) AND array::len($value) = 3 AND vector::magnitude($value) != NONE`},
 		{Name: "reembed: define the HNSW index at the new width", Query: `DEFINE INDEX IF NOT EXISTS idx_risky_re ON risky_re FIELDS embedding HNSW DIMENSION 3 TYPE F32 DIST COSINE EFC 150 M 12`},
+		{Name: "reembed: write another width (expect a refusal)", Query: `UPDATE risky_re:a SET embedding = [0.0, 1.0] RETURN NONE`, Show: true},
 		{Name: "reembed: rows at the end (expect a only)", Query: `SELECT record::id(id) AS id, embedding FROM risky_re ORDER BY id`, Show: true},
 		// The pieces pass writes the memory's tenancy from a record id.
 		{Name: "reembed pieces: field of a record through LET $m = type::record($id)", Query: "LET $m = type::record($id);\nRETURN $m.name;", Params: map[string]interface{}{"id": "risky_ent:alice"}, Show: true},
