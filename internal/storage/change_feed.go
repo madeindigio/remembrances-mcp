@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // The RM-9 change feed.
@@ -17,18 +19,19 @@ import (
 // client can resume from. Three properties make that possible, and all three
 // are enforced below rather than assumed:
 //
-//   - Order. Every write draws its `version` from the org-wide sequence added
-//     in v14, so (org_id, version) is a strict total order and
-//     idx_<prefix>_org_version serves the range scan directly. The id is still
-//     used as a tie break because the rows the v13 backfill wrote all carry
-//     version 1.
+//   - Order. Every write draws its `version` from the sequence added in v14,
+//     and idx_<prefix>_org_version serves the range scan directly. Versions can
+//     be equal, because the rows the v13 backfill wrote all carry version 1. So
+//     the order is (version, position in changeFeedTables, record id as the
+//     engine orders it), and the queries, the merge and the cursor all use
+//     that one.
 //   - Completeness. Nothing is deleted, only invalidated, so a removal is a
 //     row with valid_to set and a fresh version: a tombstone the consumer can
 //     mirror. The feed therefore reads with the scope predicate but without
 //     the live restriction.
-//   - Resumability. The cursor is opaque and carries the version, the
-//     timestamp and the id of the last row served, so it is stateless and
-//     survives a restart of either side.
+//   - Resumability. The cursor is opaque and carries the version, the table and
+//     the key of the last row served, so it is stateless and survives a restart
+//     of either side.
 
 // ChangeLister is the pull half of the sync contract.
 //
@@ -70,6 +73,9 @@ type Change struct {
 // consumer sees. The code_* family is deliberately absent: a code index is
 // derived from a working tree and is rebuilt rather than synchronised, so
 // streaming it would be a large amount of traffic no consumer can use.
+//
+// The position of a table is part of the order of the feed: add new ones at the
+// end, or a consumer that is between two rows of equal version can miss some.
 var changeFeedTables = []struct {
 	Table string
 	Kind  string
@@ -100,45 +106,111 @@ var payloadOmitted = map[string]struct{}{
 	"piece_embeddings": {},
 }
 
-// cursor is the decoded form of the opaque string a client passes back.
+// feedKeyColumn is the column in which a feed query returns feedKeyExpr.
+const feedKeyColumn = "__feed_key"
+
+// feedKeyExpr is the key of a row as text with its type, because the keys 1 and
+// '1' are different rows. It names a row in a cursor. The order is that of the
+// record id itself, which idx_<prefix>_org_version already has, and only the
+// engine compares ids: nothing depends on how a driver prints them.
+const feedKeyExpr = "string::concat(type::of(record::id(id)), ':', <string>record::id(id))"
+
+// cursor is the decoded form of the opaque string a client passes back: the
+// last row served. Without a table it is a position before every row of its
+// version.
 type cursor struct {
-	Version   int64
-	UpdatedAt time.Time
-	ID        string
+	Version int64
+	Table   string
+	Key     string
 }
 
 // encode renders the cursor as the opaque token the client stores. The format
 // is an implementation detail and the client must not parse it, which is why
 // it is base64 rather than something inviting to read.
 func (c cursor) encode() string {
-	raw := fmt.Sprintf("1|%d|%d|%s", c.Version, c.UpdatedAt.UTC().UnixNano(), c.ID)
+	raw := fmt.Sprintf("2|%d|%s|%s", c.Version, c.Table, c.Key)
 	return base64.RawURLEncoding.EncodeToString([]byte(raw))
 }
 
 // decodeCursor parses a cursor token. An empty token is the beginning of the
 // feed. A malformed token is an error rather than a silent restart: replaying
 // the whole feed because a byte was mangled is worse than failing.
+//
+// Format 1 had the version, a timestamp and the key, but not the table, and the
+// pages it was made from were not in one order. Nothing says which rows of its
+// version were served, so it resumes at the first of them: some are delivered
+// again and none is lost. The next cursor has format 2.
 func decodeCursor(token string) (cursor, error) {
 	if token == "" {
-		return cursor{Version: 0, ID: ""}, nil
+		return cursor{}, nil
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(token)
 	if err != nil {
 		return cursor{}, fmt.Errorf("invalid cursor: %w", err)
 	}
 	parts := strings.SplitN(string(raw), "|", 4)
-	if len(parts) != 4 || parts[0] != "1" {
+	if len(parts) != 4 || (parts[0] != "1" && parts[0] != "2") {
 		return cursor{}, fmt.Errorf("invalid cursor: unrecognised format")
 	}
 	version, err := strconv.ParseInt(parts[1], 10, 64)
 	if err != nil {
 		return cursor{}, fmt.Errorf("invalid cursor: bad version: %w", err)
 	}
-	nanos, err := strconv.ParseInt(parts[2], 10, 64)
-	if err != nil {
-		return cursor{}, fmt.Errorf("invalid cursor: bad timestamp: %w", err)
+	if parts[0] == "1" {
+		return cursor{Version: version}, nil
 	}
-	return cursor{Version: version, UpdatedAt: time.Unix(0, nanos).UTC(), ID: parts[3]}, nil
+	c := cursor{Version: version, Table: parts[2], Key: parts[3]}
+	switch kind, key, ok := strings.Cut(c.Key, ":"); {
+	case !ok || key == "":
+		return cursor{}, fmt.Errorf("invalid cursor: bad key")
+	case kind == "int":
+		_, err = strconv.ParseInt(key, 10, 64)
+	case kind == "uuid":
+		_, err = uuid.Parse(key)
+	}
+	if err != nil {
+		return cursor{}, fmt.Errorf("invalid cursor: bad key: %w", err)
+	}
+	return c, nil
+}
+
+// after returns the condition that a row of the table at position i of
+// changeFeedTables comes after the cursor. A table this build does not have
+// counts as the first position, so it repeats rows and loses none.
+func (c cursor) after(i int) string {
+	at := -1
+	for j, tbl := range changeFeedTables {
+		if tbl.Table == c.Table {
+			at = j
+		}
+	}
+	switch {
+	case i < at:
+		return "version > $__since_version"
+	case i == at:
+		// The first comparison alone lets the engine start in the index.
+		return "version >= $__since_version AND (version > $__since_version OR id > " + c.record() + ")"
+	default:
+		return "version >= $__since_version"
+	}
+}
+
+// record returns the record id of the cursor as an expression over
+// the parameters of ListChanges.
+func (c cursor) record() string {
+	kind, _, _ := strings.Cut(c.Key, ":")
+	key := "$__since_key"
+	switch kind {
+	case "string":
+	case "int", "uuid":
+		key = "<" + kind + ">" + key
+	default:
+		// An array or an object, which this package never writes. Without the
+		// row, NONE repeats the version.
+		return "(SELECT VALUE id FROM type::table($__since_table) WHERE " + scopePredicate + " AND version = $__since_version AND " +
+			feedKeyExpr + " = string::concat($__since_type, ':', $__since_key) LIMIT 1)[0]"
+	}
+	return "type::record($__since_table, " + key + ")"
 }
 
 // ListChanges implements ChangeLister.
@@ -170,26 +242,29 @@ func (s *SurrealDBStorage) ListChanges(ctx context.Context, scope, since string,
 		scopes = []string{scope}
 	}
 
+	keyType, key, _ := strings.Cut(from.Key, ":")
 	params := t.params(map[string]interface{}{
 		"__since_version": from.Version,
-		"__since_id":      from.ID,
+		"__since_table":   from.Table,
+		"__since_type":    keyType,
+		"__since_key":     key,
 		"__feed_limit":    limit,
 	})
 	params[paramScopes] = scopes
 
-	// The cursor predicate is a lexicographic (version, id) comparison. The
-	// id tie break matters because every row the v13 backfill wrote carries
-	// version 1, so version alone is not injective over an upgraded datastore.
-	cursorPredicate := "(version > $__since_version OR (version = $__since_version AND record::id(id) > $__since_id))"
-
-	var all []Change
-	for _, tbl := range changeFeedTables {
+	type entry struct {
+		Change
+		table int
+		key   string
+	}
+	var all []entry
+	for i, tbl := range changeFeedTables {
 		query := fmt.Sprintf(`
-			SELECT * FROM %s
+			SELECT *, %s AS %s FROM %s
 			%s
 			ORDER BY version ASC, id ASC
 			LIMIT $__feed_limit
-		`, tbl.Table, t.whereAny(cursorPredicate))
+		`, feedKeyExpr, feedKeyColumn, tbl.Table, t.whereAny(from.after(i)))
 
 		result, err := s.query(ctx, query, params)
 		if err != nil {
@@ -198,69 +273,69 @@ func (s *SurrealDBStorage) ListChanges(ctx context.Context, scope, since string,
 			}
 			return nil, "", fmt.Errorf("failed to read the change feed of %s: %w", tbl.Table, err)
 		}
-		changes, err := changesFromResult(result, tbl.Kind)
+		changes, keys, err := changesFromResult(result, tbl.Kind)
 		if err != nil {
 			return nil, "", fmt.Errorf("failed to decode the change feed of %s: %w", tbl.Table, err)
 		}
-		all = append(all, changes...)
+		for j, change := range changes {
+			all = append(all, entry{change, i, keys[j]})
+		}
 	}
 
-	// Each table was ordered and bounded on its own; the merge restores the
-	// single total order across them and the page bound.
-	sort.Slice(all, func(i, j int) bool {
-		if all[i].Version != all[j].Version {
-			return all[i].Version < all[j].Version
-		}
-		return all[i].ID < all[j].ID
-	})
+	// Each table was ordered and bounded on its own, and they are appended in
+	// the order of the tables. A stable sort by version keeps both, so this is
+	// the order of the feed without comparing a key here.
+	sort.SliceStable(all, func(i, j int) bool { return all[i].Version < all[j].Version })
 	if len(all) > limit {
 		all = all[:limit]
 	}
-
-	next := since
-	if len(all) > 0 {
-		last := all[len(all)-1]
-		next = cursor{
-			Version:   last.Version,
-			UpdatedAt: last.UpdatedAt,
-			ID:        recordKey(last.ID),
-		}.encode()
+	if len(all) == 0 {
+		return nil, since, nil
 	}
-	return all, next, nil
+	out := make([]Change, len(all))
+	for i, e := range all {
+		out[i] = e.Change
+	}
+	last := all[len(all)-1]
+	return out, cursor{Version: last.Version, Table: changeFeedTables[last.table].Table, Key: last.key}.encode(), nil
 }
 
-// changesFromResult converts one table's rows into feed entries. A row whose
+// changesFromResult converts one table's rows into feed entries, and returns the
+// feedKeyExpr of each one. A row whose
 // id, scope or version cannot be decoded is an error: the feed is a sync
 // protocol, and an entry with an empty id or a zero version would corrupt the
 // client's cursor instead of failing.
-func changesFromResult(result *[]QueryResult, kind string) ([]Change, error) {
+func changesFromResult(result *[]QueryResult, kind string) ([]Change, []string, error) {
 	if result == nil || len(*result) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	qr := (*result)[0]
 	if qr.Status != "OK" {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	out := make([]Change, 0, len(qr.Result))
+	keys := make([]string, 0, len(qr.Result))
 	for _, row := range qr.Result {
+		key, _ := row[feedKeyColumn].(string)
+		delete(row, feedKeyColumn)
 		validTo := getTime(row, "valid_to")
 		deleted := !validTo.IsZero()
 
 		id, err := RecordIDString(row["id"])
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		scope, err := RecordIDString(row["scope"])
 		if err != nil {
-			return nil, fmt.Errorf("row %s: scope: %w", id, err)
+			return nil, nil, fmt.Errorf("row %s: scope: %w", id, err)
 		}
 		// version is DEFINE FIELD ... TYPE int DEFAULT 0, so only a row
 		// written before v13 lacks it.
 		var version int64
 		if raw, ok := row["version"]; ok && raw != nil {
 			if version, err = ToInt64(raw); err != nil {
-				return nil, fmt.Errorf("row %s: version: %w", id, err)
+				return nil, nil, fmt.Errorf("row %s: version: %w", id, err)
 			}
 		}
 
@@ -284,8 +359,9 @@ func changesFromResult(result *[]QueryResult, kind string) ([]Change, error) {
 			change.Payload = payload
 		}
 		out = append(out, change)
+		keys = append(keys, key)
 	}
-	return out, nil
+	return out, keys, nil
 }
 
 // localIDOfRow recovers the pushing client's own record id from a stored row.
@@ -319,14 +395,6 @@ func localIDOfRow(row map[string]interface{}) string {
 		}
 	}
 	return ""
-}
-
-// recordKey returns the id half of a "table:key" record id.
-func recordKey(recordID string) string {
-	if _, key, ok := strings.Cut(recordID, ":"); ok {
-		return key
-	}
-	return recordID
 }
 
 // containsString reports whether the slice holds the value.

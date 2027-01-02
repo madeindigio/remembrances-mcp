@@ -199,7 +199,7 @@ func TestChangesFromResultDecodesEveryKindAndRefusesTheRest(t *testing.T) {
 		{"id": "vector_memories:two", "scope": nil, "version": float64(6)},
 		{"id": "vector_memories:three", "version": json.Number("7")},
 	}}}
-	changes, err := changesFromResult(result, "vector")
+	changes, _, err := changesFromResult(result, "vector")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +221,7 @@ func TestChangesFromResultDecodesEveryKindAndRefusesTheRest(t *testing.T) {
 		"scope id": {"id": "vector_memories:x", "scope": 1.5, "version": int64(1)},
 	} {
 		bad := &[]QueryResult{{Status: "OK", Result: []map[string]interface{}{row}}}
-		if got, err := changesFromResult(bad, "vector"); err == nil {
+		if got, _, err := changesFromResult(bad, "vector"); err == nil {
 			t.Errorf("an undecodable %s was accepted: %+v", name, got)
 		}
 	}

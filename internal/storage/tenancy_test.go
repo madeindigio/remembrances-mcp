@@ -7,7 +7,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/principal"
@@ -346,27 +345,23 @@ func TestAnEmptyScopeSetSelectsNothing(t *testing.T) {
 }
 
 func TestCursorRoundTrip(t *testing.T) {
-	want := cursor{
-		Version:   4242,
-		UpdatedAt: time.Date(2026, 9, 4, 10, 30, 0, 123456789, time.UTC),
-		ID:        "01hxyz",
-	}
+	want := cursor{Version: 4242, Table: "entities", Key: "string:01hx|yz"}
 
 	got, err := decodeCursor(want.encode())
 	if err != nil {
 		t.Fatalf("decodeCursor() failed: %v", err)
 	}
-	if got.Version != want.Version || got.ID != want.ID || !got.UpdatedAt.Equal(want.UpdatedAt) {
+	if got != want {
 		t.Fatalf("round trip = %+v, want %+v", got, want)
 	}
 }
 
 func TestCursorRejectsGarbage(t *testing.T) {
-	if c, err := decodeCursor(""); err != nil || c.Version != 0 || c.ID != "" {
+	if c, err := decodeCursor(""); err != nil || c != (cursor{}) {
 		t.Fatalf("the empty cursor must be the start of the feed, got %+v %v", c, err)
 	}
 	// Not base64; too few fields; an unknown format marker; a bad version.
-	for _, bad := range []string{"!!!", "YWJj", "MnwxfDF8eA", "MXxub3BlfDF8eA"} {
+	for _, bad := range []string{"!!!", "YWJj", "M3wxfDF8eA", "MXxub3BlfDF8eA"} {
 		if _, err := decodeCursor(bad); err == nil {
 			t.Errorf("decodeCursor(%q) accepted a malformed token", bad)
 		}
