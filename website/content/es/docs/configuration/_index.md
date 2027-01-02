@@ -162,7 +162,11 @@ función correcta entre las diez primeras en el 91 % de las preguntas en vez del
 vectores del código y deja las memorias como están; después, indexa de nuevo
 cada proyecto de código.
 
-Después no abras el almacén con la versión 3.1.1 o anterior: volvería a usar
+Si un solo modelo sirve para los dos y los vectores del texto y del código
+difieren, el modelo se carga dos veces y ocupa el doble de memoria hasta que
+ejecutes `reembed`.
+
+Después de convertirlo no abras el almacén con la versión 3.1.1 o anterior: volvería a usar
 `mean`.
 
 ### Dimensión de los embeddings

@@ -160,7 +160,10 @@ and bge-m3 the right passage first for 96% instead of 91%. To change it, stop th
 only the code model differs, it clears the code vectors and leaves the
 memories as they are; then index each code project again.
 
-Do not open the datastore with version 3.1.1 or older after that: it would use
+If one model serves both and the text and code vectors differ, the model is
+loaded twice and uses twice the memory until you run `reembed`.
+
+Do not open the datastore with version 3.1.1 or older after converting it: it would use
 `mean` again.
 
 ### Embedding dimension
