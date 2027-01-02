@@ -243,7 +243,7 @@
       "HealthResponse": {
         "properties": {
           "status": {
-            "description": "\"ok\", or \"degraded: \u003ccodes\u003e\" while startup has detected something an operator must act on and the process still serves. The codes are v13-repair-needed, v13-repair-check-failed and fact-index-repair, comma separated.",
+            "description": "\"ok\", or \"degraded: \u003ccodes\u003e\" while startup has detected something an operator must act on and the process still serves. The codes are v13-repair-needed, v13-repair-check-failed, fact-index-repair and newer-schema (a later release migrated the datastore), comma separated.",
             "type": "string"
           }
         },

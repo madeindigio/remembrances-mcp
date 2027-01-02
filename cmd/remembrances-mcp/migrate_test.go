@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage"
+	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
 )
 
 // TestMigrateFailsWhenARepairFailed asserts `migrate` exits 1 and prints
@@ -34,6 +35,17 @@ func TestMigrateFailsWhenARepairFailed(t *testing.T) {
 	storage.MarkDegraded(storage.DegradedV13RepairNeeded)
 	if code := degradedExit(&out); code != 0 || !strings.Contains(out.String(), "repair-v13 --dry-run") {
 		t.Errorf("a pending repair is a notice, not a failure: got %d %q", code, out.String())
+	}
+
+	storage.ClearDegraded()
+	out.Reset()
+	storage.MarkDegraded(storage.DegradedNewerSchema)
+	if code := degradedExit(&out); code != 0 || out.Len() != 0 {
+		t.Errorf("a newer schema is no failure: got %d %q", code, out.String())
+	}
+	storage.MarkDegraded(storage.DegradedFactIndexRepair)
+	if code := degradedExit(&out); code != 1 || !strings.Contains(out.String(), "degraded: fact-index-repair\n") {
+		t.Errorf("a failed repair in a newer schema must exit 1, got %d %q", code, out.String())
 	}
 
 	storage.ClearDegraded()
@@ -137,5 +149,16 @@ func TestRepairV13UsageErrorsExitTwo(t *testing.T) {
 		if code := runRepairV13(context.Background(), args, strings.NewReader(""), &out, &errOut); code != 2 {
 			t.Errorf("%v: expected exit 2, got %d", args, code)
 		}
+	}
+}
+
+func TestReembedAsksForWhatIsLeft(t *testing.T) {
+	plan := &migrations.ReembedPlan{Tables: []migrations.ReembedTablePlan{{Table: "events", Done: true}}}
+	if got := reembedQuestion(plan); got != "Migrate the schema now?" {
+		t.Error(got)
+	}
+	plan.Tables[0].Done = false
+	if got := reembedQuestion(plan); got != "Re-embed now?" {
+		t.Error(got)
 	}
 }

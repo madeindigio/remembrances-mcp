@@ -175,9 +175,12 @@ remembrances-mcp reembed             # pide confirmación (--yes para omitirla)
 embeddings de memorias, eventos y fragmentos de la base de conocimiento a
 partir del texto guardado y reconstruye los índices vectoriales con el nuevo
 ancho. Los embeddings de código se borran y los ficheros indexados se marcan
-como cambiados: ejecuta `code_index_project` en cada proyecto después. Una
-ejecución interrumpida se puede reanudar; hasta que termine el servidor no
-arranca (`reembed-incomplete`).
+como cambiados: ejecuta `code_index_project` en cada proyecto después.
+También se marcan los ficheros que no tienen ningún vector. Una ejecución
+interrumpida se puede reanudar; hasta que termine el servidor no arranca
+(`reembed-incomplete`). Al final, `reembed` también migra el esquema de un
+almacén de la v3.1 o posterior, así que no hace falta ejecutar antes `migrate`.
+Se niega con un almacén que migró una versión más nueva.
 
 ### Transporte
 
