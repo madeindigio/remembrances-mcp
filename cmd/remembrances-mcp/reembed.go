@@ -44,7 +44,8 @@ and rebuilds the pieces of rows cut at another --chunk-size. Rows without
 text (the model refuses an empty text) are skipped and counted; they hold
 a zero vector. Code embeddings are not kept as text: they are
 cleared and the indexed files are marked changed, so re-index each code
-project (code_index_project) afterwards.
+project (code_index_project) afterwards. Files that have no vectors at all,
+as after a run of an older release that stopped, are marked too.
 
 Stop every server that uses this datastore first. The run can be
 interrupted and run again; it resumes where it stopped. It also migrates
@@ -184,7 +185,14 @@ func reembedStore(ctx context.Context, st *storage.SurrealDBStorage, emb, codeEm
 	}
 	if !plan.Pending() && !behind {
 		fmt.Fprintf(out, "Nothing to re-embed: every vector table is at %d and every long memory and event has its pieces.\n", dim)
-		return repairExitOK
+		if plan.CodeFilesWaiting > 0 {
+			fmt.Fprintln(out, codeClearedNotice)
+		}
+		if o.DryRun {
+			return repairExitOK
+		}
+		exit, _ := finishSchema(ctx, st, o.Verbose, errOut)
+		return exit
 	}
 	if o.DryRun {
 		fmt.Fprintln(out, "Nothing was written. Re-run without --dry-run to apply.")
@@ -195,7 +203,7 @@ func reembedStore(ctx context.Context, st *storage.SurrealDBStorage, emb, codeEm
 			fmt.Fprintln(errOut, "stdin is not a terminal: pass --yes to run reembed")
 			return repairExitFailed
 		}
-		fmt.Fprint(out, "Stop every server that uses this datastore and take a backup first. Re-embed now? [y/N] ")
+		fmt.Fprint(out, "Stop every server that uses this datastore and take a backup first. "+reembedQuestion(plan)+" [y/N] ")
 		answer, _ := bufio.NewReader(stdin).ReadString('\n')
 		if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
 			fmt.Fprintln(out, "Not applied.")
@@ -224,15 +232,14 @@ func reembedStore(ctx context.Context, st *storage.SurrealDBStorage, emb, codeEm
 		return repairExitFailed
 	}
 	printReembedReport(out, report)
-	exit := repairExitOK
+	exit, vectorsDone := finishSchema(ctx, st, o.Verbose, errOut)
+	if !vectorsDone {
+		return exit
+	}
 	if behind {
-		if err := st.InitializeSchema(ctx); err != nil {
-			reembedFailure(errOut, o.Verbose, "schema-migration-failed", err)
-			fmt.Fprintln(errOut, "The vectors are done. It can be run again: it goes on with the migrations.")
-			return repairExitFailed
+		if version, err := st.SchemaVersion(ctx); err == nil && version >= storage.TargetSchemaVersion {
+			fmt.Fprintf(out, "Schema is at version %d.\n", version)
 		}
-		fmt.Fprintf(out, "Schema is at version %d.\n", storage.TargetSchemaVersion)
-		exit = degradedExit(errOut)
 	}
 	if err := st.CheckEmbeddingDimension(ctx); err != nil {
 		reembedFailure(errOut, o.Verbose, storage.CodeReembedIncomplete, err)
@@ -240,9 +247,37 @@ func reembedStore(ctx context.Context, st *storage.SurrealDBStorage, emb, codeEm
 	}
 	fmt.Fprintf(out, "The store is at %d dimensions.\n", dim)
 	if cleared(report) {
-		fmt.Fprintln(out, "Code embeddings were cleared: re-index each code project (code_index_project) to rebuild them.")
+		fmt.Fprintln(out, codeClearedNotice)
 	}
 	return exit
+}
+
+const codeClearedNotice = "Code files wait for new embeddings: re-index each code project (code_index_project) to build them."
+
+func reembedQuestion(p *migrations.ReembedPlan) string {
+	if p.Pending() {
+		return "Re-embed now?"
+	}
+	return "Migrate the schema now?"
+}
+
+// finishSchema runs the migrations that are left and what a start checks and
+// repairs. The exit code is not 0 while a repair fails.
+func finishSchema(ctx context.Context, st *storage.SurrealDBStorage, verbose bool, errOut io.Writer) (exit int, vectorsDone bool) {
+	err := st.InitializeSchema(ctx)
+	switch {
+	case err == nil:
+		return degradedExit(errOut), true
+	case errors.Is(err, storage.ErrEmbeddingDimensionMismatch):
+		// Another reembed changed the vectors meanwhile.
+		reembedFailure(errOut, verbose, storage.CodeReembedIncomplete, err)
+		fmt.Fprintln(errOut, "It can be run again: it resumes where it stopped.")
+		return repairExitFailed, false
+	default:
+		reembedFailure(errOut, verbose, "schema-migration-failed", err)
+		fmt.Fprintln(errOut, "The vectors are done. It can be run again: it goes on with the migrations.")
+		return repairExitFailed, true
+	}
 }
 
 // reembedFunc embeds the way each table was written: events with
@@ -289,7 +324,7 @@ func cleared(r *migrations.ReembedReport) bool {
 			return true
 		}
 	}
-	return r.CodeFilesReset > 0
+	return r.CodeFilesReset > 0 || r.CodeFilesWaiting > 0
 }
 
 // printReembedPlan prints the plan: table names and counts only.
@@ -305,6 +340,9 @@ func printReembedPlan(w io.Writer, p *migrations.ReembedPlan) {
 			index = fmt.Sprint(t.IndexDim)
 		}
 		fmt.Fprintf(w, "  %-16s %-8s %-8s index %-8s rows %d, to process %d\n", t.Table, t.Mode, state, index, t.Rows, t.Pending)
+	}
+	if p.CodeFilesLost > 0 {
+		fmt.Fprintf(w, "  code files without vectors that the indexer skips: %d\n", p.CodeFilesLost)
 	}
 	if p.CodeFiles > 0 {
 		fmt.Fprintf(w, "  code files to mark for re-indexing: %d\n", p.CodeFiles)

@@ -18,8 +18,8 @@ const (
 	// tables disagree with each other, or the main and code embedders
 	// produce different widths.
 	CodeEmbeddingDimensionMismatch = "embedding-dimension-mismatch"
-	// CodeReembedIncomplete: a reembed run stopped part way through (an
-	// index is missing or a field is still at the transitional type).
+	// CodeReembedIncomplete: an index is missing or a field is still at the
+	// transitional type, as after a reembed run that stopped part way.
 	CodeReembedIncomplete = "reembed-incomplete"
 	// CodeEmbeddingWidthMismatch: a single vector handed to the storage
 	// layer does not have the configured width.
@@ -46,7 +46,7 @@ func (e *EmbeddingDimensionError) Error() string {
 	stored := joinInts(e.Stored)
 	switch {
 	case e.Code == CodeReembedIncomplete:
-		return fmt.Sprintf("%s: a reembed run did not finish (configured width %d, stored widths %s); run `remembrances-mcp reembed` again, it resumes where it stopped",
+		return fmt.Sprintf("%s: a vector index is missing or a reembed run did not finish (configured width %d, stored widths %s); run `remembrances-mcp reembed`, it does only what is left",
 			e.Code, e.Configured, stored)
 	case len(e.Stored) > 1:
 		return fmt.Sprintf("%s: the store's vector tables use different widths (%s; configured %d); run `remembrances-mcp reembed` to bring every table to %d",
