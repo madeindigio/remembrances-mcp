@@ -29,6 +29,9 @@ const (
 // The four tools that edit source files can damage them. The real program,
 // started in every way it can be, offers them only when told to.
 func TestCodeEditToolsAreOffUnlessAskedFor(t *testing.T) {
+	if os.Getenv("SURREALDB_URL") != "" {
+		t.Skip("the program is started with a store of its own, which needs the embedded engine")
+	}
 	bin := filepath.Join(t.TempDir(), "server")
 	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
