@@ -228,6 +228,18 @@ type CodeSymbolLookup interface {
 	FindCodeSymbols(ctx context.Context, q CodeSymbolQuery) ([]CodeSymbol, error)
 }
 
+// FactSharing tells which of the caller's own facts hide another one: a fact
+// with the same key in a scope the caller also reads. GetFact and ListFacts
+// answer with the caller's own. Standalone for the same reason as
+// CodeSymbolLookup.
+type FactSharing interface {
+	// SharedFactKeys returns the sorted keys that are both in the caller's
+	// write scope and in another readable one. key limits it to one key, ""
+	// looks at all. userID is a legacy label, consulted only when the context
+	// carries no principal.
+	SharedFactKeys(ctx context.Context, userID, key string) ([]string, error)
+}
+
 // RecentActivityLister lists what a caller touched most recently, for
 // last_to_remember. Standalone for the same reason as CodeSymbolLookup.
 type RecentActivityLister interface {

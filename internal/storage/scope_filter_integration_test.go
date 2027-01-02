@@ -69,7 +69,7 @@ func TestScopeFilterSelectsTheReadableRows(t *testing.T) {
 			for kind, clause := range map[string]struct {
 				text string
 				live bool
-			}{"where": {c.where(), true}, "whereByScope": {c.whereByScope(), true}, "whereByScopeInVersionOrder": {c.whereByScopeInVersionOrder(), true}, "whereAny": {c.whereAny(), false}} {
+			}{"where": {c.where(), true}, "whereByScope": {c.whereByScope(), true}, "whereAny": {c.whereAny(), false}} {
 				var want []string
 				for _, r := range rows {
 					if r.org == org && containsString(sc, r.scope) && (r.live || !clause.live) {
@@ -150,7 +150,7 @@ func TestScopeFilterLeavesEachReadItsIndex(t *testing.T) {
 			{"SELECT id FROM events " + c.where("subject = 's'"), "idx_events_subject", "idx_events_valid"},
 			{"SELECT id FROM kv_memories " + c.whereByScope(), "idx_kv_valid", "idx_kv_org_version"},
 			{"SELECT count() FROM kv_memories " + c.whereByScope() + " GROUP ALL", "", "BitmapScan"}, // counted from the index, no row read
-			{"SELECT id, version FROM kv_memories " + c.whereByScopeInVersionOrder() + " ORDER BY version", "idx_kv_valid", "idx_kv_org_version"},
+			{"SELECT id, version, " + ownFact + " AS own FROM kv_memories " + c.whereByScope() + " ORDER BY own DESC, version DESC", "idx_kv_valid", "idx_kv_org_version"},
 		} {
 			rows, err := tn.st.Query(context.Background(), "RETURN [{ plan: ("+tc.query+" EXPLAIN) }];", c.params(nil))
 			if err != nil || len(rows) == 0 {
