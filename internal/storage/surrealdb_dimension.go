@@ -120,11 +120,11 @@ func (s *SurrealDBStorage) checkEmbeddingDimension(ctx context.Context, version 
 	if err != nil {
 		return fmt.Errorf("read the vector index definitions: %w", err)
 	}
-	return checkVectorColumns(cols, EmbeddingDimension(), version >= migrations.TargetVersion)
+	return checkVectorColumns(cols, EmbeddingDimension(), version >= migrations.ReembedMinVersion)
 }
 
 // checkVectorColumns is the decision of CheckEmbeddingDimension. complete is
-// true when the store's migrations have all run, so every defined vector
+// true from migrations.ReembedMinVersion on, when every defined vector
 // column must carry its index at the field's width; below that a missing
 // index is a migration still to run, not an interrupted reembed.
 func checkVectorColumns(cols []migrations.VectorColumn, configured int, complete bool) error {

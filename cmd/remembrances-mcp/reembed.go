@@ -47,7 +47,8 @@ cleared and the indexed files are marked changed, so re-index each code
 project (code_index_project) afterwards.
 
 Stop every server that uses this datastore first. The run can be
-interrupted and run again; it resumes where it stopped. Take a backup
+interrupted and run again; it resumes where it stopped. It also migrates
+the schema of a store from v3.1 on, at the end. Take a backup
 first (surreal export): re-embedding replaces every stored vector.
 
 Exit codes: 0 done (or nothing to do); 1 failed or refused; 2 bad usage;
@@ -147,7 +148,10 @@ func reembedStore(ctx context.Context, st *storage.SurrealDBStorage, emb, codeEm
 		reembedFailure(errOut, o.Verbose, "schema-version-unreadable", err)
 		return repairExitFailed
 	}
-	if version < storage.TargetSchemaVersion {
+	// Its migrations run at the end: they refuse a store that an earlier run
+	// left half way.
+	behind := version < storage.TargetSchemaVersion
+	if version < migrations.ReembedMinVersion {
 		fmt.Fprintf(errOut, "the datastore is at schema version %d; run remembrances-mcp migrate first (it brings it to %d at the store's own width)\n",
 			version, storage.TargetSchemaVersion)
 		return repairExitFailed
@@ -172,7 +176,10 @@ func reembedStore(ctx context.Context, st *storage.SurrealDBStorage, emb, codeEm
 		return repairExitFailed
 	}
 	printReembedPlan(out, plan)
-	if !plan.Pending() {
+	if behind {
+		fmt.Fprintf(out, "  schema: version %d, migrated to %d at the end\n", version, storage.TargetSchemaVersion)
+	}
+	if !plan.Pending() && !behind {
 		fmt.Fprintf(out, "Nothing to re-embed: every vector table is at %d and every long memory and event has its pieces.\n", dim)
 		return repairExitOK
 	}
@@ -214,6 +221,16 @@ func reembedStore(ctx context.Context, st *storage.SurrealDBStorage, emb, codeEm
 		return repairExitFailed
 	}
 	printReembedReport(out, report)
+	exit := repairExitOK
+	if behind {
+		if err := st.InitializeSchema(ctx); err != nil {
+			reembedFailure(errOut, o.Verbose, "schema-migration-failed", err)
+			fmt.Fprintln(errOut, "The vectors are done. It can be run again: it goes on with the migrations.")
+			return repairExitFailed
+		}
+		fmt.Fprintf(out, "Schema is at version %d.\n", storage.TargetSchemaVersion)
+		exit = degradedExit(errOut)
+	}
 	if err := st.CheckEmbeddingDimension(ctx); err != nil {
 		reembedFailure(errOut, o.Verbose, storage.CodeReembedIncomplete, err)
 		return repairExitFailed
@@ -222,7 +239,7 @@ func reembedStore(ctx context.Context, st *storage.SurrealDBStorage, emb, codeEm
 	if cleared(report) {
 		fmt.Fprintln(out, "Code embeddings were cleared: re-index each code project (code_index_project) to rebuild them.")
 	}
-	return repairExitOK
+	return exit
 }
 
 // reembedFunc embeds the way each table was written: events with

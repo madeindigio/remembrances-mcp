@@ -38,6 +38,12 @@ import (
 // MemoryPiecesVersion is the schema version that adds memory pieces.
 const MemoryPiecesVersion = 18
 
+// ReembedMinVersion is the schema version from which Reembed can work and a
+// vector column without its index is a reembed that stopped. It is the one of
+// the first release with reembed. It stays when later versions come: a store
+// that one of them finds half way needs reembed before its migrations.
+const ReembedMinVersion = MemoryPiecesVersion
+
 // VectorPiecesTable is the table of the piece vectors of vector_memories.
 const VectorPiecesTable = "vector_pieces"
 
