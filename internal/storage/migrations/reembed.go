@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 )
 
 // Reembed modes: how a vector table is brought to a new width.
@@ -729,10 +730,9 @@ func reembedRows(ctx context.Context, exec Executor, embed ReembedFunc, table st
 // without MIGRATE EXISTING ROWS. Relaxing to option<...> falls back to NONE
 // (a vector at the old width is dropped and stays pending). Requiring the
 // type again needs a constant of the sized type as the fallback, N zeros;
-// it is never used, because every row is at N by then. The migration name
-// carries the width and the phase, so a resumed run reuses its own name with
-// the same transform, as the engine requires, and a later reembed to
-// another width gets a new one.
+// it is never used, because every row is at N by then. The engine
+// runs a migration name once and ignores it silently after that, so each call
+// has its own: a store can come back to a width it had before.
 func reembedFieldStatement(ctx context.Context, exec Executor, level int, table, field string, dim int, optional bool, phase string) string {
 	stmt := vectorField(field, table, dim, optional)
 	if level < MigrateRowsLevel {
@@ -750,6 +750,6 @@ func reembedFieldStatement(ctx context.Context, exec Executor, level int, table,
 		}
 		fallback = "[" + strings.Join(zeros, ",") + "]"
 	}
-	name := fmt.Sprintf("reembed_%s_%s_%d_%s", migrationIdent(table), migrationIdent(field), dim, phase)
+	name := fmt.Sprintf("reembed_%s_%s_%d_%s_%d", migrationIdent(table), migrationIdent(field), dim, phase, time.Now().UnixNano())
 	return strings.TrimSuffix(stmt, ";") + fmt.Sprintf(" MIGRATE EXISTING ROWS AS %s USING $value FALLBACK %s;", name, fallback)
 }

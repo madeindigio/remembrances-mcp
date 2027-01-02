@@ -437,6 +437,34 @@ func Main() {
 		defer storageInstance.Close()
 	}
 
+	// How the GGUF models pool their tokens, before they are loaded: a store
+	// with vectors keeps the pooling they were built with.
+	var recordPooling func() error
+	if ps, ok := storageInstance.(poolingStore); ok {
+		plan, err := planPooling(ctx, cfg, ps)
+		if err == nil && plan.state.Rebuilding() {
+			err = errPoolingRebuilding
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "refusing to start: %v\n", err)
+			os.Exit(1)
+		}
+		use := plan.serve()
+		plan.apply(cfg)
+		// Only once the schema is accepted: the store may be refused.
+		recordPooling = func() error {
+			if notice := plan.notice(); notice != "" {
+				slog.Warn("remembrances-mcp reembed would build the vectors again", "reason", codeGGUFPooling, "detail", notice)
+				fmt.Fprintf(os.Stderr, "%s: %s; remembrances-mcp reembed would build them again\n", codeGGUFPooling, notice)
+			}
+			rec := plan.record(use, false, false)
+			if rec.Pooling == plan.state.Pooling {
+				return nil
+			}
+			return ps.WritePooling(ctx, rec)
+		}
+	}
+
 	// The embedders are created before the schema: the schema's vector width
 	// is the width the embedder produces, and a store built at another width
 	// is refused before anything is written to it.
@@ -491,6 +519,13 @@ func Main() {
 		}
 		slog.Error("failed to initialize storage schema", "error", err)
 		os.Exit(1)
+	}
+
+	if recordPooling != nil {
+		if err := recordPooling(); err != nil {
+			slog.Error("failed to record the embedding pooling", "error", err)
+			os.Exit(1)
+		}
 	}
 
 	// Memories hidden by v2.4.0 are repaired by the operator, not here: say

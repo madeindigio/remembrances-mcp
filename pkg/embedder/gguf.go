@@ -1,6 +1,7 @@
 package embedder
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -50,6 +51,10 @@ type GGUFConfig struct {
 	// MaxTokens caps tokens per call; <=0 reads GOMEM_GGUF_MAX_TOKENS, then
 	// falls back to DefaultGGUFMaxTokens.
 	MaxTokens int
+	// Pooling is mean, cls or last; "" is mean. It does not follow the model
+	// file by itself, because a store may hold vectors built another way: see
+	// WantedGGUFPooling.
+	Pooling string
 }
 
 // NewGGUFEmbedder creates a new GGUFEmbedder with the default token cap
@@ -80,6 +85,10 @@ func NewGGUFEmbedderFromConfig(cfg GGUFConfig) (*GGUFEmbedder, error) {
 		threads = 8
 	}
 	maxTokensCap := resolveGGUFMaxTokens(cfg.MaxTokens)
+	pooling, ok := ggufPoolings[cfg.Pooling]
+	if !ok {
+		return nil, fmt.Errorf("unknown GGUF pooling %q: use mean, cls or last", cfg.Pooling)
+	}
 
 	// Context, batch and ubatch are all min(n_ctx_train, cap): a non-causal
 	// embedding model must see the whole sequence in one ubatch.
@@ -88,7 +97,7 @@ func NewGGUFEmbedderFromConfig(cfg GGUFConfig) (*GGUFEmbedder, error) {
 		ThreadsBatch: threads,
 		GPULayers:    cfg.GPULayers,
 		MaxTokens:    uint32(maxTokensCap),
-		Pooling:      llama.PoolingMean,
+		Pooling:      pooling,
 		Attention:    llama.AttentionNonCausal,
 		Normalize:    2,
 	})
@@ -117,6 +126,7 @@ func NewGGUFEmbedderFromConfig(cfg GGUFConfig) (*GGUFEmbedder, error) {
 		"train_context_tokens", model.NCtxTrain(),
 		"max_tokens_cap", maxTokensCap,
 		"token_counting", model.CanCountTokens(),
+		"pooling", cmp.Or(cfg.Pooling, PoolingMean),
 		"dimension", embedder.dimension)
 
 	return embedder, nil

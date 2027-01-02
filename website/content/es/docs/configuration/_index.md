@@ -146,6 +146,28 @@ Y para acceder a una instancia remota de SurrealDB 4.x (si se define, se usa en 
 - `gguf-model-path`: Ruta al archivo de modelo GGUF
 - `gguf-threads`: Número de hilos (0 = auto-detectar)
 - `gguf-gpu-layers`: Capas GPU a descargar (0 = solo CPU)
+- `gguf-pooling`, `code-gguf-pooling`: Cómo convierte el modelo los vectores de
+  sus tokens en uno solo: `mean`, `cls` o `last` (por defecto, lo que declara el
+  fichero del modelo)
+
+Las versiones hasta la 3.1.1 usaban siempre `mean`, que es correcto para
+nomic-embed-text y no para los modelos que declaran `cls`, como bge-m3 y
+CodeRankEmbed. El servidor nunca mezcla los dos: un almacén que ya tiene
+vectores conserva el suyo, el servidor lo dice al arrancar
+(`gguf-pooling-differs`) y las búsquedas funcionan como antes. La mejora es
+pequeña, así que no corre prisa: en nuestras pruebas, CodeRankEmbed tenía la
+función correcta entre las diez primeras en el 91 % de las preguntas en vez del
+90 %, y bge-m3 acertaba a la primera en el 96 % en vez del 91 %. Para cambiarlo, detén el servidor y ejecuta
+`remembrances-mcp reembed`. Si solo difiere el modelo de código, borra los
+vectores del código y deja las memorias como están; después, indexa de nuevo
+cada proyecto de código.
+
+Si un solo modelo sirve para los dos y los vectores del texto y del código
+difieren, el modelo se carga dos veces y ocupa el doble de memoria hasta que
+ejecutes `reembed`.
+
+Después de convertirlo no abras el almacén con la versión 3.1.1 o anterior: volvería a usar
+`mean`.
 
 ### Dimensión de los embeddings
 
