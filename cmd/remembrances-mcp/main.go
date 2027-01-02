@@ -450,7 +450,7 @@ func Main() {
 			os.Exit(1)
 		}
 		use := plan.serve()
-		cfg.GGUFPooling, cfg.CodeGGUFPooling = use.Text, use.Code
+		plan.apply(cfg)
 		// Only once the schema is accepted: the store may be refused.
 		recordPooling = func() error {
 			if notice := plan.notice(); notice != "" {

@@ -330,6 +330,19 @@ func TestPoolingRecordFollowsTheVectors(t *testing.T) {
 	if p := c.start(shared); !p.code || p.text || p.notice() == "" {
 		t.Errorf("one model for both must tell about the code: %+v %q", p, p.notice())
 	}
+	// One model for both, with vectors of two kinds: each keeps its own.
+	again := *shared
+	p := c.start(&again)
+	p.apply(&again)
+	if !again.HasCodeSpecificEmbedder() || again.GetCodeGGUFModelPath() != onMean || again.GGUFPooling != "mean" || again.CodeGGUFPooling != "cls" {
+		t.Errorf("the code must keep cls: %+v", p.serve())
+	}
+	// Without a difference, the model is loaded once.
+	one := *shared
+	(poolingPlan{shared: true, hasText: true, have: storage.Pooling{Text: "mean"}, want: storage.Pooling{Text: "cls", Code: "cls"}}).apply(&one)
+	if one.HasCodeSpecificEmbedder() || one.GGUFPooling != "mean" {
+		t.Error("the model must be loaded once")
+	}
 	c.start(ollama)
 	if p := c.start(separate); p.differs() || p.notice() != "" || p.serve() != (storage.Pooling{Text: "mean", Code: "cls"}) {
 		t.Errorf("back to the code model: %+v, serves %+v, %q", p, p.serve(), p.notice())

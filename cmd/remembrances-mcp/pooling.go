@@ -54,16 +54,23 @@ func (p poolingPlan) serve() storage.Pooling {
 	if out.Code != "" && p.hasCode {
 		out.Code = p.have.Code
 	}
-	if p.shared {
-		// One model can only pool in one way: as the text, or as the code when
-		// there is nothing else.
-		if p.hasText || !p.hasCode {
-			out.Code = out.Text
-		} else {
-			out.Text = out.Code
-		}
+	// With one model, the kind without vectors follows the other one: the file
+	// is loaded twice only when both have vectors and they differ.
+	if p.shared && !p.hasCode {
+		out.Code = out.Text
+	} else if p.shared && !p.hasText {
+		out.Text = out.Code
 	}
 	return out
+}
+
+// apply makes the embedders of this process use the pooling of the vectors.
+func (p poolingPlan) apply(cfg *config.Config) {
+	use := p.serve()
+	cfg.GGUFPooling, cfg.CodeGGUFPooling = use.Text, use.Code
+	if p.shared && use.Text != use.Code {
+		cfg.CodeGGUFModelPath = cfg.GetGGUFModelPath()
+	}
 }
 
 // planPooling reads the model files and the store. It writes nothing.
@@ -129,8 +136,8 @@ func (p poolingPlan) notice() string {
 	if p.code {
 		say("code", p.have.Code, p.want.Code)
 	}
-	if use := p.serve().Code; p.hasCode && use != "" && use != p.have.Code {
-		out = append(out, fmt.Sprintf("the code vectors were built with pooling %s and the model that now serves them uses %s", p.have.Code, use))
+	if use := p.serve(); p.shared && use.Text != use.Code {
+		out = append(out, "the GGUF model is loaded twice, because the text and the code vectors have different poolings")
 	}
 	return strings.Join(out, "; ")
 }
