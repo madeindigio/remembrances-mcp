@@ -320,13 +320,16 @@ func TestFeedWithManyWriters(t *testing.T) {
 				case <-done:
 					running = false
 				default:
+					written := writes.Load() > 0
 					page, next, err := st.ListChanges(ctx, "", cursor, 1000)
 					if err != nil {
 						t.Error(err)
 						return
 					}
 					if polls.Add(1); len(page) == 0 {
-						empty++
+						if written {
+							empty++
+						}
 					} else if next == cursor {
 						t.Error("the cursor did not advance")
 						return
@@ -335,8 +338,7 @@ func TestFeedWithManyWriters(t *testing.T) {
 					cursor = next
 				}
 			}
-			// The first poll can come before the first write.
-			if empty > 1 {
+			if empty > 0 {
 				t.Errorf("%d polls gave nothing while there were writes", empty)
 			}
 			for {
@@ -356,4 +358,107 @@ func TestFeedWithManyWriters(t *testing.T) {
 	}
 	consumers.Wait()
 	t.Logf("%d writes, %d polls", writes.Load(), polls.Load())
+}
+
+// Writes of many rows at once, each longer than it is alone. FEED_ROUNDS makes
+// it longer.
+func TestFeedWithManyWritersOfManyRows(t *testing.T) {
+	tn := newTenants(t)
+	ctx, st := as(tn.alice), tn.st
+	st.feedSettle = 0 // the real time
+	rounds, err := strconv.Atoi(os.Getenv("FEED_ROUNDS"))
+	if err != nil {
+		rounds = 1
+	}
+	pieces := make([][]float32, 50)
+	for i := range pieces {
+		pieces[i] = vec(i)
+	}
+	var mu sync.Mutex
+	longest := map[string]time.Duration{}
+	write := func(name string, run func() error) bool {
+		start := time.Now()
+		err := run()
+		mu.Lock()
+		longest[name] = max(longest[name], time.Since(start).Round(time.Millisecond))
+		mu.Unlock()
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		return err == nil
+	}
+	var writers sync.WaitGroup
+	for g := range 12 {
+		writers.Add(1)
+		go func() {
+			defer writers.Done()
+			for round := range rounds {
+				name := fmt.Sprint(g, "-", round)
+				var event string
+				ok := write("IndexVectorPieces", func() error { return st.IndexVectorPieces(ctx, "", name, vec(g), pieces, nil) }) &&
+					write("UpdateVectorPieces", func() error {
+						found, err := st.query(ctx, "SELECT id FROM vector_memories WHERE content = $name", map[string]interface{}{"name": name})
+						if err != nil {
+							return err
+						}
+						return st.UpdateVectorPieces(ctx, extractRecordID((*found)[0].Result[0]["id"]), "", name+" again", vec(g), pieces, nil)
+					}) &&
+					write("SaveEventPieces", func() error {
+						_, _, err := st.SaveEventPieces(ctx, "", "s", name, vec(g), pieces, nil)
+						return err
+					}) &&
+					write("SaveEventPieces, a few", func() (err error) {
+						event, _, err = st.SaveEventPieces(ctx, "", "s", name, vec(g), pieces[:5], nil)
+						return err
+					}) &&
+					write("DeleteEvent", func() error { return st.DeleteEvent(ctx, event, "") })
+				for i := 0; ok && i < 50; i++ {
+					ok = write("CreateEntity", func() error { return st.CreateEntity(ctx, "person", name, nil) })
+				}
+				if !ok || !write("DeleteEntity", func() error { return st.DeleteEntity(ctx, name) }) {
+					return
+				}
+			}
+		}()
+	}
+	done := make(chan struct{})
+	go func() { writers.Wait(); close(done) }()
+	facts := make(chan struct{})
+	go func() {
+		defer close(facts)
+		for i := 0; ; i++ {
+			select {
+			case <-done:
+				return
+			case <-time.After(10 * time.Millisecond):
+				if !write("SaveFact", func() error { return st.SaveFact(ctx, "", fmt.Sprint("fact", i), "x") }) {
+					return
+				}
+			}
+		}
+	}()
+
+	seen, cursor := map[string]Change{}, ""
+	for running := true; ; {
+		select {
+		case <-facts:
+			running = false
+		default:
+		}
+		page, next, err := st.ListChanges(ctx, "", cursor, 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range page {
+			seen[c.ID] = c
+		}
+		cursor = next
+		if !running && len(page) == 0 {
+			break
+		}
+	}
+	<-done
+	wantDelivered(t, st, "many writers", seen, "mem_scope:a1", "vector_memories", "events", "entities", "kv_memories")
+	noLeases(t, st)
+	t.Logf("%d rows, the longest writes: %v", len(seen), longest)
 }

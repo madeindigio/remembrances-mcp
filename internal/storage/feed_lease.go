@@ -30,6 +30,16 @@ import (
 // So one that lasts longer than its lease fails, and never commits below a
 // cursor. The same happens when the client stops waiting and the server goes on:
 // the client deletes the lease, and the write cannot commit any more.
+//
+// Every write that can change more than a few rows has one, whatever it finds to
+// change. With many writers at once, 50 rows can already take longer than
+// feedSettleTime. To count the rows first would save 3 to 4 ms when they are few,
+// but more can come after the count. A write has none when it changes one row, or
+// one and its history.
+//
+// A caller without a principal writes under a label. Labels share the store by
+// design, and each can change the rows of the unassigned scope. So a long write
+// of one holds the feed of that scope too, also when it changes no row there.
 
 // feedLeaseTime is how long a crash can stop the feed of a scope. It is far
 // more than the largest write takes, because a write that passes it may fail.
@@ -53,15 +63,6 @@ const isFeedLease = "floor > 0"
 
 // feedLeaseTries bounds the attempts of a write that lost its lease.
 const feedLeaseTries = 3
-
-// feedLeaseRows is from how many rows, or vectors of one row, a write of a size
-// that only the data tells takes a lease. 50 pieces of a vector are deleted in
-// 0.1 s, and a write without a lease has feedSettleTime.
-const feedLeaseRows = 50
-
-// feedLeaseEventPieces is the same for deleting an event, whose vectors are in one
-// row that is written again: 50 take 0.1 s and 200 take 0.4 s.
-const feedLeaseEventPieces = 5
 
 // FeedLease is what a long write adds to its transaction.
 type FeedLease struct {
@@ -179,23 +180,6 @@ func (s *SurrealDBStorage) commit(ctx context.Context, t *tenancy, scopes []stri
 		_, err = s.query(ctx, plain, params)
 	}
 	return err
-}
-
-// leaseForRows returns the scopes of the lease for a write that changes the
-// live rows of table with condition, or none when they are not more than few.
-func (s *SurrealDBStorage) leaseForRows(ctx context.Context, t *tenancy, few int, table, condition string, own map[string]interface{}) ([]string, error) {
-	result, err := s.query(ctx, fmt.Sprintf("SELECT count() AS n FROM %s %s GROUP ALL", table, t.whereWritable(condition)), t.params(own))
-	if err != nil {
-		return nil, fmt.Errorf("failed to count the rows to change: %w", err)
-	}
-	if result == nil || len(*result) == 0 || len((*result)[0].Result) == 0 {
-		return nil, nil
-	}
-	n, err := ToInt((*result)[0].Result[0]["n"])
-	if err != nil || n <= few {
-		return nil, err
-	}
-	return t.writableScopes(), nil
 }
 
 // dropExpiredLeases deletes the expired leases of the scopes of params.

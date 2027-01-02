@@ -63,7 +63,7 @@ func (s *SurrealDBStorage) IndexVectorPieces(ctx context.Context, userID, conten
 	}
 
 	var lease []string
-	if len(pieces) > feedLeaseRows {
+	if len(pieces) > 0 {
 		lease = []string{t.p.WriteScope}
 	}
 	if err := s.commit(ctx, t, lease, vectorCompanionWrite(t, nil, len(pieces) > 0), query, params); err != nil {
@@ -363,13 +363,6 @@ func (s *SurrealDBStorage) UpdateVectorPieces(ctx context.Context, id, userID, c
 		params["pieces"] = pieceParams(pieces)
 		params["piece_count"] = len(pieces)
 	}
-	lease, err := s.leaseForRows(ctx, t, feedLeaseRows, migrations.VectorPiecesTable, piecesOfVector, map[string]interface{}{"id_key": key})
-	if err != nil {
-		return err
-	}
-	if len(pieces) > feedLeaseRows {
-		lease = t.writableScopes()
-	}
 
 	stmts := []string{
 		"BEGIN TRANSACTION;",
@@ -383,7 +376,7 @@ func (s *SurrealDBStorage) UpdateVectorPieces(ctx context.Context, id, userID, c
 		stmts = append(stmts, strings.TrimSpace(vectorMemoryCreate(t))+";")
 	}
 	stmts = append(stmts, "COMMIT TRANSACTION;")
-	if err := s.commit(ctx, t, lease, vectorCompanionWrite(t, []string{vectorInvalidate(t)}, len(pieces) > 0), strings.Join(stmts, "\n"), params); err != nil {
+	if err := s.commit(ctx, t, t.writableScopes(), vectorCompanionWrite(t, []string{vectorInvalidate(t)}, len(pieces) > 0), strings.Join(stmts, "\n"), params); err != nil {
 		return fmt.Errorf("failed to update vector: %w", err)
 	}
 
@@ -427,11 +420,7 @@ func (s *SurrealDBStorage) DeleteVector(ctx context.Context, id, userID string) 
 		return err
 	}
 	params := t.params(map[string]interface{}{"id_key": key})
-	lease, err := s.leaseForRows(ctx, t, feedLeaseRows, migrations.VectorPiecesTable, piecesOfVector, map[string]interface{}{"id_key": key})
-	if err != nil {
-		return err
-	}
-	if err := s.commit(ctx, t, lease, companionWrite{
+	if err := s.commit(ctx, t, t.writableScopes(), companionWrite{
 		rows: vectorMemoryInvalidate(t), after: []string{vectorPiecesInvalidate(t)},
 	}, "BEGIN TRANSACTION;\n"+vectorInvalidate(t)+";\nCOMMIT TRANSACTION;", params); err != nil {
 		return fmt.Errorf("failed to delete vector: %w", err)

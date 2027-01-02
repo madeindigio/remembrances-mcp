@@ -57,8 +57,12 @@ type ChangeLister interface {
 	//
 	// When the last change is very recent it waits up to feedSettleTime, so
 	// that no write that is not committed yet is passed. While a long write
-	// runs in scope, what comes after it waits. The cursor advances
-	// whenever there are changes. A change is always the present state of its
+	// runs in scope, what comes after it waits. A caller whose deadline is
+	// sooner than that wait can get nothing but the error, each time.
+	//
+	// The cursor advances with every page that has rows. A page can be empty,
+	// with the same cursor, while there are changes: a row that is changed
+	// again within feedSettleTime, over and over, comes once it rests. A change is always the present state of its
 	// row, so to read a part again and apply it by id is harmless.
 	ListChanges(ctx context.Context, scope, since string, limit int) ([]Change, string, error)
 }
@@ -228,7 +232,8 @@ func (c cursor) record() string {
 	return "type::record($__since_table, " + key + ")"
 }
 
-// ListChanges implements ChangeLister.
+// ListChanges implements ChangeLister. It gives ctx's error, and no page, when
+// ctx ends before the last change is feedSettleTime old.
 func (s *SurrealDBStorage) ListChanges(ctx context.Context, scope, since string, limit int) ([]Change, string, error) {
 	t, err := s.scope(ctx, "")
 	if err != nil {
@@ -302,15 +307,14 @@ func (s *SurrealDBStorage) ListChanges(ctx context.Context, scope, since string,
 // A row takes its version when it is written and is seen when its transaction
 // commits, so a higher version of another writer can be seen first. A consumer
 // that moved its cursor there never got the lower one. Versions are handed out
-// in order, so
-// once this time has passed since a version was taken, every write with a lower
-// one has committed or failed, if none takes longer.
+// in order, so once this time has passed since a version was taken, every write
+// with a lower one has committed or failed, if none takes longer.
 //
 // With 8 writers on a loaded machine, about 20,000 writes of facts, vectors,
 // events and relationships took at most 240 ms from the call to the answer, on
-// both engines. This is 8 times that. A write that can take longer has a lease
-// (feed_lease.go), which is a short write itself. A write without one that is
-// longer all the same can still be passed.
+// both engines. A write of many rows or vectors takes much longer there, so it
+// has a lease (feed_lease.go), which is a short write itself. A write without
+// one that is longer than this all the same can still be passed.
 //
 // A reader waits only when the last row of its page is newer than this, so
 // reading what is old has no delay and writers pay nothing.
