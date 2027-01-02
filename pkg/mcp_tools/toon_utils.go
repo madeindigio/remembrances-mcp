@@ -1,6 +1,8 @@
 package mcp_tools
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"sort"
 
@@ -13,9 +15,48 @@ import (
 func MarshalTOON(data interface{}) string {
 	out, err := toon.MarshalString(data, toon.WithLengthMarkers(true))
 	if err != nil {
+		// The encoder takes no named types, such as treesitter.Language. JSON
+		// does, and leaves only types that the encoder takes.
+		if plain, perr := plainValue(data); perr == nil {
+			out, err = toon.MarshalString(plain, toon.WithLengthMarkers(true))
+		}
+	}
+	if err != nil {
 		return fmt.Sprintf("error: failed to marshal to TOON: %v", err)
 	}
 	return out
+}
+
+func plainValue(data interface{}) (interface{}, error) {
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return nil, err
+	}
+	var plain interface{}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	err = dec.Decode(&plain)
+	return wholeNumbers(plain), err
+}
+
+// wholeNumbers turns the integers of a decoded JSON value into int64: the
+// encoder reads a json.Number as a float, which changes the large ones.
+func wholeNumbers(v interface{}) interface{} {
+	switch x := v.(type) {
+	case map[string]interface{}:
+		for k := range x {
+			x[k] = wholeNumbers(x[k])
+		}
+	case []interface{}:
+		for i := range x {
+			x[i] = wholeNumbers(x[i])
+		}
+	case json.Number:
+		if n, err := x.Int64(); err == nil {
+			return n
+		}
+	}
+	return v
 }
 
 // MarshalYAML is kept for backward compatibility with existing handlers while
