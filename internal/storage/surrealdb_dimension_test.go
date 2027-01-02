@@ -31,7 +31,7 @@ func TestCheckVectorColumns(t *testing.T) {
 		{"index missing after a reembed stopped", []migrations.VectorColumn{col("vector_memories", 0, 384, true), col("events", 384, 384, false)}, 384, true, CodeReembedIncomplete},
 		{"required field left optional", []migrations.VectorColumn{col("vector_memories", 384, 384, true)}, 384, true, CodeReembedIncomplete},
 		{"no width while a reembed runs", []migrations.VectorColumn{{Table: "events", FieldDefined: true}, col("vector_memories", 384, 384, false)}, 384, true, CodeReembedIncomplete},
-		{"index missing below the target version is a migration to run", []migrations.VectorColumn{col("vector_memories", 768, 768, false), col("events", 0, 768, false)}, 768, false, ""},
+		{"index missing below ReembedMinVersion is a migration to run", []migrations.VectorColumn{col("vector_memories", 768, 768, false), col("events", 0, 768, false)}, 768, false, ""},
 		{"partly migrated store at another width", []migrations.VectorColumn{col("vector_memories", 768, 768, false)}, 384, false, CodeEmbeddingDimensionMismatch},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

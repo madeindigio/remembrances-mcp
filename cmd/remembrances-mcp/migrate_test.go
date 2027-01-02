@@ -38,6 +38,17 @@ func TestMigrateFailsWhenARepairFailed(t *testing.T) {
 
 	storage.ClearDegraded()
 	out.Reset()
+	storage.MarkDegraded(storage.DegradedNewerSchema)
+	if code := degradedExit(&out); code != 0 || out.Len() != 0 {
+		t.Errorf("a newer schema is no failure: got %d %q", code, out.String())
+	}
+	storage.MarkDegraded(storage.DegradedFactIndexRepair)
+	if code := degradedExit(&out); code != 1 || !strings.Contains(out.String(), "degraded: fact-index-repair\n") {
+		t.Errorf("a failed repair in a newer schema must exit 1, got %d %q", code, out.String())
+	}
+
+	storage.ClearDegraded()
+	out.Reset()
 	storage.MarkDegraded(storage.DegradedV13RepairCheckFailed)
 	if code := degradedExit(&out); code != 1 || !strings.Contains(out.String(), "v13-repair-check-failed") {
 		t.Errorf("a failed check must exit 1 with its code, got %d %q", code, out.String())

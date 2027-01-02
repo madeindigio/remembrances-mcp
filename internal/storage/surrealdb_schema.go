@@ -37,6 +37,10 @@ func (s *SurrealDBStorage) InitializeSchema(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("failed to get current schema version: %w", err)
 	}
+	if currentVersion > TargetSchemaVersion {
+		slog.Warn(NewerSchemaWarning, "reason", DegradedNewerSchema, "version", currentVersion, "known", TargetSchemaVersion)
+		MarkDegraded(DegradedNewerSchema)
+	}
 
 	// Refuse a store built at another embedding width before anything is
 	// written to it: a migration would render the configured width into new
@@ -99,7 +103,13 @@ const (
 	// are hidden.
 	DegradedV13RepairCheckFailed = "v13-repair-check-failed"
 	DegradedFactIndexRepair      = "fact-index-repair"
+	// DegradedNewerSchema: a later release migrated the store. The server
+	// works with it, because going back a version can be on purpose.
+	DegradedNewerSchema = "newer-schema"
 )
+
+// NewerSchemaWarning is what a program says when it opens such a store.
+const NewerSchemaWarning = "the datastore has a newer schema than this release knows; use the release that migrated it, or a later one"
 
 var (
 	degradedMu    sync.Mutex
