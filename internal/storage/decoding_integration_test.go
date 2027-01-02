@@ -3,6 +3,8 @@
 package storage
 
 import (
+	"context"
+	"fmt"
 	"testing"
 
 	"github.com/madeindigio/remembrances-mcp/v2/pkg/treesitter"
@@ -179,5 +181,51 @@ func TestDecodingSymbolPositions(t *testing.T) {
 	}
 	if _, err := RecordIDString(rows[0]["id"]); err != nil {
 		t.Errorf("id: %v", err)
+	}
+}
+
+// Nothing keeps a running count: the statistics follow every write and delete,
+// and a write does not recount the table into user_stats, which an older
+// store can still hold rows in.
+func TestStatsFollowWritesAndDeletes(t *testing.T) {
+	tn := newTenants(t)
+	alice := as(tn.alice)
+	want := func(when string, facts, docs int) {
+		t.Helper()
+		stats, err := tn.st.GetStats(alice, "")
+		if err != nil {
+			t.Fatalf("GetStats: %v", err)
+		}
+		if stats.KeyValueCount != facts || stats.DocumentCount != docs {
+			t.Errorf("%s: %d facts and %d documents, want %d and %d", when, stats.KeyValueCount, stats.DocumentCount, facts, docs)
+		}
+	}
+	want("empty", 0, 0)
+	label := tn.alice.LegacyUserID
+	if _, err := tn.st.Query(context.Background(), "CREATE user_stats SET user_id = $u, key_value_count = 99, document_count = 99;", map[string]interface{}{"u": label}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tn.st.SaveFact(alice, "label", "k", "v"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tn.st.SaveDocument(alice, "d.md", "doc", vec(2), nil); err != nil {
+		t.Fatal(err)
+	}
+	want("after writing", 1, 1)
+	if err := tn.st.DeleteFact(alice, "label", "k"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tn.st.DeleteDocument(alice, "d.md"); err != nil {
+		t.Fatal(err)
+	}
+	want("after deleting", 0, 0)
+	rows, err := tn.st.Query(context.Background(), "SELECT key_value_count, document_count FROM user_stats;", nil)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("user_stats = %v, %v, want the one seeded row", rows, err)
+	}
+	for _, f := range []string{"key_value_count", "document_count"} {
+		if fmt.Sprint(rows[0][f]) != "99" {
+			t.Errorf("a write refreshed user_stats.%s: %v", f, rows[0][f])
+		}
 	}
 }

@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"fmt"
-	"log/slog"
 
 	"github.com/madeindigio/remembrances-mcp/v2/internal/storage/migrations"
 )
@@ -63,10 +62,6 @@ func (s *SurrealDBStorage) SaveDocument(ctx context.Context, filePath, content s
 		}
 	}
 
-	if err := s.updateUserStat(ctx, t.Principal().LegacyUserID, "document_count", 1); err != nil {
-		slog.Warn("failed to update document_count stat", "error", err)
-	}
-
 	return nil
 }
 
@@ -114,10 +109,6 @@ func (s *SurrealDBStorage) DeleteDocument(ctx context.Context, filePath string) 
 		t.whereWritable("(source_file = $file_path OR file_path = $file_path)"))
 	if err := s.runWrite(ctx, query, t.params(map[string]interface{}{"file_path": filePath})); err != nil {
 		return fmt.Errorf("failed to delete document: %w", err)
-	}
-
-	if err := s.updateUserStat(ctx, t.Principal().LegacyUserID, "document_count", -1); err != nil {
-		slog.Warn("failed to update document_count stat", "error", err)
 	}
 
 	return nil
@@ -242,9 +233,6 @@ func (s *SurrealDBStorage) SaveDocumentChunks(ctx context.Context, filePath stri
 		if err := s.saveDocumentChunksWithCompanion(ctx, t, c, filePath, chunks, embeddings, metadata); err != nil {
 			return err
 		}
-		if err := s.updateUserStat(ctx, t.Principal().LegacyUserID, "document_count", 1); err != nil {
-			slog.Warn("failed to update document_count stat", "error", err)
-		}
 		return nil
 	}
 
@@ -292,11 +280,6 @@ func (s *SurrealDBStorage) SaveDocumentChunks(ctx context.Context, filePath stri
 		}
 	}
 
-	// Update document count stat (count by source_file, not by chunks)
-	if err := s.updateUserStat(ctx, t.Principal().LegacyUserID, "document_count", 1); err != nil {
-		slog.Warn("failed to update document_count stat", "error", err)
-	}
-
 	return nil
 }
 
@@ -329,7 +312,7 @@ func (s *SurrealDBStorage) saveDocumentChunksWithCompanion(ctx context.Context, 
 			"chunk_index": i,
 		}
 	}
-	live := t.where("(source_file = $file_path OR file_path = $file_path)")
+	live := t.whereWritable("(source_file = $file_path OR file_path = $file_path)")
 	create := fmt.Sprintf(`FOR $c IN $chunks {
 	CREATE knowledge_base CONTENT {
 			%suser_id: $user_id,
