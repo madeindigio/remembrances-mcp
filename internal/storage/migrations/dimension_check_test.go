@@ -3,6 +3,7 @@ package migrations
 import (
 	"context"
 	"errors"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -152,11 +153,14 @@ func TestReembedFieldStatementAddsMigrateRowsOnlyWhereNeeded(t *testing.T) {
 		t.Errorf("an empty table needs no clause: %s", empty)
 	}
 	relax := reembedFieldStatement(ctx, rowsExec{rows: true}, 4, "vector_memories", "embedding", 4, true, "relax")
-	if !strings.HasSuffix(relax, "MIGRATE EXISTING ROWS AS reembed_vector_memories_embedding_4_relax USING $value FALLBACK NONE;") {
+	if !regexp.MustCompile(`MIGRATE EXISTING ROWS AS reembed_vector_memories_embedding_4_relax_\d+ USING \$value FALLBACK NONE;$`).MatchString(relax) {
 		t.Errorf("relax: %s", relax)
 	}
 	require := reembedFieldStatement(ctx, rowsExec{rows: true}, 4, "vector_memories", "embedding", 4, false, "require")
-	if !strings.HasSuffix(require, "MIGRATE EXISTING ROWS AS reembed_vector_memories_embedding_4_require USING $value FALLBACK [0.0f,0.0f,0.0f,0.0f];") {
+	if !regexp.MustCompile(`MIGRATE EXISTING ROWS AS reembed_vector_memories_embedding_4_require_\d+ USING \$value FALLBACK \[0\.0f,0\.0f,0\.0f,0\.0f\];$`).MatchString(require) {
 		t.Errorf("require: %s", require)
+	}
+	if again := reembedFieldStatement(ctx, rowsExec{rows: true}, 4, "vector_memories", "embedding", 4, false, "require"); again == require {
+		t.Error("the engine ignores a name it has already run, so each call needs its own")
 	}
 }
