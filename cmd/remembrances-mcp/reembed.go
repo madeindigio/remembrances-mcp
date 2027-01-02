@@ -148,6 +148,9 @@ func reembedStore(ctx context.Context, st *storage.SurrealDBStorage, emb, codeEm
 		reembedFailure(errOut, o.Verbose, "schema-version-unreadable", err)
 		return repairExitFailed
 	}
+	if version > storage.TargetSchemaVersion {
+		fmt.Fprintf(errOut, "warning: %s (version %d, known %d)\n", storage.NewerSchemaWarning, version, storage.TargetSchemaVersion)
+	}
 	// Its migrations run at the end: they refuse a store that an earlier run
 	// left half way.
 	behind := version < storage.TargetSchemaVersion

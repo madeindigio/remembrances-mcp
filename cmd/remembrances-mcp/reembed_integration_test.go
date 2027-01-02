@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"strings"
 	"testing"
@@ -235,6 +236,42 @@ func TestReembedFinishesAStoreOfAnOlderVersion(t *testing.T) {
 			})
 		}
 	}
+}
+
+// A store that a later release migrated opens, with a warning.
+func TestANewerSchemaIsReported(t *testing.T) {
+	ctx := context.Background()
+	t.Cleanup(storage.ClearDegraded)
+	prev, prevLog := storage.EmbeddingDimension(), slog.Default()
+	t.Cleanup(func() { storage.SetEmbeddingDimension(prev); slog.SetDefault(prevLog) })
+	storage.SetEmbeddingDimension(384)
+	newRepairTarget(t).with(t, func(st *storage.SurrealDBStorage) {
+		for _, newer := range []int{0, 1} {
+			storage.ClearDegraded()
+			if err := st.InitializeSchema(ctx); err != nil {
+				t.Fatal(err)
+			}
+			version := storage.TargetSchemaVersion + newer
+			mustQuery(t, st, "UPSERT schema_version:current SET version = $v", map[string]interface{}{"v": version})
+			var log, out, errOut bytes.Buffer
+			slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+			err := st.InitializeSchema(ctx)
+			slog.SetDefault(prevLog)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := storage.DegradedReason(); (got == storage.DegradedNewerSchema) != (newer > 0) || strings.Count(log.String(), storage.NewerSchemaWarning) != newer {
+				t.Errorf("%d newer: %q\n%s", newer, got, &log)
+			}
+			code := reembedStore(ctx, st, &widthEmbedder{width: 384}, nil, reembedOptions{Yes: true}, strings.NewReader(""), &out, &errOut)
+			if code != repairExitOK || strings.Count(errOut.String(), storage.NewerSchemaWarning) != newer {
+				t.Errorf("reembed, %d newer: %d %s", newer, code, &errOut)
+			}
+			if got, _ := st.SchemaVersion(ctx); got != version {
+				t.Errorf("the version is %d now", got)
+			}
+		}
+	})
 }
 
 func TestReembedRefusesAStoreFromBeforeIt(t *testing.T) {
