@@ -69,8 +69,9 @@ func TestExactAndIndexedSearchAgree(t *testing.T) {
 			var want [2]string
 			for i, limit := range []int{0, rd.rows - 1, rd.rows, DefaultExactSearchMaxRows} {
 				withExactSearch(t, limit)
-				few := tn.st.fewReadableRows(ctx, &tenancy{p: rd.p}, "vector_memories")
-				if few != (limit >= rd.rows) {
+				n := tn.st.readableRows(ctx, &tenancy{p: rd.p}, "vector_memories")
+				few := compareAll(n)
+				if few != (limit >= rd.rows) || n != rd.rows {
 					t.Fatalf("%s reads %d rows, limit %d: exact = %v", name, rd.rows, limit, few)
 				}
 				mem, err := tn.st.SearchSimilar(as(rd.p), "", query, 10)
@@ -118,7 +119,7 @@ func TestUncountableRowsSearchWithTheIndex(t *testing.T) {
 	c := &tenancy{p: tn.alice}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if tn.st.fewReadableRows(ctx, c, "no such table") {
+	if n := tn.st.readableRows(ctx, c, "no such table"); n != unknownRows || compareAll(n) {
 		t.Error("a failed count chose the exact search")
 	}
 	where := tn.st.vectorWhere(ctx, c, "no such table", "embedding", "q", 5)

@@ -46,9 +46,10 @@ var VectorIndexes = []struct {
 // HNSW build parameters. SurrealDB computes M0 and LM itself and they are not
 // settable; M and EFC are pinned here so that a change of the engine default
 // (12 and 150) cannot reshape an index. 24 and 300 find more of the rows that
-// few others resemble: for 140 Spanish texts among 20,000 English ones, with
-// 1,024 dimensions, 99.3% of the ten nearest against 96.6%, at the same search
-// time. A store built before keeps its indexes until the operator runs
+// few others resemble: for 140 Spanish texts among 100,000 English ones, with
+// 1,024 dimensions, 96.3% of the ten nearest against 86.7% with the same
+// search. Building took 115 s against 45 s. A store built before keeps its
+// indexes until the operator runs
 // `remembrances-mcp rebuild-indexes`.
 const (
 	hnswM   = 24

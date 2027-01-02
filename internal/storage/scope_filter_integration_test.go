@@ -113,7 +113,7 @@ func TestScopeFilterWithTheVectorIndex(t *testing.T) {
 	}
 	q := make([]float32, EmbeddingDimension())
 	q[0], q[3] = 1, 0.6
-	knn := knnCondition("vector_memories", "embedding", "q", 10)
+	knn := knnCondition("vector_memories", "embedding", "q", 10, knnEF)
 	for name, p := range map[string]*principal.Principal{"alice": tn.alice, "amy": tn.amy, "nosy": tn.nosy, "bob": tn.bob} {
 		c := &tenancy{p: p}
 		run := func(where string) string {

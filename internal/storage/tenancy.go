@@ -92,9 +92,10 @@ func readWhere(n int, live, byScope bool, conditions ...string) string {
 	return "WHERE (" + strings.Join(branches, " OR ") + ")"
 }
 
-// knnEF is how many candidates the HNSW index keeps while it searches. Low
-// values miss rows that few others resemble (see hnswM): with 150, the
-// engine's usual value, one in seven of those was missing.
+// knnEF is the fewest candidates the HNSW index keeps while it searches; see
+// searchEF. With 150, the engine's usual value, it missed 14% of the nearest
+// rows that few others resemble in a store of 20,140, and 28% in one of
+// 100,140.
 const knnEF = 500
 
 // knnCondition renders the HNSW KNN predicate on table.field against $param,
@@ -106,10 +107,10 @@ const knnEF = 500
 // declares an index for: SurrealDB 4 refuses it on a field without an HNSW
 // index ("needs an HNSW or DiskANN index"). Any other field gets the exact
 // form. ef is at least k.
-func knnCondition(table, field, param string, k int) string {
+func knnCondition(table, field, param string, k, ef int) string {
 	for _, vi := range migrations.VectorIndexes {
 		if vi.Table == table && vi.Field == field {
-			return fmt.Sprintf("%s <|%d,%d|> $%s", field, k, max(k, knnEF), param)
+			return fmt.Sprintf("%s <|%d,%d|> $%s", field, k, max(k, ef), param)
 		}
 	}
 	return exactKNNCondition(field, param, k)

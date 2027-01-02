@@ -211,12 +211,12 @@ func (s *SurrealDBStorage) searchVectorPieces(ctx context.Context, t *tenancy, q
 	if k < minPieceFetch {
 		k = minPieceFetch
 	}
-	few := s.fewReadableRows(ctx, t, migrations.VectorPiecesTable)
+	n := s.readableRows(ctx, t, migrations.VectorPiecesTable)
 	where := func(k int) string {
-		if few {
+		if compareAll(n) {
 			return t.whereByScope()
 		}
-		return t.where(knnCondition(migrations.VectorPiecesTable, "embedding", "query_embedding", k))
+		return t.where(knnCondition(migrations.VectorPiecesTable, "embedding", "query_embedding", k, searchEF(n)))
 	}
 	for {
 		query := fmt.Sprintf(`

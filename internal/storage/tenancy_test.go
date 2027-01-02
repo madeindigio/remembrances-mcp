@@ -409,13 +409,22 @@ func TestContentHashMatchesTheSurrealExpression(t *testing.T) {
 // only on a field with an HNSW index (SurrealDB 4 refuses it elsewhere), the
 // exact `<|k,COSINE|>` one otherwise and for searches with selective filters.
 func TestKNNConditionForms(t *testing.T) {
-	if got, want := knnCondition("vector_memories", "embedding", "q", 5), fmt.Sprintf("embedding <|5,%d|> $q", knnEF); got != want {
+	if got, want := knnCondition("vector_memories", "embedding", "q", 5, knnEF), fmt.Sprintf("embedding <|5,%d|> $q", knnEF); got != want {
 		t.Errorf("indexed field: got %q, want %q", got, want)
 	}
-	if got, want := knnCondition("no_such_table", "embedding", "q", 5), "embedding <|5,COSINE|> $q"; got != want {
+	if got, want := knnCondition("no_such_table", "embedding", "q", 5, knnEF), "embedding <|5,COSINE|> $q"; got != want {
 		t.Errorf("unindexed field: got %q, want %q", got, want)
 	}
 	if got, want := exactKNNCondition("embedding", "q", 5), "embedding <|5,COSINE|> $q"; got != want {
 		t.Errorf("exact: got %q, want %q", got, want)
+	}
+}
+
+// TestSearchEFGrowsWithTheReadableRows pins the limits of the index search.
+func TestSearchEFGrowsWithTheReadableRows(t *testing.T) {
+	for n, want := range map[int]int{unknownRows: 500, 10001: 500, 50000: 500, 100000: 1000, 200000: 2000, 5000000: 2000} {
+		if got := searchEF(n); got != want {
+			t.Errorf("%d rows: ef %d, want %d", n, got, want)
+		}
 	}
 }

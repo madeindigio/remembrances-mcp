@@ -183,7 +183,7 @@ and uses the vector index when there are many. Comparing them all never misses
 one; the index is faster for a large share of a large datastore.
 
 - `exact-search-max-rows` (`GOMEM_EXACT_SEARCH_MAX_ROWS`): how many readable
-  rows are still compared one by one (default `5000`). `0` always uses the
+  rows are still compared one by one (default `10000`). `0` always uses the
   index.
 
 New datastores build the vector indexes with parameters that find more of the
@@ -197,7 +197,8 @@ remembrances-mcp rebuild-indexes
 ```
 
 It reads the same configuration as the server, changes no memory, and can be
-interrupted and run again.
+interrupted and run again. For scale: 100,000 memories of 1,024 dimensions took
+about two minutes and 2.5 GB more memory; 20,000 took five seconds and 300 MB.
 
 ### Transport
 

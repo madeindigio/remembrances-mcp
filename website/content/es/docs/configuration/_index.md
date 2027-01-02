@@ -187,7 +187,7 @@ nunca deja fuera ninguna; el índice es más rápido cuando se lee una parte
 grande de un almacén grande.
 
 - `exact-search-max-rows` (`GOMEM_EXACT_SEARCH_MAX_ROWS`): cuántas filas
-  legibles se siguen comparando una a una (por defecto `5000`). Con `0` se usa
+  legibles se siguen comparando una a una (por defecto `10000`). Con `0` se usa
   siempre el índice.
 
 Los almacenes nuevos construyen los índices vectoriales con parámetros que
@@ -202,7 +202,9 @@ remembrances-mcp rebuild-indexes
 ```
 
 Lee la misma configuración que el servidor, no cambia ninguna memoria, y se
-puede interrumpir y repetir.
+puede interrumpir y repetir. Como referencia: con 100.000 memorias de 1.024
+dimensiones tardó unos dos minutos y usó 2,5 GB más de memoria; con 20.000,
+cinco segundos y 300 MB.
 
 ### Transporte
 
