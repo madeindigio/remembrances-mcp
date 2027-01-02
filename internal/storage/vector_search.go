@@ -23,6 +23,9 @@ import (
 //	 8,400       159, 99 ms
 //	12,000                        200, 442 ms
 //
+// (At 100,140 the index of the first two rows had M 12 and EFC 150; the one of
+// the last, the current parameters, which took 348 ms with the old ones.)
+//
 // So the break-even grows with the store. 10,000 costs a small one some tens
 // of milliseconds and saves a large one several hundred.
 const DefaultExactSearchMaxRows = 10000
@@ -69,8 +72,9 @@ func searchEF(n int) int {
 
 // readableRows counts the live rows of table the caller reads, with the filter
 // of the search. The scope index answers without reading the rows (1 to 3 ms
-// in the same measurements). When the count fails, or the caller has too many scopes for that index, it is unknownRows: the search
-// then uses the vector index, with the same filter.
+// in the same measurements). When the count fails, or the caller has too many
+// scopes for that index, it is unknownRows: the search then uses the vector
+// index, with the same filter.
 func (s *SurrealDBStorage) readableRows(ctx context.Context, t *tenancy, table string) int {
 	if len(t.p.ReadScopes()) > maxScopeBranches {
 		return unknownRows
