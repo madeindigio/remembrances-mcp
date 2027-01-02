@@ -87,6 +87,12 @@ type Config struct {
 	// Code monitoring configuration
 	// When true, disables automatic code file watching for projects
 	DisableCodeWatch bool `mapstructure:"disable-code-watch"`
+	// UnsafeCodeEditTools offers the four tools that edit source files
+	// (code_replace_symbol, code_insert_before_symbol,
+	// code_insert_after_symbol, code_delete_symbol). They edit at the
+	// positions stored in the index and can damage a file, so they are off
+	// unless this is set; nothing else turns them on.
+	UnsafeCodeEditTools bool `mapstructure:"unsafe-code-edit-tools"`
 	// RequirePrincipal closes the legacy no-principal storage path (RM-10).
 	// With it on, a storage call whose context carries no principal is an
 	// error instead of a call running as the synthetic local identity. It is
@@ -202,6 +208,7 @@ func Load() (*Config, error) {
 	pflag.String("code-indexing-exclude-patterns", "", "Comma-separated file patterns to exclude from indexing (e.g., Pods,.venv,*.generated.go)")
 	pflag.Int64("code-indexing-max-file-size", 1048576, "Maximum file size to index in bytes (default: 1MB)")
 	pflag.Bool("disable-code-watch", false, "Disable automatic file watching for code projects")
+	pflag.Bool("unsafe-code-edit-tools", false, "Offer the four tools that edit source files by symbol. They can damage files: they edit at the positions stored in the index (env GOMEM_UNSAFE_CODE_EDIT_TOOLS)")
 	pflag.String("code-tools-roots", "", "Comma-separated absolute directories a tenant's code projects may live under (any caller but the local user); empty disables the code indexing, watch and edit tools for tenants")
 	// Version flag is handled here so config package can manage early-exit flags
 	// Also register a version flag with the standard library's flag set so

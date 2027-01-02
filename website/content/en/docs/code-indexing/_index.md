@@ -134,37 +134,9 @@ code_reindex_file({
 
 ## Code Manipulation
 
-Beyond search and navigation, Remembrances provides tools for modifying code:
+Four tools edit source files by symbol: `code_replace_symbol`, `code_insert_before_symbol`, `code_insert_after_symbol` and `code_delete_symbol`.
 
-**Get Symbol Body** – Retrieve the full implementation:
-
-```
-code_get_symbol_body({
-  "project_id": "my-project",
-  "symbol_name": "validateToken"
-})
-```
-
-**Replace Symbol Body** – Update an implementation:
-
-```
-code_replace_symbol_body({
-  "project_id": "my-project",
-  "symbol_name": "validateToken",
-  "new_body": "func validateToken(token string) bool {\n  // New implementation\n}"
-})
-```
-
-**Insert Symbol** – Add new code at a specific location:
-
-```
-code_insert_symbol({
-  "project_id": "my-project",
-  "file_path": "src/services/auth.go",
-  "position": "after:validateToken",
-  "code": "func refreshToken(token string) (string, error) {\n  // Implementation\n}"
-})
-```
+**Off by default since v3.1.2: these tools can damage source files.** They edit at the positions stored in the index and do not check that the file is still the one that was indexed. Edit files with another tool. `unsafe-code-edit-tools: true` in the configuration file turns them on; check every change with `git diff`.
 
 ## Best Practices
 

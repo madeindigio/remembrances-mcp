@@ -162,7 +162,9 @@ Symbols are identified by their "name path" - a hierarchical path within a file:
 | `code_find_references` | Find symbol references |
 | `code_hybrid_search` | Combined semantic + filters |
 
-### Manipulation Tools
+### Manipulation Tools (off by default)
+
+These four tools are off by default since v3.1.2, because they can damage source files: they edit at the positions stored in the index and do not check that the file is still the one that was indexed. `unsafe-code-edit-tools: true` in the configuration file (or `--unsafe-code-edit-tools`, or `GOMEM_UNSAFE_CODE_EDIT_TOOLS=true`) turns them on. Check every change with `git diff`.
 
 | Tool | Description |
 |------|-------------|

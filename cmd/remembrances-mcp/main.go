@@ -123,10 +123,6 @@ This server provides a comprehensive remembrance system with multiple layers for
    • code_get_project_stats: Get statistics for an indexed project
    • code_index_status: Check indexing job status
    • code_find_references: Find all references to a symbol
-   • code_replace_symbol: Replace source code of a symbol
-   • code_insert_after_symbol: Insert code after a symbol
-   • code_insert_before_symbol: Insert code before a symbol
-   • code_delete_symbol: Delete a symbol from code
 
    EVENTS: Store and search temporal events with semantic search
    • save_event: Store a temporal event with content and metadata
@@ -145,7 +141,7 @@ Choose the right tool for your data:
 - Use VECTORS for content you want to find by meaning
 - Use GRAPH for modeling relationships and connections
 - Use KNOWLEDGE BASE for document storage and search
-- Use CODE tools for codebase analysis and manipulation
+- Use CODE tools for codebase analysis
 - Use EVENTS for temporal data and context
 - Use HYBRID SEARCH when you want comprehensive results across all layers
 - When you don't know what user_id to use, use the project name instead`, projectList)
@@ -897,6 +893,11 @@ func registerModuleTools(modManager *modules.ModuleManager, srv *mcpserver.Serve
 	return nil
 }
 
+// codeEditModule holds the four tools that edit source files by symbol. They
+// edit at the positions stored in the index, so a file that changed since it
+// was indexed is damaged. Only --unsafe-code-edit-tools loads them.
+const codeEditModule = "tools.code_manipulation"
+
 func loadModules(ctx context.Context, modManager *modules.ModuleManager, cfg *config.Config) error {
 	defaultModules := []modules.ModuleID{
 		"tools.core",
@@ -906,7 +907,9 @@ func loadModules(ctx context.Context, modManager *modules.ModuleManager, cfg *co
 		"tools.knowledge_graph",
 		"tools.code_indexing",
 		"tools.code_search",
-		"tools.code_manipulation",
+	}
+	if cfg.UnsafeCodeEditTools {
+		defaultModules = append(defaultModules, codeEditModule)
 	}
 	if cfg.KnowledgeBase != "" {
 		defaultModules = append(defaultModules, "tools.kb")
@@ -944,6 +947,10 @@ func loadModules(ctx context.Context, modManager *modules.ModuleManager, cfg *co
 		if id == "tools.kb" && cfg.KnowledgeBase == "" {
 			continue
 		}
+		if id == codeEditModule && !cfg.UnsafeCodeEditTools {
+			slog.Warn("The code edit tools stay off: set unsafe-code-edit-tools to turn them on", "id", idStr)
+			continue
+		}
 		if _, isDisabled := disabled[idStr]; isDisabled {
 			slog.Info("Module is disabled, skipping", "id", idStr)
 			continue
@@ -967,6 +974,9 @@ func loadModules(ctx context.Context, modManager *modules.ModuleManager, cfg *co
 		loaded[id] = struct{}{}
 	}
 
+	if _, on := loaded[codeEditModule]; on {
+		slog.Warn("unsafe-code-edit-tools is on: code_replace_symbol, code_insert_before_symbol, code_insert_after_symbol and code_delete_symbol can damage source files. Check every change with git diff")
+	}
 	return nil
 }
 

@@ -251,11 +251,15 @@ ollama-model: "nomic-embed-text:latest"
 #    enabled: true
 #  tools.code_search:
 #    enabled: true
-#  tools.code_manipulation:
-#    enabled: true
 #
 #disable:
-#  - tools.code_manipulation
+#  - tools.code_search
+
+# The four tools that edit source files by symbol (code_replace_symbol,
+# code_insert_before_symbol, code_insert_after_symbol, code_delete_symbol).
+# They can damage files: they edit at the positions stored in the index and do
+# not check that the file is still the one that was indexed. Off by default.
+#unsafe-code-edit-tools: false
 
 # ========== Logging Configuration ==========
 # Path to the log file (logs will be written to both stdout and file) (default: "")

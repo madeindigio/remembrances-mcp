@@ -6,7 +6,7 @@ description: >
   Indexación y búsqueda semántica de código fuente
 ---
 
-Las herramientas de código permiten indexar proyectos completos para búsqueda semántica, navegación inteligente y manipulación de código mediante análisis AST con Tree-sitter.
+Las herramientas de código permiten indexar proyectos completos para búsqueda semántica y navegación inteligente mediante análisis AST con Tree-sitter.
 
 ## Categorías de Herramientas
 
@@ -34,6 +34,8 @@ Encuentra código usando diferentes métodos:
 - `code_hybrid_search`: Búsqueda combinada semántica + patrón
 
 ### Herramientas de Manipulación
+
+**Desactivadas por defecto desde la v3.1.2: estas herramientas pueden dañar ficheros de código.** Editan en las posiciones guardadas en el índice y no comprueban que el fichero siga siendo el que se indexó. Edita los ficheros con otra herramienta. `unsafe-code-edit-tools: true` en el fichero de configuración las activa; revisa cada cambio con `git diff`.
 
 Modifica código fuente:
 
@@ -108,19 +110,6 @@ Busca "authentication" usando búsqueda híbrida (semántica + patrón de texto)
 Encuentra código relacionado con cache que contenga la palabra "redis"
 ```
 
-### Para Manipular Código
-
-```
-Reemplaza el método login con esta nueva implementación: [código]
-```
-
-```
-Inserta esta nueva función después del método validateUser
-```
-
-```
-Elimina el método obsoleto oldAuthentication
-```
 
 ## Flujo de Trabajo Típico
 

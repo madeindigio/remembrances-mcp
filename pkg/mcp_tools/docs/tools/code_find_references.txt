@@ -41,4 +41,3 @@ EXAMPLE
 RELATED TOOLS
 -------------
 - code_find_symbol: Find the symbol first
-- code_replace_symbol: Modify the symbol
